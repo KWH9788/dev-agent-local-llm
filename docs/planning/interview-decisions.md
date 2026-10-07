@@ -95,6 +95,13 @@
 
 참고 사례: [Building an Agentic IDE](https://medium.com/@prashanthkgajula/building-an-agentic-ide-how-i-built-a-multi-agent-code-generation-system-with-langgraph-and-467f08f6bf64). 사례의 에이전트 수나 운영 수치를 그대로 채택하는 결정은 아닙니다.
 
+## 바이브코딩 구현 시 결정 유지
+
+- 결정 기록, 구현 시 준수 확인, 가능한 자동 검사를 함께 적용합니다.
+- 핵심 원칙 변경만 사용자 확인을 받습니다. 핵심 원칙에 영향을 주지 않는 세부 구현은 자율적으로 선택합니다.
+- 구조화되고 버전이 있는 문서 인계, 요구사항 ID와 입력·결과 버전 연결, 재현 절차·실행 증거가 있는 결함 보고와 수정·재검증, 승인 기준의 임의 변경 금지를 핵심 원칙으로 확정했습니다.
+- 구체적인 원칙과 검사 기준은 [핵심 설계 결정](core-decisions.md), 구현 작업 절차는 [AGENTS.md](../../AGENTS.md)를 따릅니다.
+
 ## 남은 기술 확인과 설계
 
 - 두 장비의 포트·케이블·네트워크 설정 및 실제 통신 확인

@@ -24,6 +24,10 @@ PostgreSQL 산출물 저장 스키마는 추후 결정하며 workspace/artifacts
 
 ## 인터뷰 결정사항
 
+구현 작업은 [AGENTS.md](AGENTS.md)를 진입점으로 시작합니다. [핵심 설계 결정](docs/planning/core-decisions.md)에 문서 기반 에이전트 협업 원칙, 변경 권한, 구현 시 확인할 검사 기준을 기록합니다. 핵심 원칙 변경은 사용자 확인이 필요하며 세부 구현은 자율적으로 선택합니다.
+
+문서 구조 검사: `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-decisions.ps1`. 이 검사는 제품 동작 준수를 증명하지 않습니다.
+
 목표는 고객과 대화하여 요구사항을 구체화하고, 승인된 문서에 따라 앱을 구현·검증하는 '작은 SI 회사'입니다.
 
 - 고객이 요구사항 문서를 승인한 뒤 개발합니다. 변경도 문서 수정과 재승인 후 반영합니다.
