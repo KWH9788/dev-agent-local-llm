@@ -23,6 +23,8 @@ Codex 지침, Start/Publish/Complete PowerShell 스크립트, PR 템플릿, 문�
 - gh repo view의 미지원 JSON 필드는 REST API 조회로 대체했다.
 - 보호 설정 API 첫 요청은 contexts와 checks 동시 지정으로 HTTP 422를 반환했다. checks만 사용하도록 수정해 API 적용 및 재조회에 성공했다. 관리자 적용, 승인 0명, 최신 main 및 필수 검사 3개, 자동 병합·원격 삭제 활성화를 확인했다.
 
+- 첫 CI 실행 37753664229에서 모든 동작 assertion은 통과했으나 마지막 의도적 실패의 native 종료 코드가 남아 job이 실패했다. required-checks도 실패하여 병합이 차단됨을 확인했다. 모든 assertion 통과 후에만 명시적으로 exit 0 하는 방식으로 수정했으며 실패 assertion은 계속 예외로 종료한다.
+
 ## 미완료 및 열린 질문
 
 GitHub 보호 설정은 적용·재조회 완료. PR 검사·자동 병합·원격 삭제·로컬 정리는 PR에서 확인 예정이며 이 기록 작성 시 미실행이다. 제품 기능 테스트는 제품 구현 시 추가해야 한다. 로컬 정리는 실행 중인 Codex 또는 Complete 호출이 필요하다.

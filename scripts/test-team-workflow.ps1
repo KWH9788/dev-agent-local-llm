@@ -97,3 +97,6 @@ try {
     Remove-Item Function:\gh
     Remove-Variable mockPr,mockPublished,mockEdited,mockProtection -Scope Global
 }
+
+# Negative tests intentionally leave a nonzero native exit code. Reach here only when every assertion passed.
+exit 0
