@@ -1,0 +1,48 @@
+name: PR checks
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  decisions:
+    name: decision-structure
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - shell: powershell
+        run: ./scripts/check-decisions.ps1
+      - name: Verify team workflow behavior
+        shell: powershell
+        run: ./scripts/test-team-workflow.ps1
+  whitespace:
+    name: whitespace
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - shell: powershell
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git diff --check "$env:BASE_SHA...$env:HEAD_SHA"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  gate:
+    name: required-checks
+    if: ${{ always() }}
+    needs: [decisions, whitespace]
+    runs-on: windows-latest
+    steps:
+      - shell: powershell
+        env:
+          DECISIONS: ${{ needs.decisions.result }}
+          WHITESPACE: ${{ needs.whitespace.result }}
+        run: |
+          if ($env:DECISIONS -ne 'success' -or $env:WHITESPACE -ne 'success') {
+            throw 'Every required check must run and succeed.'
+          }
