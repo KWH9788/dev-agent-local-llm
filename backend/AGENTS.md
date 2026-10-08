@@ -8,6 +8,8 @@
 
 계획: FastAPI·LangGraph·LangChain·PostgreSQL·ChromaDB. 의존성 명세가 없으므로 버전은 환경 확인 후 기록한다.
 
+개발 실행·빌드·테스트는 [루트 Docker 개발 환경 지침](../AGENTS.md#docker-개발-환경)에 따라 구성한다. Python 의존성은 컨테이너에서 재현 가능하게 설치하고, DB·모델 서버 주소는 설정으로 주입한다.
+
 ## Implementation Patterns
 
 - 인계 문서 검증을 워크플로 전이 전에 수행하도록 설계한다. 프롬프트에만 형식 검사를 맡기지 않는다.
