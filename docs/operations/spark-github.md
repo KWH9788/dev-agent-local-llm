@@ -58,7 +58,7 @@ Codex는 검사와 병합을 확인한 뒤 Complete까지 수행한다. 자동 �
 
 Complete는 작업 트리가 깨끗하고 PR이 같은 저장소·main 대상이며 현재 작업 브랜치와 HEAD가 병합된 PR에 정확히 일치하는지 검사한다. 병합 커밋이 origin/main에 있는지 확인하고 원격 브랜치가 남았으면 동일 SHA에 대한 lease 조건으로 삭제한다. main을 fast-forward 갱신한 뒤 로컬 작업 브랜치를 삭제한다. squash는 원래 작업 커밋이 main의 조상이 아니므로 이 증거 확인 후에만 로컬 `branch -D`를 사용한다. 추가 커밋, 미병합 PR, 변경 파일은 보존한다. 다른 worktree가 main을 사용 중이면 자동 정리를 중단하고 해당 checkout에서 main 갱신 후 정리한다.
 
-main이 앞선 경우 작업 브랜치에서 `git fetch origin main`, `git merge origin/main` 후 검사·Publish를 반복한다. 충돌은 기존 요구사항에 맞게 해결하고 불명확하면 보고한다. 같은 문제의 자동 수정은 CORE-007에 따라 최대 3회다.
+main이 앞선 경우 작업 브랜치에서 `git fetch origin main`, `git merge origin/main` 후 검사·Publish를 반복한다. 충돌은 기존 요구사항에 맞게 해결하고 불명확하면 보고한다. CORE-007의 자동 수정 횟수 제한은 제품 내부 에이전트에 적용하며 이 Git 운영 절차에는 적용하지 않는다.
 
 ## 보호 설정 관리
 
