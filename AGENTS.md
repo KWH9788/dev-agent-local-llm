@@ -4,6 +4,13 @@
 
 - 답변 전에 [Attention-kind 답변 스타일](attention-kind.md)을 읽고 적용한다. 답변 언어는 사용자의 요청을 따르며, 스타일 규칙은 이 문서의 작업·검증·승인 절차를 대체하지 않는다.
 
+## 팀 공통 구현·검증 원칙
+
+- 코드 작성·리뷰·리팩터링 전에 [Karpathy Guidelines](docs/agent-guidelines/karpathy-guidelines.md)를 읽고 적용한다. 불확실한 가정을 드러내고 요청에 필요한 최소한의 변경만 수행한다.
+- 완료·수정 성공·검사 통과를 보고하거나 커밋·PR을 만들기 전에 [Verification Before Completion](docs/agent-guidelines/verification-before-completion.md)을 읽고 적용한다. 현재 변경에 대한 검증 명령을 실제 실행하고 결과·종료 코드를 확인한 뒤 증거와 함께 보고한다.
+- 개인 스킬 설치 여부와 관계없이 저장소에 포함된 위 문서를 공통 기준으로 사용한다. 기존 핵심 결정, Docker 실행 환경, 승인·Git 절차를 함께 따른다. 단순 문서 변경은 문서에 맞는 검사를 수행하며 제품 동작 검증으로 확대 해석하지 않는다.
+- 에이전트가 AGENTS.md를 자동으로 읽지 않으면 도구의 프로젝트 지침에 이 파일을 연결한다. 팀원별 적용 방법과 한계는 [공통 지침 안내](docs/agent-guidelines/README.md)를 참고한다.
+
 ## Operational Commands
 
 저장소 루트에서 실행한다.
