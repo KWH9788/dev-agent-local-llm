@@ -6,7 +6,7 @@
 
 ## Tech Stack & Constraints
 
-계획: FastAPI·LangGraph·LangChain·PostgreSQL·ChromaDB. 의존성 명세가 없으므로 버전은 환경 확인 후 기록한다.
+FastAPI·PostgreSQL 최소 서비스가 있다. Python 의존성 버전은 requirements.lock에 고정한다. LangGraph·LangChain·ChromaDB는 후속 구현이다.
 
 개발 실행·빌드·테스트는 [루트 Docker 개발 환경 지침](../AGENTS.md#docker-개발-환경)에 따라 구성한다. Python 의존성은 컨테이너에서 재현 가능하게 설치하고, DB·모델 서버 주소는 설정으로 주입한다.
 
@@ -19,7 +19,7 @@
 
 ## Testing Strategy
 
-전용 테스트 명령은 미구현이다. 러너 도입 시 실제 실행한 명령을 추가한다.
+최소 서비스 검사는 루트에서 `bash scripts/test-foundation.sh`를 실행한다. Python unittest와 PostgreSQL을 컨테이너에서 사용한다. 버전·명령은 [운영 문서](../docs/operations/foundation.md)를 따른다.
 문서 검증·상태 전이는 단위 테스트, 저장·재조회는 통합 테스트로 확인한다. 잘못된 승인 버전, 누락된 참조, 재검증 실패, 재시도 한계의 경계 조건을 포함한다.
 
 ## Local Golden Rules

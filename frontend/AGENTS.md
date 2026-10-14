@@ -6,7 +6,7 @@
 
 ## Tech Stack & Constraints
 
-계획: React. 패키지 관리자·번들러·테스트 러너·버전은 미선정이다.
+React 19.3.0, Vite 8.3.4, npm 10.9.9를 사용한다. Docker 빌드에서 `npm ci`, `npm run build`를 실행한다. 명령은 [운영 문서](../docs/operations/foundation.md)를 따른다.
 
 개발 실행·빌드·테스트는 [루트 Docker 개발 환경 지침](../AGENTS.md#docker-개발-환경)에 따라 구성한다. Node와 패키지 관리자 버전을 기록하고 잠금 파일을 관리한다. 호스트의 node_modules를 컨테이너와 공유하지 않으며, 코드 변경 반영과 브라우저에서의 API 연결을 확인한다.
 

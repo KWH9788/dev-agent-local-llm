@@ -20,11 +20,11 @@ PostgreSQL·ChromaDB 및 모델 서빙을 계획한다. 서빙 도구·이미지
 
 - 확인한 장비 주소·포트·모델 배포 식별자를 설정으로 분리하고 개인키는 저장소에 넣지 않는다.
 - 컨테이너 마운트·권한·네트워크 설정을 명시하고 접근 범위를 검증한다.
-- 배포 보일러플레이트는 아직 없다. 구성 도입 시 실행·중지·검증 명령을 함께 기록한다.
+- 최소 서비스 구성은 `infra/compose/compose.yaml`에 있다. 실행·중지·검증 명령은 [운영 문서](../docs/operations/foundation.md)를 따른다.
 
 ## Testing Strategy
 
-제품 실행 명령은 미구현이다. 장비 동기화는 [운영 절차](../docs/operations/spark-github.md)를 따른다.
+최소 서비스 검사는 루트에서 `bash scripts/test-foundation.sh`를 실행한다. 장비 동기화는 [운영 절차](../docs/operations/spark-github.md)를 따른다.
 구성 도입 시 모델 식별, 장비 간 통신, 추론 요청, 지정 경로 밖 접근 거부를 확인한다. 문법 검사만으로 실행 격리나 분산 추론 성공을 주장하지 않는다.
 
 ## Local Golden Rules

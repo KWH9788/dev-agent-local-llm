@@ -40,8 +40,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/team-workflow.ps1 -A
 GitHub 설정:
 - PR을 통해서만 main에 반영, 관리자에도 보호 적용. 리뷰 승인 인원은 0명.
 - 최신 main 반영 필수. 강제 푸시 및 main 삭제 금지.
-- GitHub Actions의 `decision-structure`, `whitespace`, `required-checks` 필수.
-- 성공한 두 검사만 최종 `required-checks`에서 허용. 실패·취소·건너뜀·미실행은 병합 불가.
+- GitHub Actions의 `decision-structure`, `whitespace`, `foundation-runtime`, `required-checks` 필수.
+- 성공한 세 검사만 최종 `required-checks`에서 허용. 실패·취소·건너뜀·미실행은 병합 불가.
 - 자동 병합 허용, squash 방식 사용, 병합 후 원격 작업 브랜치 자동 삭제.
 
 필수 워크플로에는 경로 필터를 두지 않는다. 기능 구현 시 해당 테스트 job을 만들고 최종 gate의 needs와 성공 조건, GitHub 필수 검사에 함께 추가한다. 테스트가 없는 기능은 문서 검사만으로 검증 완료 처리하지 않는다.
@@ -82,7 +82,7 @@ git status --short
 git pull --ff-only origin main
 ```
 
-저장이나 push만으로 Spark에 자동 반영되지는 않는다. 이전 Mutagen 세션과 자동 시작은 해제했다. 실행 명령은 제품 구현 시 기록한다. Spark의 읽기 전용 deploy key `/home/data/.ssh/dev-agent-github`는 push에 사용하지 않으며 개인키는 저장소에 넣지 않는다. Spark에서 소스를 수정하지 않는다.
+저장이나 push만으로 Spark에 자동 반영되지는 않는다. 이전 Mutagen 세션과 자동 시작은 해제했다. 최소 서비스 실행 명령은 [운영 문서](foundation.md)를 따른다. Spark의 읽기 전용 deploy key `/home/data/.ssh/dev-agent-github`는 push에 사용하지 않으며 개인키는 저장소에 넣지 않는다. Spark에서 소스를 수정하지 않는다.
 
 ## 확인한 환경과 검사
 
