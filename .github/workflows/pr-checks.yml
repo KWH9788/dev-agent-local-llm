@@ -38,7 +38,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build and verify services and database persistence
-        run: bash scripts/test-foundation.sh
+        run: |
+          # Reproduce the restricted source directory permissions on Spark.
+          chmod 700 backend/src/dev_agent backend/tests
+          bash scripts/test-foundation.sh
   gate:
     name: required-checks
     if: ${{ always() }}
