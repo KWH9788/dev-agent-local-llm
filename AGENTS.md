@@ -21,7 +21,7 @@ git diff --check
 git status --short
 ```
 
-제품 빌드·실행·테스트 명령과 패키지 관리자는 미구현·미선정 상태다. 최초 구현 시 실제 확인한 명령과 버전을 해당 영역 지침에 기록한다.
+최소 서비스 명령과 버전은 [운영 문서](docs/operations/foundation.md)를 따른다. 제품 검사는 Docker 환경에서 `bash scripts/test-foundation.sh`로 실행한다.
 
 ## Docker 개발 환경
 

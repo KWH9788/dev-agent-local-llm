@@ -32,17 +32,25 @@ jobs:
         run: |
           git diff --check "$env:BASE_SHA...$env:HEAD_SHA"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  foundation:
+    name: foundation-runtime
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and verify services and database persistence
+        run: bash scripts/test-foundation.sh
   gate:
     name: required-checks
     if: ${{ always() }}
-    needs: [decisions, whitespace]
+    needs: [decisions, whitespace, foundation]
     runs-on: windows-latest
     steps:
       - shell: powershell
         env:
           DECISIONS: ${{ needs.decisions.result }}
           WHITESPACE: ${{ needs.whitespace.result }}
+          FOUNDATION: ${{ needs.foundation.result }}
         run: |
-          if ($env:DECISIONS -ne 'success' -or $env:WHITESPACE -ne 'success') {
+          if ($env:DECISIONS -ne 'success' -or $env:WHITESPACE -ne 'success' -or $env:FOUNDATION -ne 'success') {
             throw 'Every required check must run and succeed.'
           }
