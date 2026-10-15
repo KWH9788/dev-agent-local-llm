@@ -1,0 +1,63 @@
+# Run separately on each DGX with its own environment file.
+services:
+  model:
+    image: vllm/vllm-openai@sha256:2a7cde230b59f3ce6cab33dd245ba6bee41aa87b38c9fe84f966ff24016813ce
+    network_mode: host
+    devices:
+      - nvidia.com/gpu=all
+      - /dev/infiniband:/dev/infiniband
+    shm_size: 16gb
+    ulimits:
+      memlock: -1
+    environment:
+      VLLM_HOST_IP: ${MODEL_NODE_IP:?Set the private interconnect address}
+      NCCL_SOCKET_IFNAME: ${MODEL_INTERFACE:?Set the interconnect interface}
+      GLOO_SOCKET_IFNAME: ${MODEL_INTERFACE:?Set the interconnect interface}
+      NCCL_IB_HCA: ${MODEL_RDMA_DEVICES:?Set the active RDMA devices}
+      NCCL_DEBUG: INFO
+      VLLM_NO_USAGE_STATS: "1"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      HF_HUB_OFFLINE: "1"
+    volumes:
+      - model-cache:/root/.cache/huggingface:ro
+    command:
+      - Qwen/Qwen3.6-35B-A3B
+      - --revision
+      - 995ad96eacd98c81ed38be0c5b274b04031597b0
+      - --tensor-parallel-size
+      - "2"
+      - --nnodes
+      - "2"
+      - --node-rank
+      - ${MODEL_NODE_RANK:?Set 0 for head or 1 for worker}
+      - --master-addr
+      - ${MODEL_HEAD_IP:?Set the head interconnect address}
+      - --master-port
+      - "29500"
+      - --distributed-executor-backend
+      - mp
+      - --host
+      - ${MODEL_API_BIND:?Set a private API bind address}
+      - --port
+      - "8000"
+      - --max-model-len
+      - "131072"
+      - --max-num-seqs
+      - "1"
+      - --gpu-memory-utilization
+      - "0.75"
+      - --dtype
+      - bfloat16
+      - --reasoning-parser
+      - qwen3
+      - --language-model-only
+      - ${MODEL_ROLE_FLAG:---api-server-count=1}
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+volumes:
+  model-cache:
+    external: true
+    name: dev-agent-model-cache
