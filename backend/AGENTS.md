@@ -20,6 +20,7 @@ FastAPI·PostgreSQL 최소 서비스가 있다. Python 의존성 버전은 requi
 ## Testing Strategy
 
 최소 서비스 검사는 루트에서 `bash scripts/test-foundation.sh`를 실행한다. Python unittest와 PostgreSQL을 컨테이너에서 사용한다. 버전·명령은 [운영 문서](../docs/operations/foundation.md)를 따른다.
+인터뷰 검사는 `bash scripts/test-interview.sh`로 실행한다. 모형 HTTP 모델·실제 PostgreSQL·nginx·재생성을 포함하며 실제 DGX 추론과 구분한다. [인터뷰 운영](../docs/operations/interview.md)을 따른다.
 문서 검증·상태 전이는 단위 테스트, 저장·재조회는 통합 테스트로 확인한다. 잘못된 승인 버전, 누락된 참조, 재검증 실패, 재시도 한계의 경계 조건을 포함한다.
 
 ## Local Golden Rules
