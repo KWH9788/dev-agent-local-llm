@@ -4,6 +4,7 @@ FastAPI 상태 API, React 상태 화면, PostgreSQL의 최소 실행 기반을 �
 실행·검사·종료 방법은 [최소 서비스 운영](docs/operations/foundation.md)을 참고하세요.
 문서 모델 연결·대화 저장·인터뷰 화면을 포함합니다. 설정과 검사는 [인터뷰 운영](docs/operations/interview.md)을 참고하세요.
 기존 프로젝트를 선택해 이어가거나, 새 프로젝트에서 빈 채팅을 시작하거나, 이름 확인 후 프로젝트와 대화를 삭제할 수 있습니다.
+`/status`는 API 프로세스·DB·문서 모델 API와 현재 DB의 대화 집계를 실제 조회한다. [상황판 운영](docs/operations/dashboard.md)을 참고하세요.
 요구사항 문서 생성·승인·앱 생성 기능은 구현 전입니다.
 
 | 폴더 | 역할 |

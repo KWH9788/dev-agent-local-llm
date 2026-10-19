@@ -3,6 +3,7 @@
 FastAPI 상태 API, React 상태 화면, PostgreSQL의 Docker Compose 구성이다.
 문서 모델 연결·대화 저장·인터뷰는 [인터뷰 운영](interview.md)을 참고한다.
 승인·생성 코드 실행은 아직 구현하지 않았다.
+동적 상황판 항목과 확인 범위는 [상황판 운영](dashboard.md)을 참고한다.
 
 ## 실행과 종료
 

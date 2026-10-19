@@ -29,3 +29,13 @@ button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 3px
 .secondary.danger { background: transparent; color: #ffb5ab; border-color: #b56860; }
 .delete-confirmation { border-color: #b56860; }
 h3 { overflow-wrap: anywhere; }
+a { color: #83d8bd; }
+.healthy { color: #83d8bd; }
+.service-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
+.service-grid section { margin: 12px 0; }
+.model-name { overflow-wrap: anywhere; }
+dl { margin: 0; }
+dt { color: #b4c6d0; margin-top: 12px; }
+dd { margin: 6px 0 0; }
+.statistics { display: flex; flex-wrap: wrap; gap: 16px 32px; }
+.statistics dd { font-size: 1.7rem; }

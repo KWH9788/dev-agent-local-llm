@@ -1,4 +1,5 @@
 import os
+import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
@@ -17,6 +18,7 @@ async def lifespan(app):
 app = FastAPI(title="Local development agent", docs_url=None, redoc_url=None, lifespan=lifespan)
 app.include_router(interview.router)
 started_at = datetime.now(timezone.utc).isoformat()
+started_clock = time.monotonic()
 
 
 def connect():
@@ -53,3 +55,29 @@ def ready():
     except model.ModelError:
         configuration = "not_configured"
     return {"status": "ok", "database": "ok", "model": configuration}
+
+
+@app.get("/api/status")
+def status():
+    statistics = None
+    database = "unavailable"
+    try:
+        with connect() as db:
+            row = db.execute("""SELECT
+                (SELECT COUNT(*) FROM interview_project), COUNT(*),
+                COUNT(*) FILTER (WHERE status='pending'),
+                COUNT(*) FILTER (WHERE status='completed'),
+                COUNT(*) FILTER (WHERE status='failed'),
+                MAX(finished_at) FILTER (WHERE status='completed')
+                FROM interview_turn""").fetchone()
+        statistics = dict(zip(("projects", "turns", "pending", "completed", "failed", "last_response_at"), row))
+        database = "ok"
+    except psycopg.Error:
+        pass
+    model_status = model.probe()
+    return {"checked_at": datetime.now(timezone.utc).isoformat(),
+            "api": {"status": "ok", "started_at": started_at,
+                    "uptime_seconds": int(time.monotonic() - started_clock)},
+            "database": {"status": database},
+            "document_model": {"status": model_status, "name": model.MODEL},
+            "statistics": statistics}
