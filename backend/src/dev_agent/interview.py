@@ -1,4 +1,4 @@
-"""One initial project, durable turns and database-wide serialization."""
+"""Project-scoped interviews with one model request at a time."""
 
 from uuid import UUID
 
@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from dev_agent import model
 
-router = APIRouter(prefix="/api/interview")
+router = APIRouter(prefix="/api/projects")
 LOCK = 71649201
 
 
@@ -24,13 +24,36 @@ class TurnInput(BaseModel):
         return value.strip()
 
 
+class ProjectInput(BaseModel):
+    request_id: UUID
+    title: str = Field(min_length=1, max_length=100)
+
+    @field_validator("title")
+    @classmethod
+    def nonempty(cls, value):
+        if not value.strip():
+            raise ValueError("프로젝트 이름을 입력하세요")
+        return value.strip()
+
+
+class DeleteInput(BaseModel):
+    title: str
+
+
 def initialize(connect):
     with connect() as db:
+        db.execute("SELECT pg_advisory_xact_lock(%s)", (LOCK,))
         db.execute("""CREATE TABLE IF NOT EXISTS interview_project (
-            id integer PRIMARY KEY CHECK (id = 1), title text NOT NULL,
+            id integer PRIMARY KEY, title text NOT NULL,
             created_at timestamptz NOT NULL DEFAULT now())""")
-        db.execute("""INSERT INTO interview_project(id, title) VALUES (1, '첫 프로젝트')
-            ON CONFLICT DO NOTHING""")
+        # Upgrade the original singleton schema without changing project 1 or its turns.
+        db.execute("ALTER TABLE interview_project DROP CONSTRAINT IF EXISTS interview_project_id_check")
+        db.execute("ALTER TABLE interview_project ADD COLUMN IF NOT EXISTS creation_id uuid UNIQUE")
+        db.execute("CREATE SEQUENCE IF NOT EXISTS interview_project_id_seq OWNED BY interview_project.id")
+        db.execute("ALTER TABLE interview_project ALTER COLUMN id SET DEFAULT nextval('interview_project_id_seq')")
+        db.execute("""SELECT setval('interview_project_id_seq', GREATEST(
+            (SELECT COALESCE(MAX(id), 0) + 1 FROM interview_project),
+            (SELECT last_value + CASE WHEN is_called THEN 1 ELSE 0 END FROM interview_project_id_seq)), false)""")
         db.execute("""CREATE TABLE IF NOT EXISTS interview_turn (
             sequence bigserial PRIMARY KEY, request_id uuid NOT NULL UNIQUE,
             project_id integer NOT NULL REFERENCES interview_project(id),
@@ -54,16 +77,73 @@ def connection():
     return db
 
 
+def require_project(db, project_id):
+    project = db.execute("SELECT * FROM interview_project WHERE id=%s", (project_id,)).fetchone()
+    if not project:
+        raise HTTPException(404, "프로젝트가 없거나 삭제되었습니다. 목록에서 다시 선택하세요.")
+    return project
+
+
+def acquire(db):
+    if not db.execute("SELECT pg_try_advisory_lock(%s) AS acquired", (LOCK,)).fetchone()["acquired"]:
+        raise HTTPException(409, "응답을 작성 중입니다. 완료 후 다시 시도하세요.")
+
+
 @router.get("")
-def history():
+def projects():
     with connection() as db:
-        if db.execute("SELECT pg_try_advisory_lock(%s) AS acquired", (LOCK,)).fetchone()["acquired"]:
-            try:
-                recover(db)
-            finally:
-                db.execute("SELECT pg_advisory_unlock(%s)", (LOCK,))
-        project = db.execute("SELECT * FROM interview_project WHERE id=1").fetchone()
-        turns = db.execute("SELECT * FROM interview_turn ORDER BY sequence").fetchall()
+        rows = db.execute("""SELECT p.id, p.title, p.created_at, COUNT(t.sequence) AS turn_count,
+            COALESCE(MAX(t.created_at), p.created_at) AS updated_at
+            FROM interview_project p LEFT JOIN interview_turn t ON t.project_id=p.id
+            GROUP BY p.id ORDER BY updated_at DESC, p.id DESC""").fetchall()
+    return {"projects": rows}
+
+
+@router.post("")
+def create_project(data: ProjectInput):
+    with connection() as db:
+        acquire(db)
+        try:
+            existing = db.execute("SELECT * FROM interview_project WHERE creation_id=%s", (data.request_id,)).fetchone()
+            if existing:
+                if existing["title"] != data.title:
+                    raise HTTPException(409, "동일한 요청 ID에 다른 프로젝트 이름을 사용할 수 없습니다.")
+                return existing
+            return db.execute("""INSERT INTO interview_project(title, creation_id) VALUES (%s, %s)
+                RETURNING *""", (data.title, data.request_id)).fetchone()
+        finally:
+            db.execute("SELECT pg_advisory_unlock(%s)", (LOCK,))
+
+
+@router.delete("/{project_id}")
+def delete_project(project_id: int, data: DeleteInput):
+    with connection() as db:
+        acquire(db)
+        try:
+            project = require_project(db, project_id)
+            if data.title != project["title"]:
+                raise HTTPException(409, "삭제할 프로젝트 이름을 정확하게 입력하세요.")
+            with db.transaction():
+                db.execute("DELETE FROM interview_turn WHERE project_id=%s", (project_id,))
+                db.execute("DELETE FROM interview_project WHERE id=%s", (project_id,))
+            return {"deleted_id": project_id}
+        finally:
+            db.execute("SELECT pg_advisory_unlock(%s)", (LOCK,))
+
+
+@router.get("/{project_id}/interview")
+def history(project_id: int):
+    with connection() as db:
+        project = require_project(db, project_id)
+        turns = db.execute("SELECT * FROM interview_turn WHERE project_id=%s ORDER BY sequence", (project_id,)).fetchall()
+        # Ordinary polling must not compete with a new send for the writer lock.
+        if any(turn["status"] == "pending" for turn in turns):
+            if db.execute("SELECT pg_try_advisory_lock(%s) AS acquired", (LOCK,)).fetchone()["acquired"]:
+                try:
+                    recover(db)
+                    turns = db.execute("SELECT * FROM interview_turn WHERE project_id=%s ORDER BY sequence", (project_id,)).fetchall()
+                finally:
+                    db.execute("SELECT pg_advisory_unlock(%s)", (LOCK,))
     try:
         model.base_url()
         configuration = "configured"
@@ -72,24 +152,23 @@ def history():
     return {"project": project, "turns": turns, "model": configuration}
 
 
-@router.post("/turns")
-def send_turn(data: TurnInput):
+@router.post("/{project_id}/interview/turns")
+def send_turn(project_id: int, data: TurnInput):
     with connection() as db:
-        acquired = db.execute("SELECT pg_try_advisory_lock(%s) AS acquired", (LOCK,)).fetchone()["acquired"]
-        if not acquired:
-            raise HTTPException(409, "응답을 작성 중입니다. 잠시 후 대화를 다시 확인하세요.")
+        acquire(db)
         try:
+            require_project(db, project_id)
             recover(db)
             existing = db.execute("SELECT * FROM interview_turn WHERE request_id=%s", (data.request_id,)).fetchone()
             if existing:
-                if existing["content"] != data.content:
+                if existing["project_id"] != project_id or existing["content"] != data.content:
                     raise HTTPException(409, "동일한 요청 ID에 다른 내용을 사용할 수 없습니다.")
                 return existing
-            completed = db.execute("SELECT content, answer FROM interview_turn WHERE status='completed' ORDER BY sequence").fetchall()
+            completed = db.execute("SELECT content, answer FROM interview_turn WHERE project_id=%s AND status='completed' ORDER BY sequence", (project_id,)).fetchall()
             if sum(len(t["content"]) + len(t["answer"]) for t in completed) + len(data.content) > 60000:
                 raise HTTPException(409, "대화 길이 한도에 도달했습니다. 기록은 보존됩니다.")
             db.execute("""INSERT INTO interview_turn(request_id, project_id, content, status, model)
-                VALUES (%s, 1, %s, 'pending', %s)""", (data.request_id, data.content, model.MODEL))
+                VALUES (%s, %s, %s, 'pending', %s)""", (data.request_id, project_id, data.content, model.MODEL))
             messages = []
             for turn in completed:
                 messages.extend([{"role": "user", "content": turn["content"]},

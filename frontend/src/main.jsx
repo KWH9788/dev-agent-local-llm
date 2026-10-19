@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { newRequestId } from './request-id.js';
 import './style.css';
 
 const errors = {
@@ -14,75 +15,182 @@ function readSaved(key, fallback) {
 function save(key, value) {
   try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* Server records remain authoritative. */ }
 }
+function removeSaved(key) {
+  try { localStorage.removeItem(key); } catch { /* Server records remain authoritative. */ }
+}
+async function api(path, options = {}) {
+  const response = await fetch(path, { cache: 'no-store', signal: AbortSignal.timeout(10000), ...options });
+  const data = await response.json();
+  if (!response.ok) {
+    const error = new Error(typeof data.detail === 'string' ? data.detail : '입력 내용을 확인하고 다시 시도하세요.');
+    error.status = response.status;
+    throw error;
+  }
+  return data;
+}
+function jsonRequest(method, body) {
+  return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+}
 
 function App() {
+  const [projects, setProjects] = useState(null);
+  const [selected, setSelected] = useState(null);
+  const [title, setTitle] = useState(() => readSaved('project-create-request', null)?.title ?? '');
+  const [deleting, setDeleting] = useState(null);
+  const [confirmation, setConfirmation] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [listError, setListError] = useState('');
+  const creation = useRef(readSaved('project-create-request', null));
+  const listVersion = useRef(0);
+  useEffect(() => {
+    if (selected) return;
+    let active = true;
+    async function load() {
+      const current = ++listVersion.current;
+      try {
+        const data = await api('/api/projects');
+        if (active && current === listVersion.current) { setProjects(data.projects); setListError(''); }
+      } catch { if (active && current === listVersion.current) setListError('프로젝트 목록을 불러오지 못했습니다. 잠시 후 다시 확인하세요.'); }
+    }
+    load();
+    const timer = setInterval(load, 5000);
+    return () => { active = false; clearInterval(timer); };
+  }, [selected]);
+  async function create(event) {
+    event.preventDefault();
+    if (busy || !title.trim()) return;
+    const request = creation.current?.title === title.trim() ? creation.current
+      : { request_id: newRequestId(), title: title.trim() };
+    creation.current = request;
+    save('project-create-request', request);
+    setBusy(true); setError('');
+    try {
+      const project = await api('/api/projects', jsonRequest('POST', request));
+      creation.current = null; removeSaved('project-create-request');
+      setTitle(''); setSelected(project); setDeleting(null);
+    } catch (failure) { setError(failure.message); }
+    finally { setBusy(false); }
+  }
+  async function deleteProject(event) {
+    event.preventDefault();
+    if (busy || confirmation !== deleting.title) return;
+    setBusy(true); setError('');
+    try {
+      await api(`/api/projects/${deleting.id}`, jsonRequest('DELETE', { title: confirmation }));
+      ++listVersion.current;
+      removeSaved(`interview-${deleting.id}-draft`);
+      removeSaved(`interview-${deleting.id}-outbox`);
+      if (deleting.id === 1) { removeSaved('interview-draft'); removeSaved('interview-outbox'); }
+      setProjects(items => items.filter(item => item.id !== deleting.id));
+      setDeleting(null); setConfirmation('');
+    } catch (failure) { setError(failure.message); }
+    finally { setBusy(false); }
+  }
+  if (selected) return <Chat key={selected.id} projectId={selected.id} onBack={() => { setSelected(null); setError(''); }} />;
+  return <main>
+    <header><p className="eyebrow">LOCAL DEVELOPMENT AGENT</p><h1>어떤 프로젝트를 이어갈까요?</h1>
+      <p>기존 대화를 이어가거나 새 프로젝트에서 새 채팅을 시작하세요.</p></header>
+    {listError && <p className="failure" role="alert">{listError}</p>}
+    <section aria-label="기존 프로젝트">
+      <h2>기존 프로젝트</h2>
+      {projects === null ? <p role="status">프로젝트를 확인하고 있습니다.</p>
+        : !projects.length ? <p className="muted">저장된 프로젝트가 없습니다. 아래에서 새 프로젝트를 만들어 주세요.</p>
+          : projects.map(project => <article className="project-card" key={project.id} aria-label={project.title}>
+            <h3>{project.title}</h3>
+            <p className="muted">질문 {project.turn_count}개 · 최근 활동 {new Date(project.updated_at).toLocaleString()}</p>
+            <div className="actions"><button disabled={busy} onClick={() => { setDeleting(null); setError(''); setSelected(project); }}>이어서 채팅</button>
+              <button className="secondary danger" disabled={busy} onClick={() => { setDeleting(project); setConfirmation(''); setError(''); }}>프로젝트 삭제</button></div>
+          </article>)}
+    </section>
+    {deleting && <section className="delete-confirmation" aria-label="프로젝트 삭제 확인">
+      <h2>“{deleting.title}” 프로젝트를 삭제할까요?</h2>
+      <p>이 프로젝트와 모든 대화가 영구 삭제되며 복구할 수 없습니다. 다른 프로젝트는 유지됩니다.</p>
+      <form onSubmit={deleteProject}>
+        <label htmlFor="delete-title">삭제할 프로젝트 이름을 그대로 입력하세요</label>
+        <input id="delete-title" value={confirmation} onChange={event => setConfirmation(event.target.value)} disabled={busy} autoComplete="off" autoFocus />
+        <div className="actions"><button className="danger" disabled={busy || confirmation !== deleting.title}>대화와 프로젝트 영구 삭제</button>
+          <button className="secondary" type="button" disabled={busy} onClick={() => setDeleting(null)}>삭제 취소</button></div>
+      </form>
+    </section>}
+    {error && <p className="failure" role="alert">{error}</p>}
+    <section aria-label="새 프로젝트">
+      <h2>새 프로젝트에서 시작</h2>
+      <form onSubmit={create}>
+        <label htmlFor="project-title">프로젝트 이름</label>
+        <input id="project-title" value={title} onChange={event => setTitle(event.target.value)} maxLength={100} required disabled={busy} placeholder="예: 팀 업무 관리 앱" />
+        <div className="actions"><button disabled={busy || !title.trim()}>{busy ? '처리 중…' : '새 프로젝트 만들고 채팅 열기'}</button></div>
+      </form>
+    </section>
+  </main>;
+}
+
+function Chat({ projectId, onBack }) {
+  const draftKey = `interview-${projectId}-draft`;
+  const outboxKey = `interview-${projectId}-outbox`;
   const [history, setHistory] = useState(null);
-  const [draft, setDraft] = useState(() => readSaved('interview-draft', ''));
+  const [draft, setDraft] = useState(() => readSaved(draftKey, projectId === 1 ? readSaved('interview-draft', '') : ''));
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
+  const [loadError, setLoadError] = useState('');
   const [loaded, setLoaded] = useState(false);
-  const outbox = useRef(readSaved('interview-outbox', null));
+  const outbox = useRef(readSaved(outboxKey, projectId === 1 ? readSaved('interview-outbox', null) : null));
   const version = useRef(0);
+  const active = useRef(true);
   const load = useCallback(async () => {
+    if (!active.current) return;
     const current = ++version.current;
     try {
-      const response = await fetch('/api/interview', { cache: 'no-store', signal: AbortSignal.timeout(10000) });
-      if (!response.ok) throw new Error('대화 기록을 불러오지 못했습니다. 잠시 후 다시 확인하세요.');
-      const data = await response.json();
-      if (current !== version.current) return;
-      setHistory(data);
-      setLoaded(true);
-      setError('');
+      const data = await api(`/api/projects/${projectId}/interview`);
+      if (!active.current || current !== version.current) return;
+      setHistory(data); setLoaded(true); setLoadError('');
       const saved = outbox.current;
       if (saved && data.turns.some(turn => turn.request_id === saved.request_id)) {
-        outbox.current = null;
-        save('interview-outbox', null);
+        outbox.current = null; save(outboxKey, null);
         setDraft(value => value.trim() === saved.content ? '' : value);
       }
     } catch (failure) {
-      if (current === version.current) { setLoaded(false); setError(failure.message); }
+      if (active.current && current === version.current) { setLoaded(false); setLoadError(failure.message); }
     }
-  }, []);
+  }, [projectId, outboxKey]);
   useEffect(() => {
-    load();
+    active.current = true; load();
+    if (projectId === 1) {
+      save(outboxKey, outbox.current); removeSaved('interview-draft'); removeSaved('interview-outbox');
+    }
     const timer = setInterval(load, 2500);
-    return () => { clearInterval(timer); ++version.current; };
-  }, [load]);
-  useEffect(() => { save('interview-draft', draft); }, [draft]);
+    return () => { active.current = false; clearInterval(timer); ++version.current; };
+  }, [load, projectId, outboxKey]);
+  useEffect(() => { save(draftKey, draft); }, [draftKey, draft]);
   const pending = history?.turns.some(turn => turn.status === 'pending');
   async function submit(event) {
     event.preventDefault();
     if (!draft.trim() || sending || pending || !loaded) return;
     const content = draft.trim();
     const previous = outbox.current;
-    const payload = previous?.content === content ? previous : { request_id: crypto.randomUUID(), content };
-    outbox.current = payload;
-    save('interview-outbox', payload);
-    setSending(true);
-    setError('');
+    const payload = previous?.content === content ? previous : { request_id: newRequestId(), content };
+    outbox.current = payload; save(outboxKey, payload);
+    setSending(true); setError('');
     try {
-      const response = await fetch('/api/interview/turns', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(115000),
+      await api(`/api/projects/${projectId}/interview/turns`, {
+        ...jsonRequest('POST', payload), signal: AbortSignal.timeout(115000),
       });
-      if (!response.ok) {
-        const data = await response.json();
-        throw new Error(typeof data.detail === 'string' ? data.detail : '입력 내용을 확인하세요. 최대 4,000자입니다.');
-      }
       await load();
     } catch (failure) {
-      setError(failure.name === 'TimeoutError' ? '응답 확인 시간이 초과됐습니다. 저장된 기록을 확인한 뒤 다시 전송해 주세요.' : failure.message);
-    } finally { setSending(false); }
+      if (active.current) setError(failure.name === 'TimeoutError' ? '응답 확인 시간이 초과됐습니다. 저장된 기록을 확인한 뒤 다시 전송해 주세요.' : failure.message);
+    } finally { if (active.current) setSending(false); }
   }
   return <main>
-    <header><p className="eyebrow">LOCAL DEVELOPMENT AGENT</p><h1>어떤 앱을 만들고 싶으세요?</h1>
+    <header><p className="eyebrow">LOCAL DEVELOPMENT AGENT</p>
+      <button className="secondary" onClick={onBack}>프로젝트 선택으로</button>
+      <h1>{history?.project?.title ?? '프로젝트 불러오는 중'}</h1>
       <p>목적과 사용자를 알려주세요. 필요한 내용을 하나씩 확인하겠습니다.</p></header>
     <div className="status" aria-live="polite">
       <span>{loaded ? '대화 저장소 연결됨' : '대화 저장소 확인 중'}</span>
       <span>{!history ? '문서 모델 설정 확인 중' : history.model === 'configured' ? '문서 모델 연결 설정됨' : '문서 모델 연결 설정 필요'}</span>
     </div>
     <section aria-label="인터뷰 대화" aria-busy={!!pending}>
-      <h2>{history?.project?.title ?? '첫 프로젝트'} · 요구사항 인터뷰</h2>
+      <h2>요구사항 인터뷰</h2>
       {!history?.turns.length && <p className="muted">예: 팀원들이 함께 사용할 업무 관리 앱을 만들고 싶어요.</p>}
       {history?.turns.map(turn => <article key={turn.request_id}>
         <div className="message user"><strong>나</strong><p>{turn.content}</p></div>
@@ -94,7 +202,7 @@ function App() {
         </div>
       </article>)}
     </section>
-    {error && <p className="failure" role="alert">{error}</p>}
+    {(error || loadError) && <p className="failure" role="alert">{error || loadError}</p>}
     {outbox.current && !sending && !pending && <p className="muted">전송한 질문의 저장 여부를 확인 중입니다. 기록에 없다면 같은 내용을 다시 전송할 수 있습니다.</p>}
     <form onSubmit={submit}>
       <label htmlFor="answer">전달할 내용</label>
