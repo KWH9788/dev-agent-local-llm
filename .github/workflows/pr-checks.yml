@@ -42,10 +42,17 @@ jobs:
           # Reproduce the restricted source directory permissions on Spark.
           chmod 700 backend/src/dev_agent backend/tests
           bash scripts/test-foundation.sh
+  interview:
+    name: interview-runtime
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify interview API, model policy and persistence
+        run: bash scripts/test-interview.sh
   gate:
     name: required-checks
     if: ${{ always() }}
-    needs: [decisions, whitespace, foundation]
+    needs: [decisions, whitespace, foundation, interview]
     runs-on: windows-latest
     steps:
       - shell: powershell
@@ -53,7 +60,8 @@ jobs:
           DECISIONS: ${{ needs.decisions.result }}
           WHITESPACE: ${{ needs.whitespace.result }}
           FOUNDATION: ${{ needs.foundation.result }}
+          INTERVIEW: ${{ needs.interview.result }}
         run: |
-          if ($env:DECISIONS -ne 'success' -or $env:WHITESPACE -ne 'success' -or $env:FOUNDATION -ne 'success') {
+          if ($env:DECISIONS -ne 'success' -or $env:WHITESPACE -ne 'success' -or $env:FOUNDATION -ne 'success' -or $env:INTERVIEW -ne 'success') {
             throw 'Every required check must run and succeed.'
           }

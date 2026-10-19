@@ -7,6 +7,9 @@ export COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-foundation-test}"
 export POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-local-test-only}"
 export BIND_ADDRESS=127.0.0.1
 export HTTP_PORT="${HTTP_PORT:-18080}"
+# Deterministic CI: no connection to a real model or developer-provided endpoint.
+export DOCUMENT_MODEL_URL=
+export DOCUMENT_MODEL_ALLOWED_IP=
 compose=(docker compose -f infra/compose/compose.yaml)
 cleanup() {
   "${compose[@]}" logs --no-color --tail 100
@@ -15,7 +18,7 @@ cleanup() {
 trap cleanup EXIT
 "${compose[@]}" config --quiet
 "${compose[@]}" up --build --wait --wait-timeout 180
-"${compose[@]}" exec -T backend python -m unittest discover -s tests -v
+"${compose[@]}" exec -T backend python -m unittest discover -s tests -p test_health.py -v
 curl --fail --max-time 10 "http://127.0.0.1:$HTTP_PORT/" | grep -q 'id="root"'
 curl --fail --max-time 10 "http://127.0.0.1:$HTTP_PORT/api/health/ready"
 for expected in passed failed; do
