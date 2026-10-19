@@ -103,7 +103,9 @@ class InterviewTests(unittest.TestCase):
     def setUp(self):
         interview.initialize(connect)
         with connect() as db:
-            db.execute("TRUNCATE interview_turn RESTART IDENTITY")
+            db.execute("TRUNCATE interview_turn, interview_project RESTART IDENTITY")
+
+        self.project_id = interview.create_project(interview.ProjectInput(request_id=uuid4(), title='기존 프로젝트'))['id']
 
     def data(self, content="팀 업무 앱", request_id=None):
         return interview.TurnInput(request_id=request_id or uuid4(), content=content)
@@ -111,28 +113,28 @@ class InterviewTests(unittest.TestCase):
     def test_persist_reopen_idempotency_and_context(self):
         first = self.data()
         with patch.object(model, "generate", return_value="누가 사용하나요?") as generate:
-            saved = interview.send_turn(first)
+            saved = interview.send_turn(self.project_id, first)
             self.assertEqual(saved["status"], "completed")
-            self.assertEqual(interview.send_turn(first)["sequence"], saved["sequence"])
+            self.assertEqual(interview.send_turn(self.project_id, first)["sequence"], saved["sequence"])
             generate.assert_called_once()
         with patch.object(model, "generate", return_value="어떤 업무인가요?") as generate:
-            interview.send_turn(self.data("우리 팀입니다"))
+            interview.send_turn(self.project_id, self.data("우리 팀입니다"))
             self.assertEqual([m["role"] for m in generate.call_args.args[0]], ["user", "assistant", "user"])
-        reopened = interview.history()
+        reopened = interview.history(self.project_id)
         self.assertEqual(len(reopened["turns"]), 2)
         self.assertEqual(reopened["turns"][0]["content"], first.content)
         with self.assertRaises(HTTPException) as error:
-            interview.send_turn(self.data("다른 질문", first.request_id))
+            interview.send_turn(self.project_id, self.data("다른 질문", first.request_id))
         self.assertEqual(error.exception.status_code, 409)
 
     def test_failures_preserved_and_excluded_from_next_context(self):
         with patch.object(model, "generate", side_effect=model.ModelError("unavailable")):
-            saved = interview.send_turn(self.data())
+            saved = interview.send_turn(self.project_id, self.data())
         self.assertEqual(saved["status"], "failed")
         self.assertIsNone(saved["answer"])
-        self.assertEqual(interview.history()["turns"][0]["content"], "팀 업무 앱")
+        self.assertEqual(interview.history(self.project_id)["turns"][0]["content"], "팀 업무 앱")
         with patch.object(model, "generate", return_value="질문") as generate:
-            interview.send_turn(self.data("다시 질문"))
+            interview.send_turn(self.project_id, self.data("다시 질문"))
             self.assertEqual(len(generate.call_args.args[0]), 1)
 
     def test_pending_visible_and_concurrent_request_blocked(self):
@@ -146,13 +148,19 @@ class InterviewTests(unittest.TestCase):
             return "응답"
 
         with patch.object(model, "generate", side_effect=delayed):
-            worker = threading.Thread(target=lambda: results.append(interview.send_turn(self.data())))
+            worker = threading.Thread(target=lambda: results.append(interview.send_turn(self.project_id, self.data())))
             worker.start()
             try:
                 self.assertTrue(started.wait(5))
-                self.assertEqual(interview.history()["turns"][0]["status"], "pending")
+                self.assertEqual(interview.history(self.project_id)["turns"][0]["status"], "pending")
                 with self.assertRaises(HTTPException) as error:
-                    interview.send_turn(self.data())
+                    interview.send_turn(self.project_id, self.data())
+                self.assertEqual(error.exception.status_code, 409)
+                with self.assertRaises(HTTPException) as error:
+                    interview.delete_project(self.project_id, interview.DeleteInput(title="기존 프로젝트"))
+                self.assertEqual(error.exception.status_code, 409)
+                with self.assertRaises(HTTPException) as error:
+                    interview.create_project(interview.ProjectInput(request_id=uuid4(), title="다른 프로젝트"))
                 self.assertEqual(error.exception.status_code, 409)
             finally:
                 finish.set()
@@ -163,12 +171,80 @@ class InterviewTests(unittest.TestCase):
         data = self.data()
         with connect() as db:
             db.execute("""INSERT INTO interview_turn(request_id, project_id, content, status, model)
-                VALUES (%s, 1, %s, 'pending', %s)""", (data.request_id, data.content, model.MODEL))
-        turn = interview.history()["turns"][0]
+                VALUES (%s, %s, %s, 'pending', %s)""", (data.request_id, self.project_id, data.content, model.MODEL))
+        turn = interview.history(self.project_id)["turns"][0]
         self.assertEqual((turn["status"], turn["error"]), ("failed", "interrupted"))
         with patch.object(model, "generate") as generate:
-            self.assertEqual(interview.send_turn(data)["status"], "failed")
+            self.assertEqual(interview.send_turn(self.project_id, data)["status"], "failed")
             generate.assert_not_called()
+
+    def test_project_creation_is_idempotent_and_validated(self):
+        data = interview.ProjectInput(request_id=uuid4(), title="새 프로젝트")
+        created = interview.create_project(data)
+        self.assertEqual(interview.create_project(data)["id"], created["id"])
+        self.assertEqual(interview.history(created["id"])["turns"], [])
+        self.assertEqual(len(interview.projects()["projects"]), 2)
+        with self.assertRaises(HTTPException) as error:
+            interview.create_project(interview.ProjectInput(request_id=data.request_id, title="다른 이름"))
+        self.assertEqual(error.exception.status_code, 409)
+        for title in (" ", "x" * 101):
+            with self.assertRaises(ValidationError):
+                interview.ProjectInput(request_id=uuid4(), title=title)
+
+    def test_project_history_and_model_context_are_isolated(self):
+        other = interview.create_project(interview.ProjectInput(request_id=uuid4(), title="별도 프로젝트"))["id"]
+        first = self.data("기존 프로젝트 비공개 규칙")
+        with patch.object(model, "generate", return_value="기존 답변"):
+            interview.send_turn(self.project_id, first)
+        self.assertEqual(interview.history(other)["turns"], [])
+        with patch.object(model, "generate", return_value="새 답변") as generate:
+            interview.send_turn(other, self.data("새 프로젝트 질문"))
+            self.assertEqual(generate.call_args.args[0], [{"role": "user", "content": "새 프로젝트 질문"}])
+            with self.assertRaises(HTTPException) as error:
+                interview.send_turn(other, first)
+            self.assertEqual(error.exception.status_code, 409)
+            generate.assert_called_once()
+        self.assertEqual(interview.projects()["projects"][0]["turn_count"], 1)
+        self.assertEqual(len(interview.history(self.project_id)["turns"]), 1)
+
+    def test_delete_requires_confirmation_and_only_removes_target(self):
+        other = interview.create_project(interview.ProjectInput(request_id=uuid4(), title="보존할 프로젝트"))["id"]
+        with patch.object(model, "generate", return_value="응답"):
+            interview.send_turn(self.project_id, self.data())
+            interview.send_turn(other, self.data())
+        with self.assertRaises(HTTPException) as error:
+            interview.delete_project(self.project_id, interview.DeleteInput(title="틀린 이름"))
+        self.assertEqual(error.exception.status_code, 409)
+        self.assertEqual(len(interview.history(self.project_id)["turns"]), 1)
+        interview.delete_project(self.project_id, interview.DeleteInput(title="기존 프로젝트"))
+        self.assertEqual(len(interview.history(other)["turns"]), 1)
+        with interview.connection() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) AS count FROM interview_turn WHERE project_id=%s", (self.project_id,)).fetchone()["count"], 0)
+        for operation in (lambda: interview.history(self.project_id),
+                          lambda: interview.send_turn(self.project_id, self.data()),
+                          lambda: interview.delete_project(self.project_id, interview.DeleteInput(title="기존 프로젝트"))):
+            with self.assertRaises(HTTPException) as error:
+                operation()
+            self.assertEqual(error.exception.status_code, 404)
+        interview.delete_project(other, interview.DeleteInput(title="보존할 프로젝트"))
+        interview.initialize(connect)
+        self.assertEqual(interview.projects()["projects"], [])
+        new_id = interview.create_project(interview.ProjectInput(request_id=uuid4(), title="다시 시작"))["id"]
+        self.assertGreater(new_id, other)
+
+    def test_legacy_singleton_upgrade_preserves_chat_and_is_repeatable(self):
+        with patch.object(model, "generate", return_value="기존 응답"):
+            interview.send_turn(self.project_id, self.data("업그레이드 전 대화"))
+        with connect() as db:
+            db.execute("ALTER TABLE interview_project ADD CHECK (id = 1)")
+            db.execute("ALTER TABLE interview_project ALTER COLUMN id DROP DEFAULT")
+            db.execute("ALTER TABLE interview_project DROP COLUMN creation_id")
+            db.execute("DROP SEQUENCE interview_project_id_seq")
+        interview.initialize(connect)
+        interview.initialize(connect)
+        self.assertEqual(interview.history(self.project_id)["turns"][0]["answer"], "기존 응답")
+        new_id = interview.create_project(interview.ProjectInput(request_id=uuid4(), title="업그레이드 후 프로젝트"))["id"]
+        self.assertGreater(new_id, self.project_id)
 
     def test_input_and_context_limit(self):
         for value in (" ", "x" * 4001):
@@ -176,10 +252,10 @@ class InterviewTests(unittest.TestCase):
                 self.data(value)
         with connect() as db:
             db.execute("""INSERT INTO interview_turn(request_id, project_id, content, answer, status, model)
-                VALUES (%s, 1, %s, %s, 'completed', %s)""", (uuid4(), "x" * 30000, "y" * 30000, model.MODEL))
+                VALUES (%s, %s, %s, %s, 'completed', %s)""", (uuid4(), self.project_id, "x" * 30000, "y" * 30000, model.MODEL))
         with patch.object(model, "generate") as generate:
             with self.assertRaises(HTTPException) as error:
-                interview.send_turn(self.data())
+                interview.send_turn(self.project_id, self.data())
             self.assertEqual(error.exception.status_code, 409)
             generate.assert_not_called()
 
