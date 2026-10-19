@@ -19,6 +19,21 @@ class ModelHandler(BaseHTTPRequestHandler):
     mode = "ok"
     requests = []
 
+    def do_GET(self):
+        if self.mode == "failure":
+            self.send_error(503)
+            return
+        if self.mode == "redirect":
+            self.send_response(302)
+            self.send_header("Location", "http://127.0.0.1:1/other")
+            self.end_headers()
+            return
+        self.send_response(200)
+        self.end_headers()
+        if self.path == "/v1/models":
+            data = {"data": [{"id": "other" if self.mode == "wrong-model" else model.MODEL}]}
+            self.wfile.write(b"{" if self.mode == "malformed" else json.dumps(data).encode())
+
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         self.requests.append(body)
@@ -97,6 +112,23 @@ class ModelTests(unittest.TestCase):
             with self.assertRaisesRegex(model.ModelError, "^unavailable$"):
                 model.generate([])
             network.assert_called_once()
+
+    def test_probe_checks_health_and_model_without_generation(self):
+        self.assertEqual(model.probe(), "available")
+        for mode, expected in (("failure", "unavailable"), ("redirect", "unavailable"),
+                               ("wrong-model", "model_mismatch"), ("malformed", "unavailable")):
+            with self.subTest(mode=mode):
+                ModelHandler.mode = mode
+                self.assertEqual(model.probe(), expected)
+        self.assertEqual(ModelHandler.requests, [])
+
+    def test_probe_unconfigured_and_disallowed_do_not_call_network(self):
+        with patch("urllib.request.build_opener") as network:
+            with patch.dict(os.environ, {"DOCUMENT_MODEL_URL": ""}):
+                self.assertEqual(model.probe(), "not_configured")
+            with patch.dict(os.environ, {"DOCUMENT_MODEL_URL": "https://external.example:443/v1"}):
+                self.assertEqual(model.probe(), "invalid_configuration")
+            network.assert_not_called()
 
 
 class InterviewTests(unittest.TestCase):

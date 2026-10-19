@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { newRequestId } from './request-id.js';
+import Dashboard from './Dashboard.jsx';
 import './style.css';
 
 const errors = {
@@ -90,7 +91,7 @@ function App() {
   if (selected) return <Chat key={selected.id} projectId={selected.id} onBack={() => { setSelected(null); setError(''); }} />;
   return <main>
     <header><p className="eyebrow">LOCAL DEVELOPMENT AGENT</p><h1>어떤 프로젝트를 이어갈까요?</h1>
-      <p>기존 대화를 이어가거나 새 프로젝트에서 새 채팅을 시작하세요.</p></header>
+      <p>기존 대화를 이어가거나 새 프로젝트에서 새 채팅을 시작하세요.</p><a href="/status">서비스 상황판</a></header>
     {listError && <p className="failure" role="alert">{listError}</p>}
     <section aria-label="기존 프로젝트">
       <h2>기존 프로젝트</h2>
@@ -215,4 +216,6 @@ function Chat({ projectId, onBack }) {
   </main>;
 }
 
-createRoot(document.getElementById('root')).render(<App />);
+const showStatus = window.location.pathname === '/status'
+  || (window.location.pathname === '/' && import.meta.env.VITE_HOME_PAGE === 'status');
+createRoot(document.getElementById('root')).render(showStatus ? <Dashboard /> : <App />);

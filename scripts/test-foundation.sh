@@ -19,6 +19,7 @@ trap cleanup EXIT
 "${compose[@]}" config --quiet
 "${compose[@]}" up --build --wait --wait-timeout 180
 "${compose[@]}" exec -T backend python -m unittest discover -s tests -p test_health.py -v
+"${compose[@]}" exec -T backend python tests/status_http_probe.py normal
 curl --fail --max-time 10 "http://127.0.0.1:$HTTP_PORT/" | grep -q 'id="root"'
 curl --fail --max-time 10 "http://127.0.0.1:$HTTP_PORT/api/health/ready"
 for expected in passed failed; do
@@ -35,6 +36,7 @@ done
 status=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "http://127.0.0.1:$HTTP_PORT/api/health/ready")
 [[ "$status" == 503 ]] || { echo "Expected DB outage 503, got $status"; exit 1; }
 curl --fail --max-time 10 "http://127.0.0.1:$HTTP_PORT/api/health/live"
+"${compose[@]}" exec -T backend python tests/status_http_probe.py outage
 "${compose[@]}" up --wait --wait-timeout 120
 "${compose[@]}" down
 "${compose[@]}" up --wait --wait-timeout 120

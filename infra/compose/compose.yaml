@@ -40,7 +40,10 @@ services:
       retries: 3
   frontend:
     <<: *service
-    build: ../../frontend
+    build:
+      context: ../../frontend
+      args:
+        UI_HOME: ${UI_HOME:-projects}
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:${HTTP_PORT:-8080}:80"
     depends_on:

@@ -69,3 +69,29 @@ def generate(messages):
     except (OSError, urllib.error.URLError, http.client.HTTPException,
             ValueError, KeyError, IndexError, TypeError):
         raise ModelError("unavailable") from None
+
+
+def probe():
+    """Check server health and advertised model without generating any text."""
+    if not os.environ.get("DOCUMENT_MODEL_URL", ""):
+        return "not_configured"
+    try:
+        base = base_url()
+    except ModelError:
+        return "invalid_configuration"
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+    try:
+        with opener.open(base.removesuffix("/v1") + "/health", timeout=2) as response:
+            if response.status != 200:
+                return "unavailable"
+        with opener.open(base + "/models", timeout=2) as response:
+            raw = response.read(262145)
+        if len(raw) > 262144:
+            return "unavailable"
+        models = json.loads(raw)["data"]
+        if not isinstance(models, list):
+            return "unavailable"
+        return "available" if any(entry["id"] == MODEL for entry in models) else "model_mismatch"
+    except (OSError, urllib.error.URLError, http.client.HTTPException,
+            ValueError, KeyError, TypeError):
+        return "unavailable"
