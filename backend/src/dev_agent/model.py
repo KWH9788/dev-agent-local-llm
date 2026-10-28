@@ -46,9 +46,9 @@ def base_url():
     return raw
 
 
-def generate(messages):
-    body = {"model": MODEL, "messages": [{"role": "system", "content": PROMPT}] + messages,
-            "max_tokens": 1024, "temperature": 0.2,
+def generate(messages, *, prompt=PROMPT, max_tokens=1024):
+    body = {"model": MODEL, "messages": [{"role": "system", "content": prompt}] + messages,
+            "max_tokens": max_tokens, "temperature": 0.2,
             "chat_template_kwargs": {"enable_thinking": False}}
     request = urllib.request.Request(base_url() + "/chat/completions",
                                      data=json.dumps(body).encode(),
@@ -63,7 +63,7 @@ def generate(messages):
         choice = result["choices"][0]
         answer = choice["message"]["content"]
         if (result["model"] != MODEL or choice["finish_reason"] != "stop"
-                or not isinstance(answer, str) or not answer.strip() or len(answer) > 12000):
+                or not isinstance(answer, str) or not answer.strip() or len(answer) > (24000 if max_tokens > 1024 else 12000)):
             raise ValueError()
         return answer.strip()
     except (OSError, urllib.error.URLError, http.client.HTTPException,

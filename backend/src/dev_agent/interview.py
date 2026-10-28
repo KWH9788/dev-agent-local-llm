@@ -61,11 +61,21 @@ def initialize(connect):
             status text NOT NULL CHECK (status IN ('pending', 'completed', 'failed')),
             error text, model text NOT NULL,
             created_at timestamptz NOT NULL DEFAULT now(), finished_at timestamptz)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS requirement_draft (
+            id uuid PRIMARY KEY, project_id integer NOT NULL REFERENCES interview_project(id),
+            version integer NOT NULL, schema_version integer NOT NULL DEFAULT 1,
+            source_turns jsonb NOT NULL, content jsonb,
+            status text NOT NULL CHECK (status IN ('pending', 'completed', 'failed')),
+            error text, model text NOT NULL,
+            created_at timestamptz NOT NULL DEFAULT now(), finished_at timestamptz,
+            UNIQUE(project_id, version))""")
 
 
 def recover(db):
     # The session lock proves no live writer owns these pending turns.
     db.execute("""UPDATE interview_turn SET status='failed', error='interrupted',
+        finished_at=now() WHERE status='pending'""")
+    db.execute("""UPDATE requirement_draft SET status='failed', error='interrupted',
         finished_at=now() WHERE status='pending'""")
 
 
@@ -124,6 +134,7 @@ def delete_project(project_id: int, data: DeleteInput):
             if data.title != project["title"]:
                 raise HTTPException(409, "삭제할 프로젝트 이름을 정확하게 입력하세요.")
             with db.transaction():
+                db.execute("DELETE FROM requirement_draft WHERE project_id=%s", (project_id,))
                 db.execute("DELETE FROM interview_turn WHERE project_id=%s", (project_id,))
                 db.execute("DELETE FROM interview_project WHERE id=%s", (project_id,))
             return {"deleted_id": project_id}

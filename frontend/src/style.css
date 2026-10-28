@@ -39,3 +39,10 @@ dt { color: #b4c6d0; margin-top: 12px; }
 dd { margin: 6px 0 0; }
 .statistics { display: flex; flex-wrap: wrap; gap: 16px 32px; }
 .statistics dd { font-size: 1.7rem; }
+
+select { width: 100%; background: #192731; border: 1px solid #688391; border-radius: 10px; color: inherit; padding: 12px; font: inherit; }
+.draft-picker { margin-top: 20px; }
+.requirement-document p, .requirement-document li { white-space: pre-wrap; overflow-wrap: anywhere; }
+.requirement-document h3 { margin-top: 28px; }
+details { margin-top: 24px; }
+summary { cursor: pointer; color: #83d8bd; }
