@@ -8,6 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from uuid import uuid4
 
 from test_requirements import CONTENT
+from test_approval import ready_content
 from dev_agent import model
 
 base = sys.argv[1].rstrip("/") + "/api/projects"
@@ -85,6 +86,39 @@ if sys.argv[2] == "write":
         expect_error(409, f"/{other['id']}/requirements", payload)
         expect_error(422, path + "/requirements", {"request_id": "invalid"})
         assert len(request(path + "/requirements")["drafts"]) == 2
+        expect_error(409, path + "/requirements/" + second["id"] + "/approval", {"version": 2, "confirmed": True})
+        editable = ready_content()
+        editable["requirements"][0]["id"] = second["content"]["requirements"][0]["id"]
+        edit = {"request_id": str(uuid4()), "base_version": 2, "expected_latest_version": 2,
+                "change_note": "테스트 운영자가 권한·예외 시나리오와 미정 사항을 확정", "content": editable}
+        third = request(path + "/requirements/" + second["id"] + "/revisions", edit)
+        assert third["version"] == 3 and third["parent_id"] == second["id"]
+        assert request(path + "/requirements/" + second["id"] + "/revisions", edit) == third
+        third_path = path + "/requirements/" + third["id"]
+        assert request(third_path + "/review")["can_approve"]
+        expect_error(409, third_path + "/approved?version=3")
+        expect_error(422, third_path + "/approval", {"version": 3, "confirmed": False})
+        approval = request(third_path + "/approval", {"version": 3, "confirmed": True})
+        assert request(third_path + "/approval", {"version": 3, "confirmed": True}) == approval
+        assert request(third_path + "/approved?version=3")["approval"] == approval
+        edit2 = {**edit, "request_id": str(uuid4()), "base_version": 3, "expected_latest_version": 3,
+                 "change_note": "승인 후 변경에도 재승인이 필요한지 확인", "content": third["content"]}
+        fourth = request(third_path + "/revisions", edit2)
+        fourth_path = path + "/requirements/" + fourth["id"]
+        assert fourth["version"] == 4
+        assert request(fourth_path + "/review")["approval"] is None
+        assert request(third_path + "/review")["approval"] == approval
+        expect_error(409, third_path + "/approved?version=3")
+        expect_error(409, fourth_path + "/approved?version=4")
+        expect_error(409, fourth_path + "/approval", {"version": 3, "confirmed": True})
+        expect_error(422, fourth_path + "/approval", {"version": 4, "confirmed": "true"})
+        approval4 = request(fourth_path + "/approval", {"version": 4, "confirmed": True})
+        assert request(fourth_path + "/approved?version=4")["approval"] == approval4
+        expect_error(409, third_path + "/revisions", {**edit2, "request_id": str(uuid4())})
+        expect_error(404, f"/{other['id']}/requirements/{fourth['id']}/review")
+        expect_error(404, f"/{other['id']}/requirements/{fourth['id']}/approval", {"version": 4, "confirmed": True})
+        assert len(request(path + "/requirements")["drafts"]) == 4
+        print("PASS HTTP approval: edit, parent/ID links, explicit version approval, replay, stale rejection and reapproval")
         print("PASS HTTP drafts: schema, versions, idempotency, source links, isolation; mode=" + ("live" if live else "mock"))
         if live:
             print("LIVE DRAFT CONTENT: " + json.dumps(first["content"], ensure_ascii=False))
@@ -96,9 +130,13 @@ else:
     project = next(p for p in request()["projects"] if p["title"] == "HTTP 초안 보존 검증")
     path = f"/{project['id']}/requirements"
     rows = request(path)["drafts"]
-    assert [row["version"] for row in rows] == [2, 1], rows
+    assert [row["version"] for row in rows] == [4, 3, 2, 1], rows
     for row in rows:
         detail = request(path + "/" + row["id"])
         assert detail["status"] == "completed" and detail["content"]["requirements"]
         assert detail["source_turns"][0]["content"].startswith("팀원이")
-    print("PASS HTTP drafts: content, versions and source snapshots preserved after recreation")
+    assert request(path + "/" + rows[0]["id"] + "/approved?version=4")["approval"]["version"] == 4
+    assert request(path + "/" + rows[1]["id"] + "/review")["approval"]["version"] == 3
+    expect_error(409, path + "/" + rows[1]["id"] + "/approved?version=3")
+    assert request(path + "/" + rows[0]["id"])["content"]["requirements"][0]["id"] == request(path + "/" + rows[1]["id"])["content"]["requirements"][0]["id"]
+    print("PASS HTTP drafts: content, versions, approvals, parent links and source snapshots preserved after recreation")
