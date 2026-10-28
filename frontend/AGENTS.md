@@ -19,7 +19,7 @@ React 19.3.0, Vite 8.3.4, npm 10.9.9를 사용한다. Docker 빌드에서 `npm c
 
 ## Testing Strategy
 
-Docker 빌드에서 npm test(Node 내장 러너)와 npm run build를 실행한다. npm test는 사설 HTTP 주소에서의 요청 ID 생성 회귀를 검사한다. bash scripts/test-interview.sh는 nginx 경유 프로젝트·인터뷰 API와 저장 보존을 검사한다. 브라우저 렌더링·입력·새로고침은 별도로 확인한다.
+Docker 빌드에서 npm test(Node 내장 러너)와 npm run build를 실행한다. npm test는 사설 HTTP 주소에서의 요청 ID 생성과 프로젝트 삭제 시 임시 편집 데이터의 분리·정리를 검사한다. bash scripts/test-interview.sh는 nginx 경유 프로젝트·인터뷰 API와 저장 보존을 검사한다. 브라우저 렌더링·입력·새로고침은 별도로 확인한다.
 버전 변경 후 승인, 실패·미확인 표시, 운영자 확인 기록의 흐름을 검사한다. 버튼 숨김 검사는 서버 권한 검증을 대체하지 않는다.
 
 ## Local Golden Rules

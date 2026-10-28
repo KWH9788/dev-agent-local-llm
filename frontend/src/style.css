@@ -46,3 +46,14 @@ select { width: 100%; background: #192731; border: 1px solid #688391; border-rad
 .requirement-document h3 { margin-top: 28px; }
 details { margin-top: 24px; }
 summary { cursor: pointer; color: #83d8bd; }
+
+.approval-review, .requirement-editor { border-top: 1px solid #38515f; margin-top: 24px; padding-top: 16px; }
+.requirement-editor fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.requirement-editor label { margin-top: 16px; }
+.requirement-editor textarea { min-height: 90px; margin-top: 8px; }
+.requirement-editor input, .requirement-editor select { margin-top: 8px; }
+.editor-item { margin: 16px 0; padding: 16px; border: 1px solid #38515f; border-radius: 10px; }
+.editor-scenario { border-left: 2px solid #688391; padding-left: 16px; margin-top: 20px; }
+.check-label { display: flex; align-items: flex-start; gap: 12px; line-height: 1.7; margin: 20px 0; }
+.check-label input { width: auto; margin-top: 7px; flex-shrink: 0; }
+h4 { overflow-wrap: anywhere; }

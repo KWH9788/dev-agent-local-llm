@@ -23,7 +23,7 @@ class RequirementsTests(unittest.TestCase):
     def setUp(self):
         interview.initialize(connect)
         with connect() as db:
-            db.execute("TRUNCATE requirement_draft, interview_turn, interview_project RESTART IDENTITY")
+            db.execute("TRUNCATE requirement_approval, requirement_draft, interview_turn, interview_project RESTART IDENTITY")
         self.project = interview.create_project(interview.ProjectInput(request_id=uuid4(), title="초안 검증"))["id"]
         self.other = interview.create_project(interview.ProjectInput(request_id=uuid4(), title="별도 프로젝트"))["id"]
         with patch.object(model, "generate", return_value="예외 처리도 알려주세요."):

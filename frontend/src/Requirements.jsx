@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api, jsonRequest, readSaved, save, removeSaved } from './api.js';
 import { newRequestId } from './request-id.js';
+import RequirementsEditor from './RequirementsEditor.jsx';
 
 const errors = {
   configuration: '모델 연결 설정을 확인해야 합니다.',
@@ -9,6 +10,7 @@ const errors = {
   interrupted: '초안 생성이 중단됐습니다. 새 초안을 생성할 수 있습니다.',
 };
 const statuses = { completed: '생성됨 · 승인 전', pending: '생성 중', failed: '생성 실패' };
+const stateLabel = row => row.approved_at ? '승인됨' : statuses[row.status];
 const kinds = { normal: '정상', exception: '예외', permission: '권한' };
 
 function Items({ items, empty = '확인된 내용 없음' }) {
@@ -22,6 +24,10 @@ export default function Requirements({ projectId, disabled, onBusy, latestSequen
   const [loaded, setLoaded] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
+  const [review, setReview] = useState(null);
+  const [editing, setEditing] = useState(null);
+  const [confirmed, setConfirmed] = useState(false);
+  const [acting, setActing] = useState(false);
   const [loadError, setLoadError] = useState('');
   const selected = useRef(null);
   const outbox = useRef(readSaved(key, null));
@@ -36,10 +42,13 @@ export default function Requirements({ projectId, disabled, onBusy, latestSequen
         outbox.current = null; removeSaved(key);
       }
       const id = selected.current ?? data.drafts[0]?.id;
-      const detail = id ? await api(`/api/projects/${projectId}/requirements/${id}`) : null;
+      const [detail, checked] = id ? await Promise.all([
+        api(`/api/projects/${projectId}/requirements/${id}`),
+        api(`/api/projects/${projectId}/requirements/${id}/review`),
+      ]) : [null, null];
       if (!active.current || current !== version.current) return;
       selected.current = id;
-      setRows(data.drafts); setDocument(detail); setLoaded(true); setLoadError('');
+      setRows(data.drafts); setDocument(detail); setReview(checked); setLoaded(true); setLoadError('');
     } catch (failure) {
       if (active.current && current === version.current) { setLoaded(false); setLoadError(failure.message); }
     }
@@ -49,10 +58,11 @@ export default function Requirements({ projectId, disabled, onBusy, latestSequen
     const timer = setInterval(load, 2500);
     return () => { active.current = false; clearInterval(timer); ++version.current; };
   }, [load]);
+  useEffect(() => { setConfirmed(false); }, [document?.id, review?.latest_version, review?.blockers.join('|')]);
   const pending = rows.some(row => row.status === 'pending');
-  useEffect(() => { onBusy(sending || pending); }, [onBusy, sending, pending]);
+  useEffect(() => { onBusy(sending || pending || acting); }, [onBusy, sending, pending, acting]);
   async function generate() {
-    if (disabled || sending || pending || !loaded) return;
+    if (disabled || sending || pending || acting || editing || !loaded) return;
     const payload = outbox.current ?? { request_id: newRequestId() };
     outbox.current = payload; save(key, payload);
     setSending(true); setError(''); selected.current = null;
@@ -67,24 +77,53 @@ export default function Requirements({ projectId, disabled, onBusy, latestSequen
       if (active.current) setError(failure.name === 'TimeoutError' ? '응답 확인 시간이 초과됐습니다. 저장 여부를 확인한 뒤 같은 요청을 다시 확인할 수 있습니다.' : failure.message);
     } finally { if (active.current) setSending(false); }
   }
+  async function approve() {
+    if (!confirmed || !review?.can_approve || disabled || acting || editing) return;
+    setActing(true); setError('');
+    try {
+      await api(`/api/projects/${projectId}/requirements/${document.id}/approval`, jsonRequest('POST', { version: document.version, confirmed }));
+      await load();
+    } catch (failure) { if (active.current) setError(failure.message); }
+    finally { if (active.current) setActing(false); }
+  }
   const content = document?.content;
+  const currentRow = rows.find(row => row.id === document?.id);
   const outdated = document?.source_turns.at(-1)?.sequence < latestSequence;
-  return <section aria-label="요구사항 초안" aria-busy={sending || pending}>
-    <h2>요구사항 초안</h2>
+  return <section aria-label="요구사항 문서" aria-busy={sending || pending || acting}>
+    <h2>요구사항 문서</h2>
     <p className="muted">완료된 대화로 승인 전 초안을 만듭니다. 미정 사항은 인터뷰에서 답한 뒤 새 버전으로 생성하세요. 이전 버전은 보관됩니다.</p>
-    <button disabled={disabled || sending || pending || !loaded || !latestSequence} onClick={generate}>
+    <button disabled={disabled || sending || pending || acting || !!editing || !loaded || !latestSequence} onClick={generate}>
       {sending || pending ? '초안 생성 중…' : outbox.current ? '이전 생성 요청 다시 확인' : '새 초안 생성'}
     </button>
     {(error || loadError) && <p className="failure" role="alert">{error || loadError}</p>}
     {!loaded && <p role="status">초안 저장소를 확인하고 있습니다.</p>}
     {loaded && !rows.length && <p className="muted">저장된 초안이 없습니다.</p>}
     {!!rows.length && <div className="draft-picker"><label htmlFor="draft-version">초안 버전</label>
-      <select id="draft-version" value={document?.id ?? ''} onChange={event => { selected.current = event.target.value; load(); }}>
-        {rows.map(row => <option key={row.id} value={row.id}>v{row.version} · {statuses[row.status]}</option>)}
+      <select id="draft-version" value={document?.id ?? ''} disabled={!!editing || acting} onChange={event => { selected.current = event.target.value; load(); }}>
+        {rows.map(row => <option key={row.id} value={row.id}>v{row.version} · {stateLabel(row)}</option>)}
       </select></div>}
     {loaded && document && <div className="requirement-document">
-      <h3>요구사항 초안 v{document.version} · {statuses[document.status]}</h3>
+      <h3>요구사항 문서 v{document.version} · {stateLabel(currentRow ?? document)}</h3>
       <p className="muted">작성 {new Date(document.created_at).toLocaleString()} · 원본 대화 {document.source_turns.length}개</p>
+      {document.parent_id && <p className="muted">v{rows.find(row => row.id === document.parent_id)?.version}에서 편집 · 변경 이유: {document.change_note}</p>}
+      {review && <div className="approval-review" aria-label="승인 전 확인">
+        <h3>승인 전 확인</h3>
+        {review.approval && <p className="healthy">v{review.approval.version} 승인 기록 · 초기 운영자(고객 대행) · {new Date(review.approval.approved_at).toLocaleString()}</p>}
+        {!!review.blockers.length && <><p>다음 항목을 보완해야 현재 개발 기준으로 사용할 수 있습니다.</p><Items items={review.blockers} /></>}
+        {!review.blockers.length && <p>형식·누락 검사를 통과했습니다. 내용의 정확성과 업무 규칙은 직접 검토해 주세요.</p>}
+        {review.available_for_implementation && <p className="healthy">이 버전을 현재 승인본으로 조회할 수 있습니다. 앱 구현·검증·납품은 후속 단계입니다.</p>}
+        <button type="button" className="secondary" disabled={disabled || pending || sending || acting || !!editing || !content}
+          onClick={() => { setConfirmed(false); setEditing({ document, latestVersion: review.latest_version }); }}>이 버전 편집</button>
+        {review.can_approve && !editing && <div className="approval-action">
+          <label className="check-label"><input type="checkbox" checked={confirmed} disabled={acting || disabled} onChange={event => setConfirmed(event.target.checked)} />
+            고객 역할의 운영자로서 v{document.version}의 요구사항·권한·정상·예외·권한 시나리오와 기대 결과를 검토했으며 미정 사항 없이 이 버전을 승인합니다.</label>
+          <button type="button" disabled={!confirmed || acting || disabled || pending || sending} onClick={approve}>v{document.version} 승인</button>
+          <p className="muted">초기 운영자의 확인을 기록합니다. 사용자 계정 인증은 후속 단계입니다.</p>
+        </div>}
+      </div>}
+      {editing && <RequirementsEditor key={editing.document.id} projectId={projectId} document={editing.document}
+        baseLatestVersion={editing.latestVersion} latestVersion={rows[0]?.version} disabled={disabled || sending || pending} onBusy={setActing}
+        onSaved={saved => { selected.current = saved.id; setEditing(null); load(); }} onCancel={() => setEditing(null)} />}
       {outdated && <p className="failure">이 초안에 반영되지 않은 새 대화가 있습니다. 검토 후 새 버전을 생성하세요.</p>}
       {document.status === 'pending' && <p role="status">모델이 초안을 작성하고 있습니다. 새로고침 후에도 진행 상태를 확인할 수 있습니다.</p>}
       {document.status === 'failed' && <p className="failure" role="alert">{errors[document.error] ?? '초안 생성에 실패했습니다.'}</p>}
@@ -95,7 +134,7 @@ export default function Requirements({ projectId, disabled, onBusy, latestSequen
         <h3>포함 범위</h3><Items items={content.in_scope} />
         <h3>제외 범위</h3><Items items={content.out_of_scope} />
         <h3>요구사항과 확인 시나리오</h3>
-        <p className="muted">REQ 번호는 이 문서 버전 안에서 식별합니다. 다른 버전의 같은 번호가 같은 요구사항을 뜻하지는 않습니다.</p>
+        <p className="muted">편집으로 이어진 문서에서는 기존 요구사항 ID를 유지합니다. 모델이 새로 생성한 문서의 같은 번호는 별도로 검토해야 합니다.</p>
         {!content.requirements.length && <p className="muted">확인된 요구사항 없음</p>}
         {content.requirements.map(requirement => <article key={requirement.id}>
           <h4>{requirement.id} · {requirement.title}</h4><p>{requirement.description}</p>

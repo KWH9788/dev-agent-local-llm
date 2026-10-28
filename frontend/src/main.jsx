@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { newRequestId } from './request-id.js';
 import Dashboard from './Dashboard.jsx';
 import Requirements from './Requirements.jsx';
-import { api, jsonRequest, readSaved, save, removeSaved } from './api.js';
+import { api, jsonRequest, readSaved, save, removeSaved, removeProjectEdits } from './api.js';
 import './style.css';
 
 const errors = {
@@ -62,6 +62,7 @@ function App() {
       removeSaved(`interview-${deleting.id}-draft`);
       removeSaved(`interview-${deleting.id}-outbox`);
       removeSaved(`requirements-${deleting.id}-outbox`);
+      removeProjectEdits(deleting.id);
       if (deleting.id === 1) { removeSaved('interview-draft'); removeSaved('interview-outbox'); }
       setProjects(items => items.filter(item => item.id !== deleting.id));
       setDeleting(null); setConfirmation('');
@@ -195,7 +196,7 @@ function Chat({ projectId, onBack }) {
     </form>
     <Requirements projectId={projectId} disabled={!loaded || sending || !!pending} onBusy={setDocumentBusy}
       latestSequence={history?.turns.filter(turn => turn.status === 'completed').at(-1)?.sequence} />
-    <p className="muted">보유 장비의 문서 모델이 인터뷰와 초안을 작성합니다. 초안을 검토하고 미정 사항은 대화로 보완해 주세요. 문서 승인과 앱 구현은 후속 단계입니다.</p>
+    <p className="muted">보유 장비의 문서 모델이 인터뷰와 초안을 작성합니다. 초안을 검토하고 미정 사항을 보완한 뒤 문서 화면에서 해당 버전을 승인하세요. 앱 구현·검증·납품은 후속 단계입니다.</p>
   </main>;
 }
 

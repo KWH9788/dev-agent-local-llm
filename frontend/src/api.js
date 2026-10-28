@@ -20,3 +20,13 @@ export async function api(path, options = {}) {
 export function jsonRequest(method, body) {
   return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
 }
+
+export function removeProjectEdits(projectId) {
+  try {
+    const prefix = `requirements-${projectId}-edit-`;
+    for (let index = localStorage.length - 1; index >= 0; index--) {
+      const key = localStorage.key(index);
+      if (key?.startsWith(prefix)) localStorage.removeItem(key);
+    }
+  } catch { /* Browser storage may be unavailable. */ }
+}

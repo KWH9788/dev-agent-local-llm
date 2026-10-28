@@ -69,6 +69,14 @@ def initialize(connect):
             error text, model text NOT NULL,
             created_at timestamptz NOT NULL DEFAULT now(), finished_at timestamptz,
             UNIQUE(project_id, version))""")
+        db.execute("ALTER TABLE requirement_draft ADD COLUMN IF NOT EXISTS parent_id uuid REFERENCES requirement_draft(id)")
+        db.execute("ALTER TABLE requirement_draft ADD COLUMN IF NOT EXISTS origin text NOT NULL DEFAULT 'model'")
+        db.execute("ALTER TABLE requirement_draft ADD COLUMN IF NOT EXISTS change_note text")
+        db.execute("ALTER TABLE requirement_draft ADD COLUMN IF NOT EXISTS revision_request jsonb")
+        db.execute("""CREATE TABLE IF NOT EXISTS requirement_approval (
+            document_id uuid PRIMARY KEY REFERENCES requirement_draft(id) ON DELETE CASCADE,
+            version integer NOT NULL, approved_by text NOT NULL,
+            approved_at timestamptz NOT NULL DEFAULT now())""")
 
 
 def recover(db):
