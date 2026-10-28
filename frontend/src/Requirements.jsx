@@ -1,0 +1,115 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { api, jsonRequest, readSaved, save, removeSaved } from './api.js';
+import { newRequestId } from './request-id.js';
+
+const errors = {
+  configuration: '모델 연결 설정을 확인해야 합니다.',
+  unavailable: '모델 응답을 받지 못했습니다.',
+  invalid_document: '모델 응답이 초안 형식에 맞지 않습니다. 대화를 보완한 뒤 새 초안을 생성해 주세요.',
+  interrupted: '초안 생성이 중단됐습니다. 새 초안을 생성할 수 있습니다.',
+};
+const statuses = { completed: '생성됨 · 승인 전', pending: '생성 중', failed: '생성 실패' };
+const kinds = { normal: '정상', exception: '예외', permission: '권한' };
+
+function Items({ items, empty = '확인된 내용 없음' }) {
+  return items.length ? <ul>{items.map((item, index) => <li key={index}>{item}</li>)}</ul> : <p className="muted">{empty}</p>;
+}
+
+export default function Requirements({ projectId, disabled, onBusy, latestSequence }) {
+  const key = `requirements-${projectId}-outbox`;
+  const [rows, setRows] = useState([]);
+  const [document, setDocument] = useState(null);
+  const [loaded, setLoaded] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState('');
+  const [loadError, setLoadError] = useState('');
+  const selected = useRef(null);
+  const outbox = useRef(readSaved(key, null));
+  const active = useRef(true);
+  const version = useRef(0);
+  const load = useCallback(async () => {
+    const current = ++version.current;
+    try {
+      const data = await api(`/api/projects/${projectId}/requirements`);
+      if (!active.current || current !== version.current) return;
+      if (outbox.current && data.drafts.some(row => row.id === outbox.current.request_id)) {
+        outbox.current = null; removeSaved(key);
+      }
+      const id = selected.current ?? data.drafts[0]?.id;
+      const detail = id ? await api(`/api/projects/${projectId}/requirements/${id}`) : null;
+      if (!active.current || current !== version.current) return;
+      selected.current = id;
+      setRows(data.drafts); setDocument(detail); setLoaded(true); setLoadError('');
+    } catch (failure) {
+      if (active.current && current === version.current) { setLoaded(false); setLoadError(failure.message); }
+    }
+  }, [projectId, key]);
+  useEffect(() => {
+    active.current = true; load();
+    const timer = setInterval(load, 2500);
+    return () => { active.current = false; clearInterval(timer); ++version.current; };
+  }, [load]);
+  const pending = rows.some(row => row.status === 'pending');
+  useEffect(() => { onBusy(sending || pending); }, [onBusy, sending, pending]);
+  async function generate() {
+    if (disabled || sending || pending || !loaded) return;
+    const payload = outbox.current ?? { request_id: newRequestId() };
+    outbox.current = payload; save(key, payload);
+    setSending(true); setError(''); selected.current = null;
+    try {
+      const result = await api(`/api/projects/${projectId}/requirements`, {
+        ...jsonRequest('POST', payload), signal: AbortSignal.timeout(115000),
+      });
+      if (!active.current) return;
+      selected.current = result.id;
+      await load();
+    } catch (failure) {
+      if (active.current) setError(failure.name === 'TimeoutError' ? '응답 확인 시간이 초과됐습니다. 저장 여부를 확인한 뒤 같은 요청을 다시 확인할 수 있습니다.' : failure.message);
+    } finally { if (active.current) setSending(false); }
+  }
+  const content = document?.content;
+  const outdated = document?.source_turns.at(-1)?.sequence < latestSequence;
+  return <section aria-label="요구사항 초안" aria-busy={sending || pending}>
+    <h2>요구사항 초안</h2>
+    <p className="muted">완료된 대화로 승인 전 초안을 만듭니다. 미정 사항은 인터뷰에서 답한 뒤 새 버전으로 생성하세요. 이전 버전은 보관됩니다.</p>
+    <button disabled={disabled || sending || pending || !loaded || !latestSequence} onClick={generate}>
+      {sending || pending ? '초안 생성 중…' : outbox.current ? '이전 생성 요청 다시 확인' : '새 초안 생성'}
+    </button>
+    {(error || loadError) && <p className="failure" role="alert">{error || loadError}</p>}
+    {!loaded && <p role="status">초안 저장소를 확인하고 있습니다.</p>}
+    {loaded && !rows.length && <p className="muted">저장된 초안이 없습니다.</p>}
+    {!!rows.length && <div className="draft-picker"><label htmlFor="draft-version">초안 버전</label>
+      <select id="draft-version" value={document?.id ?? ''} onChange={event => { selected.current = event.target.value; load(); }}>
+        {rows.map(row => <option key={row.id} value={row.id}>v{row.version} · {statuses[row.status]}</option>)}
+      </select></div>}
+    {loaded && document && <div className="requirement-document">
+      <h3>요구사항 초안 v{document.version} · {statuses[document.status]}</h3>
+      <p className="muted">작성 {new Date(document.created_at).toLocaleString()} · 원본 대화 {document.source_turns.length}개</p>
+      {outdated && <p className="failure">이 초안에 반영되지 않은 새 대화가 있습니다. 검토 후 새 버전을 생성하세요.</p>}
+      {document.status === 'pending' && <p role="status">모델이 초안을 작성하고 있습니다. 새로고침 후에도 진행 상태를 확인할 수 있습니다.</p>}
+      {document.status === 'failed' && <p className="failure" role="alert">{errors[document.error] ?? '초안 생성에 실패했습니다.'}</p>}
+      {content && <>
+        <h3>앱 목적</h3><p>{content.purpose}</p>
+        <h3>역할·권한</h3>
+        {content.roles.length ? content.roles.map((role, index) => <div key={index}><strong>{role.name}</strong><Items items={role.permissions} empty="권한 미정" /></div>) : <p className="muted">역할·권한 미정</p>}
+        <h3>포함 범위</h3><Items items={content.in_scope} />
+        <h3>제외 범위</h3><Items items={content.out_of_scope} />
+        <h3>요구사항과 확인 시나리오</h3>
+        <p className="muted">REQ 번호는 이 문서 버전 안에서 식별합니다. 다른 버전의 같은 번호가 같은 요구사항을 뜻하지는 않습니다.</p>
+        {!content.requirements.length && <p className="muted">확인된 요구사항 없음</p>}
+        {content.requirements.map(requirement => <article key={requirement.id}>
+          <h4>{requirement.id} · {requirement.title}</h4><p>{requirement.description}</p>
+          {!requirement.scenarios.length && <p className="muted">확인 시나리오 미정</p>}
+          {requirement.scenarios.map((scenario, index) => <div key={index}>
+            <strong>{kinds[scenario.kind]} 시나리오</strong><Items items={scenario.steps} />
+            <p>기대 결과: {scenario.expected}</p>
+          </div>)}
+        </article>)}
+        <h3>미정 사항·추가 질문</h3><Items items={content.open_questions} empty="모델이 기록한 추가 질문이 없습니다. 누락된 내용이 없는지 직접 검토해 주세요." />
+      </>}
+      <details><summary>초안에 사용한 원본 대화</summary>{document.source_turns.map(turn => <article key={turn.sequence}>
+        <strong>대화 #{turn.sequence} · 나</strong><p>{turn.content}</p><strong>인터뷰 담당자</strong><p>{turn.answer}</p>
+      </article>)}</details>
+    </div>}
+  </section>;
+}

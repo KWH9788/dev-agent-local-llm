@@ -77,6 +77,6 @@ export default function Dashboard() {
       </dl><p className="muted">최근 응답 저장: {stats ? date(stats.last_response_at) : '확인 불가'}</p>
       <p className="muted">대기·완료·실패는 요청의 저장 상태이며 실패는 누적 이력입니다. 다른 인스턴스의 DB와 합산하지 않습니다.</p>
     </section>
-    <p className="muted">요구사항 문서 승인·앱 생성·검증·납품은 아직 미구현입니다. GPU 사용률·두 장비 상태·호스트 재부팅 복구는 이 화면에서 측정하지 않습니다.</p>
+    <p className="muted">요구사항 초안 생성·조회는 프로젝트 화면에서 사용할 수 있습니다. 문서 승인·앱 생성·검증·납품은 아직 미구현입니다. GPU 사용률·두 장비 상태·호스트 재부팅 복구는 이 화면에서 측정하지 않습니다.</p>
   </main>;
 }

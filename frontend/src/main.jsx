@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { newRequestId } from './request-id.js';
 import Dashboard from './Dashboard.jsx';
+import Requirements from './Requirements.jsx';
+import { api, jsonRequest, readSaved, save, removeSaved } from './api.js';
 import './style.css';
 
 const errors = {
@@ -9,29 +11,6 @@ const errors = {
   unavailable: '모델 응답을 받지 못했습니다. 연결 상태를 확인한 뒤 다시 질문해 주세요.',
   interrupted: '서버 작업이 중단됐습니다. 입력 내용은 보관되어 있습니다.',
 };
-
-function readSaved(key, fallback) {
-  try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
-}
-function save(key, value) {
-  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* Server records remain authoritative. */ }
-}
-function removeSaved(key) {
-  try { localStorage.removeItem(key); } catch { /* Server records remain authoritative. */ }
-}
-async function api(path, options = {}) {
-  const response = await fetch(path, { cache: 'no-store', signal: AbortSignal.timeout(10000), ...options });
-  const data = await response.json();
-  if (!response.ok) {
-    const error = new Error(typeof data.detail === 'string' ? data.detail : '입력 내용을 확인하고 다시 시도하세요.');
-    error.status = response.status;
-    throw error;
-  }
-  return data;
-}
-function jsonRequest(method, body) {
-  return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
-}
 
 function App() {
   const [projects, setProjects] = useState(null);
@@ -82,6 +61,7 @@ function App() {
       ++listVersion.current;
       removeSaved(`interview-${deleting.id}-draft`);
       removeSaved(`interview-${deleting.id}-outbox`);
+      removeSaved(`requirements-${deleting.id}-outbox`);
       if (deleting.id === 1) { removeSaved('interview-draft'); removeSaved('interview-outbox'); }
       setProjects(items => items.filter(item => item.id !== deleting.id));
       setDeleting(null); setConfirmation('');
@@ -106,11 +86,11 @@ function App() {
     </section>
     {deleting && <section className="delete-confirmation" aria-label="프로젝트 삭제 확인">
       <h2>“{deleting.title}” 프로젝트를 삭제할까요?</h2>
-      <p>이 프로젝트와 모든 대화가 영구 삭제되며 복구할 수 없습니다. 다른 프로젝트는 유지됩니다.</p>
+      <p>이 프로젝트와 모든 대화·요구사항 초안이 영구 삭제되며 복구할 수 없습니다. 다른 프로젝트는 유지됩니다.</p>
       <form onSubmit={deleteProject}>
         <label htmlFor="delete-title">삭제할 프로젝트 이름을 그대로 입력하세요</label>
         <input id="delete-title" value={confirmation} onChange={event => setConfirmation(event.target.value)} disabled={busy} autoComplete="off" autoFocus />
-        <div className="actions"><button className="danger" disabled={busy || confirmation !== deleting.title}>대화와 프로젝트 영구 삭제</button>
+        <div className="actions"><button className="danger" disabled={busy || confirmation !== deleting.title}>프로젝트와 기록 영구 삭제</button>
           <button className="secondary" type="button" disabled={busy} onClick={() => setDeleting(null)}>삭제 취소</button></div>
       </form>
     </section>}
@@ -132,6 +112,7 @@ function Chat({ projectId, onBack }) {
   const [history, setHistory] = useState(null);
   const [draft, setDraft] = useState(() => readSaved(draftKey, projectId === 1 ? readSaved('interview-draft', '') : ''));
   const [sending, setSending] = useState(false);
+  const [documentBusy, setDocumentBusy] = useState(false);
   const [error, setError] = useState('');
   const [loadError, setLoadError] = useState('');
   const [loaded, setLoaded] = useState(false);
@@ -166,7 +147,7 @@ function Chat({ projectId, onBack }) {
   const pending = history?.turns.some(turn => turn.status === 'pending');
   async function submit(event) {
     event.preventDefault();
-    if (!draft.trim() || sending || pending || !loaded) return;
+    if (!draft.trim() || sending || pending || documentBusy || !loaded) return;
     const content = draft.trim();
     const previous = outbox.current;
     const payload = previous?.content === content ? previous : { request_id: newRequestId(), content };
@@ -199,7 +180,7 @@ function Chat({ projectId, onBack }) {
           {turn.status === 'completed' ? <p>{turn.answer}</p> : turn.status === 'pending'
             ? <p role="status">답변을 작성하고 있습니다. 새로고침해도 저장된 질문을 다시 확인할 수 있습니다.</p>
             : <><p className="failure">{errors[turn.error] ?? '응답 작성에 실패했습니다.'}</p>
-              <button type="button" disabled={sending || pending} onClick={() => setDraft(turn.content)}>질문 다시 입력</button></>}
+              <button type="button" disabled={sending || pending || documentBusy} onClick={() => setDraft(turn.content)}>질문 다시 입력</button></>}
         </div>
       </article>)}
     </section>
@@ -208,11 +189,13 @@ function Chat({ projectId, onBack }) {
     <form onSubmit={submit}>
       <label htmlFor="answer">전달할 내용</label>
       <textarea id="answer" value={draft} onChange={event => setDraft(event.target.value)} maxLength={4000}
-        rows={4} disabled={sending || !!pending} placeholder="만들고 싶은 앱이나 질문에 대한 답을 입력하세요." />
+        rows={4} disabled={sending || !!pending || documentBusy} placeholder="만들고 싶은 앱이나 질문에 대한 답을 입력하세요." />
       <div className="form-footer"><small>{draft.length.toLocaleString()} / 4,000자</small>
-        <button disabled={!loaded || !draft.trim() || sending || !!pending}>{sending || pending ? '답변 기다리는 중…' : '전송'}</button></div>
+        <button disabled={!loaded || !draft.trim() || sending || !!pending || documentBusy}>{sending || pending ? '답변 기다리는 중…' : '전송'}</button></div>
     </form>
-    <p className="muted">답변은 보유 장비의 문서 모델이 작성합니다. 현재 단계는 요구사항을 확인하는 인터뷰이며, 문서 승인과 앱 구현은 후속 단계입니다.</p>
+    <Requirements projectId={projectId} disabled={!loaded || sending || !!pending} onBusy={setDocumentBusy}
+      latestSequence={history?.turns.filter(turn => turn.status === 'completed').at(-1)?.sequence} />
+    <p className="muted">보유 장비의 문서 모델이 인터뷰와 초안을 작성합니다. 초안을 검토하고 미정 사항은 대화로 보완해 주세요. 문서 승인과 앱 구현은 후속 단계입니다.</p>
   </main>;
 }
 

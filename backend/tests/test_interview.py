@@ -11,7 +11,7 @@ from uuid import uuid4
 from fastapi import HTTPException
 from pydantic import ValidationError
 
-from dev_agent import interview, model
+from dev_agent import interview, model, requirements
 from dev_agent.main import connect
 
 
@@ -88,6 +88,13 @@ class ModelTests(unittest.TestCase):
         self.assertEqual(body["messages"][0]["role"], "system")
         self.assertIn("미정", body["messages"][0]["content"])
 
+    def test_document_options_keep_fixed_model_and_local_transport(self):
+        model.generate([], prompt="초안 검증", max_tokens=4096)
+        body = ModelHandler.requests[0]
+        self.assertEqual(body["model"], model.MODEL)
+        self.assertEqual(body["max_tokens"], 4096)
+        self.assertEqual(body["messages"], [{"role": "system", "content": "초안 검증"}])
+
     def test_failure_redirect_wrong_model_and_truncation_are_not_success(self):
         for mode in ("failure", "redirect", "wrong-model", "truncated"):
             with self.subTest(mode=mode):
@@ -135,7 +142,7 @@ class InterviewTests(unittest.TestCase):
     def setUp(self):
         interview.initialize(connect)
         with connect() as db:
-            db.execute("TRUNCATE interview_turn, interview_project RESTART IDENTITY")
+            db.execute("TRUNCATE requirement_draft, interview_turn, interview_project RESTART IDENTITY")
 
         self.project_id = interview.create_project(interview.ProjectInput(request_id=uuid4(), title='기존 프로젝트'))['id']
 
@@ -185,6 +192,9 @@ class InterviewTests(unittest.TestCase):
             try:
                 self.assertTrue(started.wait(5))
                 self.assertEqual(interview.history(self.project_id)["turns"][0]["status"], "pending")
+                with self.assertRaises(HTTPException) as error:
+                    requirements.generate_draft(self.project_id, requirements.GenerateInput(request_id=uuid4()))
+                self.assertEqual(error.exception.status_code, 409)
                 with self.assertRaises(HTTPException) as error:
                     interview.send_turn(self.project_id, self.data())
                 self.assertEqual(error.exception.status_code, 409)

@@ -12,8 +12,8 @@ if [[ "${TEST_LIVE_MODEL:-0}" == 1 ]]; then
   : "${DOCUMENT_MODEL_ALLOWED_IP:?Set approved local model IP}"
   mode=live
 else
-  export DOCUMENT_MODEL_URL=
-  export DOCUMENT_MODEL_ALLOWED_IP=
+  export DOCUMENT_MODEL_URL=http://127.0.0.1:19091/v1
+  export DOCUMENT_MODEL_ALLOWED_IP=127.0.0.1
 fi
 compose=(docker compose -f infra/compose/compose.yaml)
 cleanup() {
@@ -24,8 +24,11 @@ trap cleanup EXIT
 "${compose[@]}" config --quiet
 "${compose[@]}" up -d --build --wait --wait-timeout 180
 "${compose[@]}" exec -T backend python -m unittest discover -s tests -p test_interview.py -v
+"${compose[@]}" exec -T backend python -m unittest discover -s tests -p test_requirements.py -v
 "${compose[@]}" exec -T backend python tests/interview_http_probe.py http://frontend write "$mode"
+"${compose[@]}" exec -T backend python tests/requirements_http_probe.py http://frontend write "$mode"
 "${compose[@]}" down
 "${compose[@]}" up -d --wait --wait-timeout 180
 "${compose[@]}" exec -T backend python tests/interview_http_probe.py http://frontend read
-echo "PASS: interview storage, model boundaries, concurrency, HTTP and recreation ($mode)"
+"${compose[@]}" exec -T backend python tests/requirements_http_probe.py http://frontend read
+echo "PASS: requirement drafts, interview storage, model boundaries, concurrency, HTTP and recreation ($mode)"
