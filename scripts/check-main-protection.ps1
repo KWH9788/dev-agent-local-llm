@@ -3,8 +3,8 @@ param([Parameter(Mandatory)][string]$Repository)
 $ErrorActionPreference = 'Stop'
 if ($Repository -notmatch '^[^/]+/[^/]+$') { throw 'Repository must be owner/name.' }
 $owner, $name = $Repository -split '/'
-# Resolve the rule actually applied to main, including wildcard rules. Unlike the
-# REST protection endpoint, this query works with a contents-read Actions token.
+# Resolve the rule actually applied to main, including wildcard rules.
+# CI established that a contents-read Actions token cannot read this rule.
 $query = @'
 query($owner:String!,$name:String!,$ref:String!) {
   repository(owner:$owner,name:$name) {
