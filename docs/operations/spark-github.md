@@ -37,6 +37,21 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/team-workflow.ps1 -A
 
 본문은 실제 문제·결과·관련 결정·검증·한계를 담은 UTF-8 파일로 먼저 작성한다. Publish는 미선택 파일이 남으면 중단한다. 명시적으로 stage한 변경을 검사하고 커밋하며, 기존 커밋만 있는 재실행도 지원한다. branch push 후 PR을 만들거나 갱신하고 보호 규칙을 조회한 뒤 squash 자동 병합을 요청한다. `--admin`으로 우회하지 않는다.
 
+협업자는 본인의 Write 계정을 유지한다. `check-main-protection.ps1`은 GraphQL의 `ref(qualifiedName: "refs/heads/main").branchProtectionRule`로 main에 실제 적용된 보호 규칙을 조회한다. REST 보호 조회의 관리자 읽기 권한을 요구하지 않도록 조회 경로를 바꾼 것이며, 404나 조회 오류를 무시하는 방식이 아니다. 관리자 보호, 최신 main 필수, PR 필수, 강제 푸시·삭제 금지와 GitHub Actions 앱에 연결된 필수 검사 5개를 확인한다. 오류·누락·약화된 설정이면 자동 병합 요청을 중단한다.
+
+PR CI의 `decision-structure`에서도 `contents: read`만 가진 기본 `GITHUB_TOKEN`으로 같은 실서버 조회를 실행한다. 관리자 PAT 공유나 협업자의 관리자 승격은 필요하지 않다. 개인 토큰의 저장소 접근 제한, 인증 만료 또는 네트워크 오류는 별도 해결해야 하며, 조회 실패 시 보호 검증을 건너뛰지 않는다.
+
+이미 PR을 만든 뒤 기존 REST 조회에서 멈춘 협업자는 미커밋 작업을 보존하고 자기 작업 브랜치에 최신 `origin/main`을 merge한 다음, 검사와 Publish를 다시 실행한다. PR 본문 파일도 준비한다. 다른 사람의 clone이나 브랜치는 대신 정리하지 않는다.
+
+```powershell
+git status --short
+git fetch origin main
+git merge origin/main
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-main-protection.ps1 -Repository KWH9788/dev-agent-local-llm
+```
+
+참고: [GraphQL 브랜치 보호 필드](https://docs.github.com/en/graphql/reference/branches), [Write 사용자의 자동 병합](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/automatically-merging-a-pull-request).
+
 GitHub 설정:
 - PR을 통해서만 main에 반영, 관리자에도 보호 적용. 리뷰 승인 인원은 0명.
 - 최신 main 반영 필수. 강제 푸시 및 main 삭제 금지.

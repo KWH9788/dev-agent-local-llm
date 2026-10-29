@@ -18,6 +18,12 @@ jobs:
       - name: Verify team workflow behavior
         shell: powershell
         run: ./scripts/test-team-workflow.ps1
+      - name: Verify live protection with read-only token
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_REPOSITORY: ${{ github.repository }}
+        run: ./scripts/check-main-protection.ps1 -Repository $env:TARGET_REPOSITORY
   whitespace:
     name: whitespace
     runs-on: windows-latest

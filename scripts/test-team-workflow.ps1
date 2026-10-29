@@ -20,20 +20,32 @@ function Reject([string]$Label, [scriptblock]$Operation, [string]$Expected) {
 $global:mockPr = $null
 $global:mockPublished = $false
 $global:mockEdited = $false
-$global:mockProtection = Get-Content (Join-Path $source '.github/main-protection.json') -Raw | ConvertFrom-Json
-$global:mockProtection.enforce_admins = @{enabled=$true}
+$global:mockMerged = $false
+$global:mockApiFailure = $false
+$global:mockGraphqlErrors = $null
+$policy = Get-Content (Join-Path $source '.github/main-protection.json') -Raw | ConvertFrom-Json
+$global:mockProtection = @{
+    isAdminEnforced=$true; requiresStrictStatusChecks=$true; requiresStatusChecks=$true
+    requiresApprovingReviews=$true; allowsForcePushes=$false; allowsDeletions=$false
+    requiredStatusChecks=@($policy.required_status_checks.checks | ForEach-Object { @{context=$_.context; app=@{databaseId=$_.app_id}} })
+}
 function global:gh {
     $global:LASTEXITCODE = 0
     if ($args[0] -eq 'repo') { '{"nameWithOwner":"fixture/repo"}'; return }
     if ($args[0] -eq 'pr' -and $args[1] -eq 'view') { $global:mockPr | ConvertTo-Json -Depth 5; return }
-    if ($args[0] -eq 'api') { $global:mockProtection | ConvertTo-Json -Depth 8; return }
+    if ($args[0] -eq 'api') {
+        if ($args[1] -ne 'graphql') { throw 'Write collaborator cannot read REST protection.' }
+        if ($global:mockApiFailure) { $global:LASTEXITCODE = 1; return }
+        @{data=@{repository=@{ref=@{branchProtectionRule=$global:mockProtection}}}; errors=$global:mockGraphqlErrors} | ConvertTo-Json -Depth 10
+        return
+    }
     if ($args[0] -eq 'pr' -and $args[1] -eq 'list') {
         if ($global:mockPublished) { '[{"number":1,"url":"https://example.invalid/pr/1"}]' } else { '[]' }
         return
     }
     if ($args[0] -eq 'pr' -and $args[1] -eq 'create') { $global:mockPublished = $true; 'https://example.invalid/pr/1'; return }
     if ($args[0] -eq 'pr' -and $args[1] -eq 'edit') { $global:mockEdited = $true; return }
-    if ($args[0] -eq 'pr' -and $args[1] -eq 'merge') { return }
+    if ($args[0] -eq 'pr' -and $args[1] -eq 'merge') { $global:mockMerged = $true; return }
     throw "Unexpected GitHub operation in test: $args"
 }
 Push-Location $fixture
@@ -60,6 +72,40 @@ try {
     & $workflow -Action Publish -Title 'Fixture task' -BodyFile README.md | Out-Host
     if (-not $global:mockEdited) { throw 'Existing PR was not updated.' }
     Write-Output 'PASS: Publish creates a PR for an empty list and updates an existing PR'
+    if (-not $global:mockMerged) { throw 'Write collaborator did not request auto-merge.' }
+    $global:mockMerged = $false
+    $global:mockApiFailure = $true
+    Reject 'query failure blocks Publish merge' { & $workflow -Action Publish -Title 'Fixture task' -BodyFile README.md } 'Cannot read main protection'
+    if ($global:mockMerged) { throw 'Failed protection query still requested merge.' }
+    $global:mockApiFailure = $false
+    $checkProtection = Join-Path $source 'scripts/check-main-protection.ps1'
+    $goodRule = $global:mockProtection
+    $global:mockProtection = $null
+    Reject 'missing rule rejected' { & $checkProtection -Repository fixture/repo } 'main protection is incomplete'
+    $global:mockProtection = $goodRule
+    $global:mockGraphqlErrors = @(@{message='partial response'})
+    Reject 'partial GraphQL errors rejected' { & $checkProtection -Repository fixture/repo } 'GraphQL returned errors'
+    $global:mockGraphqlErrors = $null
+    foreach ($flag in @('isAdminEnforced', 'requiresStrictStatusChecks', 'requiresStatusChecks', 'requiresApprovingReviews', 'allowsForcePushes', 'allowsDeletions')) {
+        $original = $global:mockProtection[$flag]
+        $global:mockProtection[$flag] = -not $original
+        Reject "weakened $flag rejected" { & $checkProtection -Repository fixture/repo } 'main protection is incomplete'
+        $global:mockProtection[$flag] = $null
+        Reject "missing $flag rejected" { & $checkProtection -Repository fixture/repo } 'main protection is incomplete'
+        $global:mockProtection[$flag] = $original
+    }
+    $checks = $global:mockProtection.requiredStatusChecks
+    foreach ($check in $checks) {
+        $global:mockProtection.requiredStatusChecks = @($checks | Where-Object { $_.context -ne $check.context })
+        Reject "missing $($check.context) rejected" { & $checkProtection -Repository fixture/repo } 'Missing GitHub Actions required check'
+    }
+    $global:mockProtection.requiredStatusChecks = $checks
+    $checks[0].app.databaseId = 1
+    Reject 'wrong check provider rejected' { & $checkProtection -Repository fixture/repo } 'Missing GitHub Actions required check'
+    $checks[0].app = $null
+    Reject 'unbound check provider rejected' { & $checkProtection -Repository fixture/repo } 'Missing GitHub Actions required check'
+    $checks[0].app = @{databaseId=15368}
+    & $checkProtection -Repository fixture/repo
     $headSha = git rev-parse HEAD
     $global:mockPr = @{ state='OPEN'; baseRefName='main'; headRefName='codex/safety-test'; headRefOid=$headSha; isCrossRepository=$false; mergeCommit=@{oid=$headSha} }
     Reject 'unmerged cleanup rejected' { & $workflow -Action Complete -PullRequest 1 } 'Cleanup requires'
@@ -95,7 +141,7 @@ try {
 } finally {
     Pop-Location
     Remove-Item Function:\gh
-    Remove-Variable mockPr,mockPublished,mockEdited,mockProtection -Scope Global
+    Remove-Variable mockPr,mockPublished,mockEdited,mockProtection,mockMerged,mockApiFailure,mockGraphqlErrors -Scope Global
 }
 
 # Negative tests intentionally leave a nonzero native exit code. Reach here only when every assertion passed.
