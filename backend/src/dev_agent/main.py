@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 import psycopg
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
-from dev_agent import interview, model, requirements
+from dev_agent import generation, interview, model, requirements
 
 
 @asynccontextmanager
@@ -18,6 +18,7 @@ async def lifespan(app):
 app = FastAPI(title="Local development agent", docs_url=None, redoc_url=None, lifespan=lifespan)
 app.include_router(interview.router)
 app.include_router(requirements.router)
+app.include_router(generation.router)
 started_at = datetime.now(timezone.utc).isoformat()
 started_clock = time.monotonic()
 

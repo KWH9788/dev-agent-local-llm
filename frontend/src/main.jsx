@@ -196,7 +196,7 @@ function Chat({ projectId, onBack }) {
     </form>
     <Requirements projectId={projectId} disabled={!loaded || sending || !!pending} onBusy={setDocumentBusy}
       latestSequence={history?.turns.filter(turn => turn.status === 'completed').at(-1)?.sequence} />
-    <p className="muted">보유 장비의 문서 모델이 인터뷰와 초안을 작성합니다. 초안을 검토하고 미정 사항을 보완한 뒤 문서 화면에서 해당 버전을 승인하세요. 앱 구현·검증·납품은 후속 단계입니다.</p>
+    <p className="muted">보유 장비의 문서 모델이 인터뷰와 초안을 작성합니다. 승인된 문서로 코드와 테스트를 생성할 수 있습니다. 생성 결과의 요구사항 이행 확인과 납품 승인은 별도입니다.</p>
   </main>;
 }
 

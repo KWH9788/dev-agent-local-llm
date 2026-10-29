@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api, jsonRequest, readSaved, save, removeSaved } from './api.js';
 import { newRequestId } from './request-id.js';
 import RequirementsEditor from './RequirementsEditor.jsx';
+import CodeGeneration from './CodeGeneration.jsx';
 
 const errors = {
   configuration: '모델 연결 설정을 확인해야 합니다.',
@@ -111,7 +112,8 @@ export default function Requirements({ projectId, disabled, onBusy, latestSequen
         {review.approval && <p className="healthy">v{review.approval.version} 승인 기록 · 초기 운영자(고객 대행) · {new Date(review.approval.approved_at).toLocaleString()}</p>}
         {!!review.blockers.length && <><p>다음 항목을 보완해야 현재 개발 기준으로 사용할 수 있습니다.</p><Items items={review.blockers} /></>}
         {!review.blockers.length && <p>형식·누락 검사를 통과했습니다. 내용의 정확성과 업무 규칙은 직접 검토해 주세요.</p>}
-        {review.available_for_implementation && <p className="healthy">이 버전을 현재 승인본으로 조회할 수 있습니다. 앱 구현·검증·납품은 후속 단계입니다.</p>}
+        {review.available_for_implementation && <p className="healthy">이 버전을 현재 승인본으로 조회할 수 있습니다.</p>}
+        <CodeGeneration key={document.id} projectId={projectId} document={document} available={review.available_for_implementation} disabled={disabled || !!editing} />
         <button type="button" className="secondary" disabled={disabled || pending || sending || acting || !!editing || !content}
           onClick={() => { setConfirmed(false); setEditing({ document, latestVersion: review.latest_version }); }}>이 버전 편집</button>
         {review.can_approve && !editing && <div className="approval-action">

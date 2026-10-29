@@ -1,0 +1,167 @@
+"""Approval-bound code generation and local model policy."""
+import json
+import threading
+import unittest
+from unittest.mock import patch
+from uuid import uuid4
+
+from fastapi import BackgroundTasks, HTTPException
+
+from dev_agent import code_model, generation, interview, model, requirements
+from dev_agent.main import connect
+from test_approval import ready_content
+
+
+class CodeGenerationTests(unittest.TestCase):
+    def setUp(self):
+        interview.initialize(connect)
+        with connect() as db:
+            db.execute("TRUNCATE code_generation, requirement_approval, requirement_draft, interview_turn, interview_project RESTART IDENTITY")
+        self.project = interview.create_project(interview.ProjectInput(request_id=uuid4(), title="생성 검사"))["id"]
+        self.other = interview.create_project(interview.ProjectInput(request_id=uuid4(), title="다른 프로젝트"))["id"]
+        with patch.object(model, "generate", return_value="확인했습니다"):
+            interview.send_turn(self.project, interview.TurnInput(request_id=uuid4(), content="팀원은 본인 업무만 조회합니다."))
+        with patch.object(model, "generate", return_value=json.dumps(ready_content())):
+            self.document = requirements.generate_draft(self.project, requirements.GenerateInput(request_id=uuid4()))
+        self.request_id = uuid4()
+        self.data = generation.GenerateInput(request_id=self.request_id, document_id=self.document["id"], version=self.document["version"])
+
+    def approve(self):
+        requirements.approve_draft(self.project, self.document["id"], requirements.ApprovalInput(version=1, confirmed=True))
+
+    def test_unapproved_and_wrong_version_do_not_start(self):
+        with patch.object(code_model, "generate") as client:
+            with self.assertRaises(HTTPException) as caught:
+                generation.start(self.project, self.data, BackgroundTasks())
+            self.assertEqual(caught.exception.status_code, 409)
+            self.approve()
+            wrong = self.data.model_copy(update={"version": 2})
+            with self.assertRaises(HTTPException):
+                generation.start(self.project, wrong, BackgroundTasks())
+            client.assert_not_called()
+        self.assertEqual(generation.list_generations(self.project)["generations"], [])
+
+    def test_approved_document_is_reserved_once_and_output_is_recorded(self):
+        self.approve()
+        background = BackgroundTasks()
+        row = generation.start(self.project, self.data, background)
+        self.assertEqual(row["status"], "pending")
+        self.assertEqual(len(background.tasks), 1)
+        self.assertEqual(generation.start(self.project, self.data, BackgroundTasks())["id"], row["id"])
+        with self.assertRaises(HTTPException):
+            generation.start(self.project, self.data.model_copy(update={"request_id": uuid4()}), BackgroundTasks())
+        with self.assertRaises(HTTPException):
+            generation.get_generation(self.other, self.request_id)
+        files = {"app.py": "print('app')", "test_app.py": "print('test')", "README.md": "실행 안내"}
+        with patch.object(code_model, "generate", return_value=files) as client:
+            generation.generate_in_background(self.request_id)
+        stored = generation.get_generation(self.project, self.request_id)
+        self.assertEqual(stored["status"], "completed")
+        self.assertEqual(stored["files"], files)
+        self.assertEqual(set(stored["files_sha256"]), set(files))
+        self.assertEqual(stored["document"]["content"]["requirements"][0]["id"], "REQ-001")
+        self.assertEqual(stored["document_version"], self.document["version"])
+        client.assert_called_once_with(stored["document"])
+
+    def test_new_conversation_invalidates_earlier_approval(self):
+        self.approve()
+        with patch.object(model, "generate", return_value="확인했습니다"):
+            interview.send_turn(self.project, interview.TurnInput(request_id=uuid4(), content="추가 내용입니다."))
+        with self.assertRaises(HTTPException) as caught:
+            generation.start(self.project, self.data, BackgroundTasks())
+        self.assertEqual(caught.exception.status_code, 409)
+
+    def test_mismatched_approval_record_is_not_reused(self):
+        self.approve()
+        with connect() as db:
+            db.execute("UPDATE requirement_approval SET version=2 WHERE document_id=%s", (self.document["id"],))
+        with self.assertRaises(HTTPException):
+            requirements.approved_document(self.project, self.document["id"], 1)
+        with self.assertRaises(HTTPException):
+            self.approve()
+        with patch.object(code_model, "generate") as client:
+            with self.assertRaises(HTTPException) as caught:
+                generation.start(self.project, self.data, BackgroundTasks())
+            self.assertEqual(caught.exception.status_code, 409)
+            client.assert_not_called()
+
+    def test_model_failure_is_not_recorded_as_success(self):
+        self.approve()
+        generation.start(self.project, self.data, BackgroundTasks())
+        with patch.object(code_model, "generate", side_effect=model.ModelError("unavailable")):
+            generation.generate_in_background(self.request_id)
+        row = generation.get_generation(self.project, self.request_id)
+        self.assertEqual((row["status"], row["error"], row["files"]), ("failed", "unavailable", None))
+
+    def test_approval_is_rechecked_when_background_work_starts(self):
+        self.approve()
+        generation.start(self.project, self.data, BackgroundTasks())
+        with patch.object(model, "generate", return_value="확인했습니다"):
+            interview.send_turn(self.project, interview.TurnInput(request_id=uuid4(), content="새 대화입니다."))
+        with patch.object(code_model, "generate") as client:
+            generation.generate_in_background(self.request_id)
+            client.assert_not_called()
+        row = generation.get_generation(self.project, self.request_id)
+        self.assertEqual((row["status"], row["error"]), ("failed", "stale_approval"))
+
+    def test_document_cannot_change_while_model_uses_it(self):
+        self.approve()
+        generation.start(self.project, self.data, BackgroundTasks())
+        entered = threading.Event()
+        release = threading.Event()
+        files = {"app.py": "app", "test_app.py": "test", "README.md": "guide"}
+        def slow_generate(document):
+            entered.set()
+            if not release.wait(5):
+                raise RuntimeError("test timed out")
+            return files
+        with patch.object(code_model, "generate", side_effect=slow_generate), patch.object(model, "generate", return_value="확인"):
+            worker = threading.Thread(target=generation.generate_in_background, args=(self.request_id,))
+            worker.start()
+            try:
+                self.assertTrue(entered.wait(5))
+                with self.assertRaises(HTTPException) as caught:
+                    interview.send_turn(self.project, interview.TurnInput(request_id=uuid4(), content="추가 대화"))
+                self.assertEqual(caught.exception.status_code, 409)
+            finally:
+                release.set()
+                worker.join(5)
+            self.assertFalse(worker.is_alive())
+        self.assertEqual(generation.get_generation(self.project, self.request_id)["status"], "completed")
+
+    def test_restart_marks_unfinished_work_as_failed(self):
+        self.approve()
+        generation.start(self.project, self.data, BackgroundTasks())
+        interview.initialize(connect)
+        row = generation.get_generation(self.project, self.request_id)
+        self.assertEqual((row["status"], row["error"]), ("failed", "interrupted"))
+        with patch.object(code_model, "generate") as client:
+            generation.generate_in_background(self.request_id)
+            client.assert_not_called()
+
+
+class CodeModelPolicyTests(unittest.TestCase):
+    def test_only_configured_private_address_is_allowed(self):
+        with patch.dict("os.environ", {"CODE_MODEL_URL": "http://8.8.8.8:8000/v1", "CODE_MODEL_ALLOWED_IP": "8.8.8.8"}):
+            with self.assertRaises(model.ModelError):
+                code_model.generate({})
+        with patch.dict("os.environ", {"CODE_MODEL_URL": "http://127.0.0.1:8000/v1", "CODE_MODEL_ALLOWED_IP": "127.0.0.2"}):
+            with self.assertRaises(model.ModelError):
+                code_model.generate({})
+
+    def test_model_mismatch_and_extra_files_are_rejected(self):
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self, *args): pass
+            def read(self, size): return json.dumps(self.data).encode()
+        class Opener:
+            def open(self, *args, **kwargs): return response
+        response = Response()
+        valid = {"app.py": "a", "test_app.py": "b", "README.md": "c"}
+        with patch.dict("os.environ", {"CODE_MODEL_URL": "http://127.0.0.1:8000/v1", "CODE_MODEL_ALLOWED_IP": "127.0.0.1"}), patch.object(code_model.urllib.request, "build_opener", return_value=Opener()):
+            for name, files in (("other-model", valid), (code_model.MODEL, dict(valid, **{"../outside": "bad"}))):
+                response.data = {"model": name, "choices": [{"finish_reason": "stop", "message": {"content": json.dumps({"files": files})}}]}
+                with self.assertRaises(model.ModelError):
+                    code_model.generate({})
+            response.data = {"model": code_model.MODEL, "choices": [{"finish_reason": "stop", "message": {"content": json.dumps({"files": valid})}}]}
+            self.assertEqual(code_model.generate({}), valid)

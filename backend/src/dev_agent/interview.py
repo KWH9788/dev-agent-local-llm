@@ -77,6 +77,15 @@ def initialize(connect):
             document_id uuid PRIMARY KEY REFERENCES requirement_draft(id) ON DELETE CASCADE,
             version integer NOT NULL, approved_by text NOT NULL,
             approved_at timestamptz NOT NULL DEFAULT now())""")
+        db.execute("""CREATE TABLE IF NOT EXISTS code_generation (
+            id uuid PRIMARY KEY, project_id integer NOT NULL, document_id uuid NOT NULL,
+            document_version integer NOT NULL, document jsonb NOT NULL,
+            model text NOT NULL, status text NOT NULL CHECK (status IN ('pending', 'completed', 'failed')),
+            files jsonb, files_sha256 jsonb, error text, created_at timestamptz NOT NULL DEFAULT now(),
+            finished_at timestamptz)""")
+        db.execute("ALTER TABLE code_generation ADD COLUMN IF NOT EXISTS files_sha256 jsonb")
+        db.execute("""UPDATE code_generation SET status='failed', error='interrupted', finished_at=now()
+            WHERE status='pending'""")
 
 
 def recover(db):
@@ -142,6 +151,7 @@ def delete_project(project_id: int, data: DeleteInput):
             if data.title != project["title"]:
                 raise HTTPException(409, "삭제할 프로젝트 이름을 정확하게 입력하세요.")
             with db.transaction():
+                db.execute("DELETE FROM code_generation WHERE project_id=%s", (project_id,))
                 db.execute("DELETE FROM requirement_draft WHERE project_id=%s", (project_id,))
                 db.execute("DELETE FROM interview_turn WHERE project_id=%s", (project_id,))
                 db.execute("DELETE FROM interview_project WHERE id=%s", (project_id,))
