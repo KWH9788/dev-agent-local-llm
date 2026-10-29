@@ -55,9 +55,9 @@ try {
         } else {
             Invoke-Gh @('pr', 'edit', [string]$prs[0].number, '--repo', $repo, '--title', $Title, '--body-file', $BodyFile)
         }
-        # Refuse automatic merging if server-side protections are missing or weakened.
-        & (Join-Path $PSScriptRoot 'check-main-protection.ps1') -Repository $repo
         $sha = Invoke-Git @('rev-parse', 'HEAD')
+        # The App verifies protections in CI; collaborators only read its evidence.
+        & (Join-Path $PSScriptRoot 'wait-protection-check.ps1') -Repository $repo -HeadSha $sha
         Invoke-Gh @('pr', 'merge', $branch, '--repo', $repo, '--auto', '--squash', '--match-head-commit', $sha)
         Write-Output 'Auto-merge requested. Monitor the PR; run Complete only after MERGED.'
         return

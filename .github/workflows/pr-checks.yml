@@ -18,10 +18,24 @@ jobs:
       - name: Verify team workflow behavior
         shell: powershell
         run: ./scripts/test-team-workflow.ps1
-      - name: Verify live protection with read-only token
+  protection:
+    name: main-protection
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Create repository-scoped read-only App token
+        id: protection-token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        with:
+          app-id: ${{ vars.PROTECTION_APP_ID }}
+          private-key: ${{ secrets.PROTECTION_APP_PRIVATE_KEY }}
+          permission-administration: read
+      - name: Verify live protection with dedicated App
         shell: powershell
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.protection-token.outputs.token }}
           TARGET_REPOSITORY: ${{ github.repository }}
         run: ./scripts/check-main-protection.ps1 -Repository $env:TARGET_REPOSITORY
   whitespace:
@@ -60,8 +74,11 @@ jobs:
   gate:
     name: required-checks
     if: ${{ always() }}
-    needs: [decisions, whitespace, foundation, interview]
+    needs: [decisions, whitespace, foundation, interview, protection]
     runs-on: windows-latest
+    permissions:
+      contents: read
+      checks: read
     steps:
       - shell: powershell
         env:
@@ -69,7 +86,18 @@ jobs:
           WHITESPACE: ${{ needs.whitespace.result }}
           FOUNDATION: ${{ needs.foundation.result }}
           INTERVIEW: ${{ needs.interview.result }}
+          PROTECTION: ${{ needs.protection.result }}
         run: |
-          if ($env:DECISIONS -ne 'success' -or $env:WHITESPACE -ne 'success' -or $env:FOUNDATION -ne 'success' -or $env:INTERVIEW -ne 'success') {
+          if ($env:DECISIONS -ne 'success' -or $env:WHITESPACE -ne 'success' -or $env:FOUNDATION -ne 'success' -or $env:INTERVIEW -ne 'success' -or $env:PROTECTION -ne 'success') {
             throw 'Every required check must run and succeed.'
           }
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify evidence with non-admin read-only token
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_REPOSITORY: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: ./scripts/wait-protection-check.ps1 -Repository $env:TARGET_REPOSITORY -HeadSha $env:HEAD_SHA -TimeoutSeconds 0

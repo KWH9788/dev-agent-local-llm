@@ -2,35 +2,19 @@
 param([Parameter(Mandatory)][string]$Repository)
 $ErrorActionPreference = 'Stop'
 if ($Repository -notmatch '^[^/]+/[^/]+$') { throw 'Repository must be owner/name.' }
-$owner, $name = $Repository -split '/'
-# Resolve the rule actually applied to main, including wildcard rules.
-# CI established that a contents-read Actions token cannot read this rule.
-$query = @'
-query($owner:String!,$name:String!,$ref:String!) {
-  repository(owner:$owner,name:$name) {
-    ref(qualifiedName:$ref) {
-      branchProtectionRule {
-        isAdminEnforced requiresStrictStatusChecks requiresStatusChecks
-        requiresApprovingReviews allowsForcePushes allowsDeletions
-        requiredStatusChecks { context app { databaseId } }
-      }
-    }
-  }
+# Run in CI with the dedicated Administration:read App installation token.
+$raw = & gh api "repos/$Repository/branches/main/protection"
+if ($LASTEXITCODE -ne 0) { throw 'Cannot read main protection. Check App installation and authentication; merging is blocked.' }
+$rule = $raw | ConvertFrom-Json
+if ($null -eq $rule -or $rule.enforce_admins.enabled -ne $true -or
+    $rule.required_status_checks.strict -ne $true -or $null -eq $rule.required_pull_request_reviews -or
+    $rule.allow_force_pushes.enabled -ne $false -or $rule.allow_deletions.enabled -ne $false) {
+    throw 'main protection is incomplete.'
 }
-'@
-$raw = & gh api graphql -f "query=$query" -f "owner=$owner" -f "name=$name" -f 'ref=refs/heads/main'
-if ($LASTEXITCODE -ne 0) { throw 'Cannot read main protection. Check GitHub authentication and connectivity; merging is blocked.' }
-$response = $raw | ConvertFrom-Json
-if ($response.errors) { throw 'GraphQL returned errors; merging is blocked.' }
-$rule = $response.data.repository.ref.branchProtectionRule
-if ($null -eq $rule -or $rule.isAdminEnforced -ne $true -or
-    $rule.requiresStrictStatusChecks -ne $true -or $rule.requiresStatusChecks -ne $true -or
-    $rule.requiresApprovingReviews -ne $true -or $rule.allowsForcePushes -ne $false -or
-    $rule.allowsDeletions -ne $false) { throw 'main protection is incomplete.' }
-$required = @('decision-structure', 'whitespace', 'foundation-runtime', 'interview-runtime', 'required-checks')
+$required = @('decision-structure', 'whitespace', 'foundation-runtime', 'interview-runtime', 'main-protection', 'required-checks')
 foreach ($check in $required) {
-    if (-not @($rule.requiredStatusChecks | Where-Object { $_.context -eq $check -and $_.app.databaseId -eq 15368 }).Count) {
+    if (-not @($rule.required_status_checks.checks | Where-Object { $_.context -eq $check -and $_.app_id -eq 15368 }).Count) {
         throw "Missing GitHub Actions required check: $check"
     }
 }
-Write-Output 'PASS: main protection and all five GitHub Actions required checks verified.'
+Write-Output 'PASS: main protection and all six GitHub Actions required checks verified.'
