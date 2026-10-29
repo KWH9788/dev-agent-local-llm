@@ -20,20 +20,42 @@ function Reject([string]$Label, [scriptblock]$Operation, [string]$Expected) {
 $global:mockPr = $null
 $global:mockPublished = $false
 $global:mockEdited = $false
-$global:mockProtection = Get-Content (Join-Path $source '.github/main-protection.json') -Raw | ConvertFrom-Json
-$global:mockProtection.enforce_admins = @{enabled=$true}
+$global:mockMerged = $false
+$global:mockApiFailure = $false
+$global:mockAdminRead = $false
+$global:mockCheckOverride = $null
+$policy = Get-Content (Join-Path $source '.github/main-protection.json') -Raw | ConvertFrom-Json
+$global:mockProtection = @{
+    enforce_admins=@{enabled=$true}; required_status_checks=@{strict=$true; checks=$policy.required_status_checks.checks}
+    required_pull_request_reviews=@{required_approving_review_count=0}
+    allow_force_pushes=@{enabled=$false}; allow_deletions=@{enabled=$false}
+}
 function global:gh {
     $global:LASTEXITCODE = 0
     if ($args[0] -eq 'repo') { '{"nameWithOwner":"fixture/repo"}'; return }
     if ($args[0] -eq 'pr' -and $args[1] -eq 'view') { $global:mockPr | ConvertTo-Json -Depth 5; return }
-    if ($args[0] -eq 'api') { $global:mockProtection | ConvertTo-Json -Depth 8; return }
+    if ($args[0] -eq 'api') {
+        if ($global:mockApiFailure) { $global:LASTEXITCODE = 1; return }
+        if ($args[1] -like '*/check-runs?*') {
+            $check = @{id=1; name='main-protection'; head_sha=(git rev-parse HEAD); app=@{id=15368}; status='completed'; conclusion='success'}
+            if ($null -ne $global:mockCheckOverride) { $check = $global:mockCheckOverride }
+            ConvertTo-Json -InputObject @(@{check_runs=@($check)}) -Depth 10
+            return
+        }
+        if ($args[1] -like '*/branches/main/protection') {
+            if (-not $global:mockAdminRead) { throw 'Write collaborator cannot read REST protection.' }
+            $global:mockProtection | ConvertTo-Json -Depth 10
+            return
+        }
+        throw "Unexpected API endpoint: $args"
+    }
     if ($args[0] -eq 'pr' -and $args[1] -eq 'list') {
         if ($global:mockPublished) { '[{"number":1,"url":"https://example.invalid/pr/1"}]' } else { '[]' }
         return
     }
     if ($args[0] -eq 'pr' -and $args[1] -eq 'create') { $global:mockPublished = $true; 'https://example.invalid/pr/1'; return }
     if ($args[0] -eq 'pr' -and $args[1] -eq 'edit') { $global:mockEdited = $true; return }
-    if ($args[0] -eq 'pr' -and $args[1] -eq 'merge') { return }
+    if ($args[0] -eq 'pr' -and $args[1] -eq 'merge') { $global:mockMerged = $true; return }
     throw "Unexpected GitHub operation in test: $args"
 }
 Push-Location $fixture
@@ -60,6 +82,72 @@ try {
     & $workflow -Action Publish -Title 'Fixture task' -BodyFile README.md | Out-Host
     if (-not $global:mockEdited) { throw 'Existing PR was not updated.' }
     Write-Output 'PASS: Publish creates a PR for an empty list and updates an existing PR'
+    if (-not $global:mockMerged) { throw 'Write collaborator did not request auto-merge.' }
+    $global:mockMerged = $false
+    $global:mockApiFailure = $true
+    Reject 'query failure blocks Publish merge' { & $workflow -Action Publish -Title 'Fixture task' -BodyFile README.md } 'Cannot read protection check evidence'
+    if ($global:mockMerged) { throw 'Failed protection query still requested merge.' }
+    $global:mockApiFailure = $false
+    $waitProtection = Join-Path $source 'scripts/wait-protection-check.ps1'
+    $evidenceSha = git rev-parse HEAD
+    $goodCheck = @{id=1; name='main-protection'; head_sha=$evidenceSha; app=@{id=15368}; status='completed'; conclusion='success'}
+    foreach ($conclusion in @('failure', 'cancelled', 'skipped', 'neutral', 'timed_out', 'action_required', 'stale', $null)) {
+        $global:mockCheckOverride = $goodCheck.Clone()
+        $global:mockCheckOverride.conclusion = $conclusion
+        Reject "unsuccessful evidence $conclusion rejected" { & $waitProtection -Repository fixture/repo -HeadSha $evidenceSha -TimeoutSeconds 0 } 'did not succeed'
+    }
+    foreach ($field in @('head_sha', 'name', 'app', 'status')) {
+        $global:mockCheckOverride = $goodCheck.Clone()
+        $global:mockCheckOverride[$field] = $null
+        Reject "missing evidence $field rejected" { & $waitProtection -Repository fixture/repo -HeadSha $evidenceSha -TimeoutSeconds 0 } 'Timed out'
+    }
+    $global:mockCheckOverride = $goodCheck.Clone()
+    $global:mockCheckOverride.app = @{id=1}
+    Reject 'foreign evidence app rejected' { & $waitProtection -Repository fixture/repo -HeadSha $evidenceSha -TimeoutSeconds 0 } 'Timed out'
+    $global:mockCheckOverride = $goodCheck.Clone()
+    $global:mockCheckOverride.head_sha = '0000000000000000000000000000000000000000'
+    Reject 'previous commit evidence rejected' { & $waitProtection -Repository fixture/repo -HeadSha $evidenceSha -TimeoutSeconds 0 } 'Timed out'
+    $global:mockCheckOverride = @()
+    Reject 'absent evidence rejected' { & $waitProtection -Repository fixture/repo -HeadSha $evidenceSha -TimeoutSeconds 0 } 'Timed out'
+    $newFailure = $goodCheck.Clone()
+    $newFailure.id = 2
+    $newFailure.conclusion = 'failure'
+    $global:mockCheckOverride = @($goodCheck, $newFailure)
+    Reject 'old success cannot hide newer failure' { & $waitProtection -Repository fixture/repo -HeadSha $evidenceSha -TimeoutSeconds 0 } 'did not succeed'
+    $global:mockCheckOverride = $null
+    $global:mockAdminRead = $true
+    $checkProtection = Join-Path $source 'scripts/check-main-protection.ps1'
+    $goodRule = $global:mockProtection
+    $global:mockProtection = $null
+    Reject 'missing rule rejected' { & $checkProtection -Repository fixture/repo } 'main protection is incomplete'
+    $global:mockProtection = $goodRule
+    foreach ($flag in @('enforce_admins', 'allow_force_pushes', 'allow_deletions')) {
+        $original = $global:mockProtection[$flag].enabled
+        $global:mockProtection[$flag].enabled = -not $original
+        Reject "weakened $flag rejected" { & $checkProtection -Repository fixture/repo } 'main protection is incomplete'
+        $global:mockProtection[$flag].enabled = $null
+        Reject "missing $flag rejected" { & $checkProtection -Repository fixture/repo } 'main protection is incomplete'
+        $global:mockProtection[$flag].enabled = $original
+    }
+    $global:mockProtection.required_status_checks.strict = $false
+    Reject 'non-strict checks rejected' { & $checkProtection -Repository fixture/repo } 'main protection is incomplete'
+    $global:mockProtection.required_status_checks.strict = $true
+    $reviews = $global:mockProtection.required_pull_request_reviews
+    $global:mockProtection.required_pull_request_reviews = $null
+    Reject 'missing PR requirement rejected' { & $checkProtection -Repository fixture/repo } 'main protection is incomplete'
+    $global:mockProtection.required_pull_request_reviews = $reviews
+    $checks = $global:mockProtection.required_status_checks.checks
+    foreach ($check in $checks) {
+        $global:mockProtection.required_status_checks.checks = @($checks | Where-Object { $_.context -ne $check.context })
+        Reject "missing $($check.context) rejected" { & $checkProtection -Repository fixture/repo } 'Missing GitHub Actions required check'
+    }
+    $global:mockProtection.required_status_checks.checks = $checks
+    $checks[0].app_id = 1
+    Reject 'wrong check provider rejected' { & $checkProtection -Repository fixture/repo } 'Missing GitHub Actions required check'
+    $checks[0].app_id = $null
+    Reject 'unbound check provider rejected' { & $checkProtection -Repository fixture/repo } 'Missing GitHub Actions required check'
+    $checks[0].app_id = 15368
+    & $checkProtection -Repository fixture/repo
     $headSha = git rev-parse HEAD
     $global:mockPr = @{ state='OPEN'; baseRefName='main'; headRefName='codex/safety-test'; headRefOid=$headSha; isCrossRepository=$false; mergeCommit=@{oid=$headSha} }
     Reject 'unmerged cleanup rejected' { & $workflow -Action Complete -PullRequest 1 } 'Cleanup requires'
@@ -95,7 +183,7 @@ try {
 } finally {
     Pop-Location
     Remove-Item Function:\gh
-    Remove-Variable mockPr,mockPublished,mockEdited,mockProtection -Scope Global
+    Remove-Variable mockPr,mockPublished,mockEdited,mockProtection,mockMerged,mockApiFailure,mockAdminRead,mockCheckOverride -Scope Global
 }
 
 # Negative tests intentionally leave a nonzero native exit code. Reach here only when every assertion passed.

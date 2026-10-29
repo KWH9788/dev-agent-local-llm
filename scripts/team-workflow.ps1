@@ -55,17 +55,9 @@ try {
         } else {
             Invoke-Gh @('pr', 'edit', [string]$prs[0].number, '--repo', $repo, '--title', $Title, '--body-file', $BodyFile)
         }
-        # Refuse automatic merging if server-side protections are missing or weakened.
-        $protection = Invoke-Gh @('api', "repos/$repo/branches/main/protection") | ConvertFrom-Json
-        $required = @('decision-structure', 'whitespace', 'required-checks')
-        if (-not $protection.enforce_admins.enabled -or -not $protection.required_status_checks.strict -or
-            $null -eq $protection.required_pull_request_reviews) { throw 'main protection is incomplete.' }
-        foreach ($check in $required) {
-            if (-not @($protection.required_status_checks.checks | Where-Object { $_.context -eq $check -and $_.app_id -eq 15368 }).Count) {
-                throw "Missing GitHub Actions required check: $check"
-            }
-        }
         $sha = Invoke-Git @('rev-parse', 'HEAD')
+        # The App verifies protections in CI; collaborators only read its evidence.
+        & (Join-Path $PSScriptRoot 'wait-protection-check.ps1') -Repository $repo -HeadSha $sha
         Invoke-Gh @('pr', 'merge', $branch, '--repo', $repo, '--auto', '--squash', '--match-head-commit', $sha)
         Write-Output 'Auto-merge requested. Monitor the PR; run Complete only after MERGED.'
         return
