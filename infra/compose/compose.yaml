@@ -30,6 +30,8 @@ services:
       PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
       DOCUMENT_MODEL_URL: ${DOCUMENT_MODEL_URL:-}
       DOCUMENT_MODEL_ALLOWED_IP: ${DOCUMENT_MODEL_ALLOWED_IP:-}
+      CODE_MODEL_URL: ${CODE_MODEL_URL:-}
+      CODE_MODEL_ALLOWED_IP: ${CODE_MODEL_ALLOWED_IP:-}
     depends_on:
       db:
         condition: service_healthy

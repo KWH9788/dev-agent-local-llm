@@ -27,12 +27,12 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def base_url():
-    raw = os.environ.get("DOCUMENT_MODEL_URL", "").rstrip("/")
+def base_url(url_setting="DOCUMENT_MODEL_URL", allowed_setting="DOCUMENT_MODEL_ALLOWED_IP"):
+    raw = os.environ.get(url_setting, "").rstrip("/")
     try:
         url = urlsplit(raw)
         address = ipaddress.ip_address(url.hostname or "")
-        allowed = os.environ.get("DOCUMENT_MODEL_ALLOWED_IP", "")
+        allowed = os.environ.get(allowed_setting, "")
         local = any(address in ipaddress.ip_network(network) for network in (
             "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8",
             "100.64.0.0/10", "fc00::/7", "::1/128"))

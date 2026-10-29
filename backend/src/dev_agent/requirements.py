@@ -184,6 +184,8 @@ def review_document(db, row):
     approval = db.execute("SELECT * FROM requirement_approval WHERE document_id=%s", (row["id"],)).fetchone()
     latest = db.execute("SELECT MAX(version) AS version FROM requirement_draft WHERE project_id=%s", (row["project_id"],)).fetchone()["version"]
     blockers = []
+    if approval and approval["version"] != row["version"]:
+        blockers.append("승인 기록의 문서 버전이 일치하지 않습니다.")
     if row["schema_version"] != 1:
         blockers.append("지원하지 않는 문서 형식 버전입니다.")
     if latest != row["version"]:
@@ -281,6 +283,8 @@ def approve_draft(project_id: int, draft_id: UUID, data: ApprovalInput):
             review = review_document(db, row)
             # Replaying a recorded approval returns its original timestamp, never approval of a newer version.
             if review["approval"]:
+                if review["approval"]["version"] != row["version"]:
+                    raise HTTPException(409, "승인 기록의 문서 버전이 일치하지 않습니다.")
                 return review["approval"]
             if review["blockers"]:
                 raise HTTPException(409, "승인 전 확인: " + " / ".join(review["blockers"]))
