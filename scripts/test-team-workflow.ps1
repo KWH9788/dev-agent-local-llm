@@ -1,5 +1,7 @@
 # Run in Windows PowerShell 5.1 or PowerShell 7. Uses isolated local Git repos; no GitHub writes.
 $ErrorActionPreference = 'Stop'
+# Preserve the invoking PowerShell edition on Windows, macOS and Linux.
+$powerShellExecutable = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
 $source = Split-Path -Parent $PSScriptRoot
 $workflow = Join-Path $PSScriptRoot 'team-workflow.ps1'
 $fixture = Join-Path ([IO.Path]::GetTempPath()) ('team-workflow-test-' + [guid]::NewGuid().ToString('N'))
@@ -171,7 +173,7 @@ try {
     Reject 'publish from main rejected' { & $workflow -Action Publish -Title Test -BodyFile README.md } 'current codex/'
     # Exercise real check failures in this disposable repository.
     [IO.File]::WriteAllText((Join-Path (Get-Location) 'AGENTS.md'), 'missing decision IDs')
-    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $source 'scripts/check-decisions.ps1') -RepositoryRoot (Get-Location) | Out-Host
+    & $powerShellExecutable -NoProfile -ExecutionPolicy Bypass -File (Join-Path $source 'scripts/check-decisions.ps1') -RepositoryRoot (Get-Location) | Out-Host
     if ($LASTEXITCODE -eq 0) { throw 'Missing decision IDs were accepted.' }
     Write-Output 'PASS: missing decision IDs fail validation'
     [IO.File]::WriteAllText((Join-Path (Get-Location) 'whitespace.txt'), "bad trailing space `n")

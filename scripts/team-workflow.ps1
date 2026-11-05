@@ -7,6 +7,8 @@ param(
     [int]$PullRequest
 )
 $ErrorActionPreference = 'Stop'
+# Preserve the invoking PowerShell edition on Windows, macOS and Linux.
+$powerShellExecutable = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
 function Run([string]$Command, [string[]]$Arguments) {
     $output = & $Command @Arguments
     if ($LASTEXITCODE -ne 0) { throw "$Command failed (exit $LASTEXITCODE): $($Arguments -join ' ')" }
@@ -43,7 +45,7 @@ try {
         Invoke-Git @('fetch', 'origin', 'main')
         $base = Invoke-Git @('merge-base', 'origin/main', 'HEAD')
         Invoke-Git @('diff', '--cached', '--check', $base)
-        Run 'powershell' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/check-decisions.ps1')
+        Run $powerShellExecutable @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/check-decisions.ps1')
         if (Invoke-Git @('diff', '--cached', '--name-only')) { Invoke-Git @('commit', '-m', $Title) }
         Clean
         if ((Invoke-Git @('rev-list', '--count', 'origin/main..HEAD')) -eq '0') { throw 'No task commits to publish.' }

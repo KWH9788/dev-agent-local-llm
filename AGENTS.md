@@ -13,7 +13,7 @@
 
 ## Operational Commands
 
-저장소 루트에서 실행한다.
+저장소 루트에서 실행한다. macOS·Linux의 PowerShell 7에서는 아래 `powershell`을 `pwsh`로 바꿔 같은 스크립트를 실행한다. Publish·테스트의 하위 검사는 현재 PowerShell 실행 파일을 재사용한다.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-decisions.ps1

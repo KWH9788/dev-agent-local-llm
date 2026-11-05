@@ -21,6 +21,20 @@ git status --short
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/team-workflow.ps1 -Action Start -Name feature-name
 ```
 
+macOS·Linux의 PowerShell 7 실행 파일은 `pwsh`다. 이 환경에서는 아래처럼 같은 스크립트를 실행하며, 이 문서의 `powershell` 명령도 `pwsh`로 바꿔 사용한다. Publish와 테스트는 현재 실행 중인 PowerShell을 재사용하므로 별칭이나 전역 실행 파일을 추가하지 않는다.
+
+```bash
+pwsh -NoProfile -File scripts/team-workflow.ps1 -Action Start -Name feature-name
+pwsh -NoProfile -File scripts/check-decisions.ps1
+pwsh -NoProfile -File scripts/test-team-workflow.ps1
+# 검토·명시적 stage 후 저장소 밖 UTF-8 본문 파일로 게시
+pwsh -NoProfile -File scripts/team-workflow.ps1 -Action Publish -Title "변경 목적" -BodyFile /tmp/task-pr.md
+# 실제 병합과 필수 검사 성공 확인 후 실행. 123은 해당 PR 번호로 바꾼다.
+pwsh -NoProfile -File scripts/team-workflow.ps1 -Action Complete -PullRequest 123
+```
+
+샌드박스의 `.git/FETCH_HEAD` 쓰기 제한은 PowerShell 호환성 문제와 별개다. 같은 승인된 스크립트의 필요한 권한만 요청하며 `.git` 보호를 해제하거나 직접 main에 반영하지 않는다. 샌드박스에서 `gh auth status`가 실패하면 승인된 실행 환경에서 같은 명령으로 확인한 뒤 인증 재설정 필요 여부를 판단한다. 토큰을 출력하거나 저장소에 기록하지 않는다.
+
 변경이 남아 있으면 Start는 멈춘다. 기존 작업을 확인하여 해당 브랜치에서 계속하거나 별도 checkout을 사용한다. 자동 stash, reset, 변경 폐기는 하지 않는다. 새 브랜치는 최신 `origin/main`에서 생성하며 기존 로컬·원격 이름을 재사용하지 않는다.
 
 ## 작업 완료와 PR
