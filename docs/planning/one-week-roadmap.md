@@ -27,7 +27,7 @@
 
 - [x] Docker 서비스와 문서 모델의 실제 응답을 재확인한다.
 - [x] 문서 모델 연결, 시간 초과·연결 실패 처리, 허용 주소·모델 검사를 구현한다.
-- [ ] 지정 코드 모델 Qwen3-Coder-30B-A3B의 실행 가능 여부와 실제 생성을 확인한다.
+- [x] 지정 코드 모델 Qwen3-Coder-30B-A3B의 실행 가능 여부와 실제 생성을 확인한다.
 - [x] 프로젝트·대화·요구사항·문서 버전·승인·실행·검증 결과의 DB 구조와 마이그레이션을 만든다.
 - [x] 한 번에 한 프로젝트만 실행하도록 제한한다.
 
@@ -134,5 +134,6 @@
 
 ## 진행 증거
 
-2026-11-09 1~3일차의 Docker·DGX 문서 모델·브라우저 검사와 실측 결과는 [구현 작업 기록](../implementation/2026-11-09-roadmap-days-1-3.md)과 [작업 PR](https://github.com/KWH9788/dev-agent-local-llm/pulls?q=is%3Apr+head%3Acodex%2Froadmap-days-1-3)에 연결한다.
-지정 코드 모델의 실행·생성은 장비 전환 후 확인할 4일차 선행 조건으로 남아 있다.
+2026-11-09 1~3일차의 Docker·DGX 문서 모델·브라우저 검사와 실측 결과는 [구현 작업 기록](../implementation/2026-11-09-roadmap-days-1-3.md)과 [PR #17](https://github.com/KWH9788/dev-agent-local-llm/pull/17)에 연결한다.
+지정 코드 모델의 실제 생성과 합성 앱 검사 결과는 [DGX 실기 검증 기록](../implementation/2026-11-09-dgx-live-code-verification.md)과 [실기 검증 PR](https://github.com/KWH9788/dev-agent-local-llm/pulls?q=is%3Apr+head%3Acodex%2Fdgx-live-code-verification)에 남겼다.
+4일차의 실제 생성 선행 조건을 확인했다. 생성 앱의 독립 검사에서는 승인된 예외·권한 응답 형식이 충족되지 않았다.
