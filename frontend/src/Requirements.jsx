@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { api, jsonRequest, readSaved, save, removeSaved } from './api.js';
+import { api, elapsedSeconds, jsonRequest, readSaved, save, removeSaved } from './api.js';
 import { newRequestId } from './request-id.js';
 import RequirementsEditor from './RequirementsEditor.jsx';
 import CodeGeneration from './CodeGeneration.jsx';
@@ -7,18 +7,20 @@ import CodeGeneration from './CodeGeneration.jsx';
 const errors = {
   configuration: '모델 연결 설정을 확인해야 합니다.',
   unavailable: '모델 응답을 받지 못했습니다.',
+  timeout: '모델의 초안 작성 시간이 초과됐습니다. 새 초안을 생성할 수 있습니다.',
   invalid_document: '모델 응답이 초안 형식에 맞지 않습니다. 대화를 보완한 뒤 새 초안을 생성해 주세요.',
   interrupted: '초안 생성이 중단됐습니다. 새 초안을 생성할 수 있습니다.',
 };
 const statuses = { completed: '생성됨 · 승인 전', pending: '생성 중', failed: '생성 실패' };
 const stateLabel = row => row.approved_at ? '승인됨' : statuses[row.status];
 const kinds = { normal: '정상', exception: '예외', permission: '권한' };
+const stages = { interview: '인터뷰', awaiting_approval: '승인 대기', implementation_ready: '구현 가능' };
 
 function Items({ items, empty = '확인된 내용 없음' }) {
   return items.length ? <ul>{items.map((item, index) => <li key={index}>{item}</li>)}</ul> : <p className="muted">{empty}</p>;
 }
 
-export default function Requirements({ projectId, disabled, onBusy, latestSequence }) {
+export default function Requirements({ projectId, disabled, onBusy, onFollowUp, latestSequence }) {
   const key = `requirements-${projectId}-outbox`;
   const [rows, setRows] = useState([]);
   const [document, setDocument] = useState(null);
@@ -26,6 +28,7 @@ export default function Requirements({ projectId, disabled, onBusy, latestSequen
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
   const [review, setReview] = useState(null);
+  const [workflowStage, setWorkflowStage] = useState(null);
   const [editing, setEditing] = useState(null);
   const [confirmed, setConfirmed] = useState(false);
   const [acting, setActing] = useState(false);
@@ -49,7 +52,8 @@ export default function Requirements({ projectId, disabled, onBusy, latestSequen
       ]) : [null, null];
       if (!active.current || current !== version.current) return;
       selected.current = id;
-      setRows(data.drafts); setDocument(detail); setReview(checked); setLoaded(true); setLoadError('');
+      setRows(data.drafts); setDocument(detail); setReview(checked); setWorkflowStage(data.workflow_stage);
+      setLoaded(true); setLoadError('');
     } catch (failure) {
       if (active.current && current === version.current) { setLoaded(false); setLoadError(failure.message); }
     }
@@ -92,6 +96,7 @@ export default function Requirements({ projectId, disabled, onBusy, latestSequen
   const outdated = document?.source_turns.at(-1)?.sequence < latestSequence;
   return <section aria-label="요구사항 문서" aria-busy={sending || pending || acting}>
     <h2>요구사항 문서</h2>
+    {loaded && stages[workflowStage] && <p role="status">프로젝트 단계 · {stages[workflowStage]}</p>}
     <p className="muted">완료된 대화로 승인 전 초안을 만듭니다. 미정 사항은 인터뷰에서 답한 뒤 새 버전으로 생성하세요. 이전 버전은 보관됩니다.</p>
     <button disabled={disabled || sending || pending || acting || !!editing || !loaded || !latestSequence} onClick={generate}>
       {sending || pending ? '초안 생성 중…' : outbox.current ? '이전 생성 요청 다시 확인' : '새 초안 생성'}
@@ -129,6 +134,7 @@ export default function Requirements({ projectId, disabled, onBusy, latestSequen
       {outdated && <p className="failure">이 초안에 반영되지 않은 새 대화가 있습니다. 검토 후 새 버전을 생성하세요.</p>}
       {document.status === 'pending' && <p role="status">모델이 초안을 작성하고 있습니다. 새로고침 후에도 진행 상태를 확인할 수 있습니다.</p>}
       {document.status === 'failed' && <p className="failure" role="alert">{errors[document.error] ?? '초안 생성에 실패했습니다.'}</p>}
+      {document.origin === 'model' && document.finished_at && <p className="muted">초안 처리 시간 {elapsedSeconds(document)}초</p>}
       {content && <>
         <h3>앱 목적</h3><p>{content.purpose}</p>
         <h3>역할·권한</h3>
@@ -146,7 +152,12 @@ export default function Requirements({ projectId, disabled, onBusy, latestSequen
             <p>기대 결과: {scenario.expected}</p>
           </div>)}
         </article>)}
-        <h3>미정 사항·추가 질문</h3><Items items={content.open_questions} empty="모델이 기록한 추가 질문이 없습니다. 누락된 내용이 없는지 직접 검토해 주세요." />
+        <h3>미정 사항·추가 질문</h3>
+        {content.open_questions.length ? <ul>{content.open_questions.map((question, index) => <li key={index}>
+          <p>{question}</p>
+          {document.id === rows[0]?.id && <button type="button" className="secondary"
+            disabled={disabled || pending || sending || acting || !!editing} onClick={() => onFollowUp(question)}>인터뷰에서 답하기</button>}
+        </li>)}</ul> : <p className="muted">기록된 추가 질문이 없습니다. 누락된 내용이 있는지 검토해 주세요.</p>}
       </>}
       <details><summary>초안에 사용한 원본 대화</summary>{document.source_turns.map(turn => <article key={turn.sequence}>
         <strong>대화 #{turn.sequence} · 나</strong><p>{turn.content}</p><strong>인터뷰 담당자</strong><p>{turn.answer}</p>

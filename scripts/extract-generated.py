@@ -3,7 +3,7 @@ import hashlib
 import json
 import sys
 from pathlib import Path
-from uuid import UUID
+from uuid import UUID, uuid4
 
 result = json.load(sys.stdin)
 files = result.get("files")
@@ -31,7 +31,7 @@ for name, text in files.items():
     path = output / name
     path.write_bytes(content)
     path.chmod(0o600)
-metadata = {"generation_id": result["id"], "project_id": result["project_id"],
+metadata = {"check_id": str(uuid4()), "generation_id": result["id"], "project_id": result["project_id"],
             "document_id": result["document_id"], "document_version": result["document_version"],
             "requirement_ids": ids,
             "model": result["model"], "sha256": hashes}

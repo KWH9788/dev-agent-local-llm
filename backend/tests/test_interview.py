@@ -115,7 +115,15 @@ class ModelTests(unittest.TestCase):
                     network.assert_not_called()
 
     def test_timeout_is_a_failure_without_retry(self):
-        with patch("urllib.request.OpenerDirector.open", side_effect=TimeoutError("private secret")) as network:
+        for error in (TimeoutError("private secret"), urllib.error.URLError(TimeoutError("private secret"))):
+            with patch("urllib.request.OpenerDirector.open", side_effect=error) as network:
+                with self.assertRaisesRegex(model.ModelError, "^timeout$"):
+                    model.generate([])
+                network.assert_called_once()
+
+    def test_connection_refusal_is_reported_without_retry(self):
+        error = urllib.error.URLError(ConnectionRefusedError("private upstream"))
+        with patch("urllib.request.OpenerDirector.open", side_effect=error) as network:
             with self.assertRaisesRegex(model.ModelError, "^unavailable$"):
                 model.generate([])
             network.assert_called_once()

@@ -10,6 +10,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
 from dev_agent import interview, model
+from dev_agent.workflows.approval import stage
 
 router = APIRouter(prefix="/api/projects/{project_id}/requirements")
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
@@ -94,11 +95,17 @@ def list_drafts(project_id: int):
         interview.require_project(db, project_id)
         pending = db.execute("SELECT 1 FROM requirement_draft WHERE project_id=%s AND status='pending'", (project_id,)).fetchone()
         recover_if_abandoned(db, pending)
-        rows = db.execute("""SELECT d.id, d.project_id, d.version, d.schema_version, d.status, d.error, d.model,
-            d.created_at, d.finished_at, d.parent_id, d.origin, a.approved_at, a.approved_by
-            FROM requirement_draft d LEFT JOIN requirement_approval a ON a.document_id=d.id
-            WHERE d.project_id=%s ORDER BY d.version DESC""", (project_id,)).fetchall()
-    return {"drafts": rows}
+        with db.transaction():
+            db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            rows = db.execute("""SELECT d.id, d.project_id, d.version, d.schema_version, d.status, d.error, d.model,
+                d.created_at, d.finished_at, d.parent_id, d.origin, a.approved_at, a.approved_by
+                FROM requirement_draft d LEFT JOIN requirement_approval a ON a.document_id=d.id
+                WHERE d.project_id=%s ORDER BY d.version DESC""", (project_id,)).fetchall()
+            workflow_stage = "interview"
+            if rows:
+                latest = require_document(db, project_id, rows[0]["id"])
+                workflow_stage = review_document(db, latest)["workflow_stage"]
+    return {"drafts": rows, "workflow_stage": workflow_stage}
 
 
 @router.get("/{draft_id}")
@@ -221,10 +228,20 @@ def review_document(db, row):
             text = json.dumps(content, ensure_ascii=False)
             if re.search(r"(?i)(?<![가-힣A-Za-z])(미정|미확정|TODO|TBD|확인 필요|추후 결정)(?![가-힣A-Za-z])", text):
                 blockers.append("문서에 미정·미확정 표시가 남아 있습니다.")
+    workflow_stage = stage(reviewable=not blockers, approved=approval is not None)
     return {"document_id": row["id"], "version": row["version"], "latest_version": latest,
             "blockers": blockers, "approval": approval,
-            "can_approve": not blockers and approval is None,
-            "available_for_implementation": not blockers and approval is not None}
+            "workflow_stage": workflow_stage,
+            "can_approve": workflow_stage == "awaiting_approval",
+            "available_for_implementation": workflow_stage == "implementation_ready"}
+
+
+def require_approved_document(db, project_id, draft_id, version):
+    row = require_document(db, project_id, draft_id)
+    review = review_document(db, row)
+    if row["version"] != version or not review["available_for_implementation"]:
+        raise HTTPException(409, "이 문서 버전을 현재 개발 기준으로 사용할 수 없습니다. 최신 문서와 승인을 확인하세요.")
+    return row, review["approval"]
 
 
 @router.get("/{draft_id}/review")
@@ -286,7 +303,7 @@ def approve_draft(project_id: int, draft_id: UUID, data: ApprovalInput):
                 if review["approval"]["version"] != row["version"]:
                     raise HTTPException(409, "승인 기록의 문서 버전이 일치하지 않습니다.")
                 return review["approval"]
-            if review["blockers"]:
+            if not review["can_approve"]:
                 raise HTTPException(409, "승인 전 확인: " + " / ".join(review["blockers"]))
             return db.execute("""INSERT INTO requirement_approval(document_id, version, approved_by)
                 VALUES (%s, %s, 'initial-operator') RETURNING *""", (draft_id, data.version)).fetchone()
@@ -296,14 +313,10 @@ def approve_draft(project_id: int, draft_id: UUID, data: ApprovalInput):
 
 @router.get("/{draft_id}/approved")
 def approved_document(project_id: int, draft_id: UUID, version: int):
-    """Future execution must recheck this gate when starting, not trust an earlier UI response."""
     with interview.connection() as db:
         interview.acquire(db)
         try:
-            row = require_document(db, project_id, draft_id)
-            review = review_document(db, row)
-            if row["version"] != version or not review["available_for_implementation"]:
-                raise HTTPException(409, "이 문서 버전을 현재 개발 기준으로 사용할 수 없습니다. 최신 문서와 승인을 확인하세요.")
-            return {"document": row, "approval": review["approval"]}
+            row, approval = require_approved_document(db, project_id, draft_id, version)
+            return {"document": row, "approval": approval}
         finally:
             db.execute("SELECT pg_advisory_unlock(%s)", (interview.LOCK,))

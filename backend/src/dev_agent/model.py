@@ -66,8 +66,11 @@ def generate(messages, *, prompt=PROMPT, max_tokens=1024):
                 or not isinstance(answer, str) or not answer.strip() or len(answer) > (24000 if max_tokens > 1024 else 12000)):
             raise ValueError()
         return answer.strip()
-    except (OSError, urllib.error.URLError, http.client.HTTPException,
-            ValueError, KeyError, IndexError, TypeError):
+    except TimeoutError:
+        raise ModelError("timeout") from None
+    except urllib.error.URLError as error:
+        raise ModelError("timeout" if isinstance(error.reason, TimeoutError) else "unavailable") from None
+    except (OSError, http.client.HTTPException, ValueError, KeyError, IndexError, TypeError):
         raise ModelError("unavailable") from None
 
 

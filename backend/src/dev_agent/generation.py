@@ -21,17 +21,15 @@ class GenerateInput(BaseModel):
 
 def generate_in_background(generation_id):
     with interview.connection() as db:
+        # Other writers may briefly hold the lock to reject a conflicting request.
+        db.execute("SELECT pg_advisory_lock(%s)", (interview.LOCK,))
         row = db.execute("SELECT * FROM code_generation WHERE id=%s AND status='pending'", (generation_id,)).fetchone()
         if row is None:
             return
-        acquired = False
         try:
-            # Hold the same lock as document edits until the model request finishes.
-            interview.acquire(db)
-            acquired = True
-            document = requirements.require_document(db, row["project_id"], row["document_id"])
-            review = requirements.review_document(db, document)
-            if (document["version"] != row["document_version"] or not review["available_for_implementation"]
+            document, _ = requirements.require_approved_document(
+                db, row["project_id"], row["document_id"], row["document_version"])
+            if (document["schema_version"] != row["document"]["schema_version"]
                     or document["content"] != row["document"]["content"]):
                 raise model.ModelError("stale_approval")
             files = code_model.generate(row["document"])
@@ -39,7 +37,7 @@ def generate_in_background(generation_id):
             db.execute("""UPDATE code_generation SET files=%s, files_sha256=%s, status='completed', finished_at=now()
                 WHERE id=%s AND status='pending'""", (Jsonb(files), Jsonb(digests), generation_id))
         except HTTPException:
-            db.execute("""UPDATE code_generation SET status='failed', error='document_unavailable_or_busy', finished_at=now()
+            db.execute("""UPDATE code_generation SET status='failed', error='stale_approval', finished_at=now()
                 WHERE id=%s AND status='pending'""", (generation_id,))
         except model.ModelError as error:
             db.execute("""UPDATE code_generation SET status='failed', error=%s, finished_at=now()
@@ -47,15 +45,12 @@ def generate_in_background(generation_id):
         except Exception:
             db.execute("""UPDATE code_generation SET status='failed', error='internal_error', finished_at=now()
                 WHERE id=%s AND status='pending'""", (generation_id,))
-        finally:
-            if acquired:
-                db.execute("SELECT pg_advisory_unlock(%s)", (interview.LOCK,))
 
 
 @router.post("")
 def start(project_id: int, data: GenerateInput, background_tasks: BackgroundTasks):
     with interview.connection() as db:
-        interview.acquire(db)
+        interview.acquire(db, allow_generation=True)
         try:
             interview.require_project(db, project_id)
             existing = db.execute("SELECT * FROM code_generation WHERE id=%s", (data.request_id,)).fetchone()
@@ -66,10 +61,7 @@ def start(project_id: int, data: GenerateInput, background_tasks: BackgroundTask
                 return existing
             if db.execute("SELECT 1 FROM code_generation WHERE status='pending'").fetchone():
                 raise HTTPException(409, "코드 생성이 진행 중입니다.")
-            document = requirements.require_document(db, project_id, data.document_id)
-            review = requirements.review_document(db, document)
-            if data.version != document["version"] or not review["available_for_implementation"]:
-                raise HTTPException(409, "현재 승인된 문서 버전이 아닙니다.")
+            document, _ = requirements.require_approved_document(db, project_id, data.document_id, data.version)
             snapshot = {"schema_version": document["schema_version"], "document_id": str(data.document_id),
                         "version": data.version, "content": document["content"]}
             row = db.execute("""INSERT INTO code_generation

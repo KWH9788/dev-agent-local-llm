@@ -16,7 +16,8 @@ class CodeGenerationTests(unittest.TestCase):
     def setUp(self):
         interview.initialize(connect)
         with connect() as db:
-            db.execute("TRUNCATE code_generation, requirement_approval, requirement_draft, interview_turn, interview_project RESTART IDENTITY")
+            db.execute("""TRUNCATE generated_check, code_generation, requirement_approval,
+                requirement_draft, interview_turn, interview_project RESTART IDENTITY""")
         self.project = interview.create_project(interview.ProjectInput(request_id=uuid4(), title="생성 검사"))["id"]
         self.other = interview.create_project(interview.ProjectInput(request_id=uuid4(), title="다른 프로젝트"))["id"]
         with patch.object(model, "generate", return_value="확인했습니다"):
@@ -96,13 +97,26 @@ class CodeGenerationTests(unittest.TestCase):
     def test_approval_is_rechecked_when_background_work_starts(self):
         self.approve()
         generation.start(self.project, self.data, BackgroundTasks())
-        with patch.object(model, "generate", return_value="확인했습니다"):
-            interview.send_turn(self.project, interview.TurnInput(request_id=uuid4(), content="새 대화입니다."))
+        with connect() as db:
+            db.execute("DELETE FROM requirement_approval WHERE document_id=%s", (self.document["id"],))
         with patch.object(code_model, "generate") as client:
             generation.generate_in_background(self.request_id)
             client.assert_not_called()
         row = generation.get_generation(self.project, self.request_id)
         self.assertEqual((row["status"], row["error"]), ("failed", "stale_approval"))
+
+    def test_reserved_slot_blocks_other_projects_before_worker_starts(self):
+        self.approve()
+        generation.start(self.project, self.data, BackgroundTasks())
+        turn = interview.TurnInput(request_id=uuid4(), content="다른 프로젝트 인터뷰")
+        with patch.object(model, "generate", return_value="확인") as client:
+            with self.assertRaises(HTTPException) as caught:
+                interview.send_turn(self.other, turn)
+            self.assertEqual(caught.exception.status_code, 409)
+            client.assert_not_called()
+            with patch.object(code_model, "generate", side_effect=model.ModelError("unavailable")):
+                generation.generate_in_background(self.request_id)
+            self.assertEqual(interview.send_turn(self.other, turn)["status"], "completed")
 
     def test_document_cannot_change_while_model_uses_it(self):
         self.approve()

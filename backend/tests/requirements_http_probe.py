@@ -4,6 +4,7 @@ import sys
 import threading
 import urllib.error
 import urllib.request
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from uuid import uuid4
 
@@ -30,6 +31,10 @@ def expect_error(status, path, body=None):
         raise AssertionError(f"Expected HTTP {status}")
 
 
+def duration(row):
+    return (datetime.fromisoformat(row["finished_at"]) - datetime.fromisoformat(row["created_at"])).total_seconds()
+
+
 class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -53,6 +58,7 @@ if sys.argv[2] == "write":
     try:
         project = request(body={"request_id": str(uuid4()), "title": "HTTP 초안 보존 검증"})
         path = f"/{project['id']}"
+        assert request(path + "/requirements")["workflow_stage"] == "interview"
         expect_error(409, path + "/requirements", {"request_id": str(uuid4())})
         turn = request(path + "/interview/turns", {"request_id": str(uuid4()), "content": "팀원이 본인 업무를 조회하는 앱입니다. 결제는 제외합니다. 본인 업무 목록을 열면 본인 업무가 표시돼야 합니다. 타인 업무 권한과 오류 처리는 미정입니다. 미정 사항은 추가 질문으로 남겨주세요."})
         assert turn["status"] == "completed", turn
@@ -61,6 +67,8 @@ if sys.argv[2] == "write":
         assert first["status"] == "completed", first
         assert first["content"]["requirements"], first
         assert first["content"]["open_questions"], first
+        assert request(path + "/requirements")["workflow_stage"] == "interview"
+        print(f"MODEL TIMES: interview={duration(turn):.3f}s first_draft={duration(first):.3f}s")
         if live:
             questions = " ".join(first["content"]["open_questions"])
             excluded = " ".join(first["content"]["out_of_scope"])
@@ -96,20 +104,25 @@ if sys.argv[2] == "write":
         assert request(path + "/requirements/" + second["id"] + "/revisions", edit) == third
         third_path = path + "/requirements/" + third["id"]
         assert request(third_path + "/review")["can_approve"]
+        assert request(path + "/requirements")["workflow_stage"] == "awaiting_approval"
         expect_error(409, third_path + "/approved?version=3")
+        expect_error(409, path + "/generations", {"request_id": str(uuid4()), "document_id": third["id"], "version": 3})
         expect_error(422, third_path + "/approval", {"version": 3, "confirmed": False})
         approval = request(third_path + "/approval", {"version": 3, "confirmed": True})
         assert request(third_path + "/approval", {"version": 3, "confirmed": True}) == approval
         assert request(third_path + "/approved?version=3")["approval"] == approval
+        assert request(path + "/requirements")["workflow_stage"] == "implementation_ready"
         edit2 = {**edit, "request_id": str(uuid4()), "base_version": 3, "expected_latest_version": 3,
                  "change_note": "승인 후 변경에도 재승인이 필요한지 확인", "content": third["content"]}
         fourth = request(third_path + "/revisions", edit2)
         fourth_path = path + "/requirements/" + fourth["id"]
         assert fourth["version"] == 4
         assert request(fourth_path + "/review")["approval"] is None
+        assert request(path + "/requirements")["workflow_stage"] == "awaiting_approval"
         assert request(third_path + "/review")["approval"] == approval
         expect_error(409, third_path + "/approved?version=3")
         expect_error(409, fourth_path + "/approved?version=4")
+        expect_error(409, path + "/generations", {"request_id": str(uuid4()), "document_id": fourth["id"], "version": 4})
         expect_error(409, fourth_path + "/approval", {"version": 3, "confirmed": True})
         expect_error(422, fourth_path + "/approval", {"version": 4, "confirmed": "true"})
         approval4 = request(fourth_path + "/approval", {"version": 4, "confirmed": True})
@@ -129,7 +142,9 @@ if sys.argv[2] == "write":
 else:
     project = next(p for p in request()["projects"] if p["title"] == "HTTP 초안 보존 검증")
     path = f"/{project['id']}/requirements"
-    rows = request(path)["drafts"]
+    saved = request(path)
+    assert saved["workflow_stage"] == "implementation_ready"
+    rows = saved["drafts"]
     assert [row["version"] for row in rows] == [4, 3, 2, 1], rows
     for row in rows:
         detail = request(path + "/" + row["id"])
