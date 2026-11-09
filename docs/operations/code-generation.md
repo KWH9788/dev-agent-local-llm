@@ -1,7 +1,7 @@
 # 승인 문서 기반 코드 생성
 
-실제 코드 모델의 DGX 실행과 승인 문서에서 앱 생성까지의 전체 흐름은 아직 검증하지 않았다.
-현재 구현은 모형 모델을 사용한 API 검사와 별도 제한 컨테이너 검사로 확인했다.
+2026-11-09 두 DGX에서 지정 코드 모델을 기동하고, 승인된 합성 문서에서 앱·테스트·안내서 파일을 생성했다.
+생성 앱은 예외·권한 응답 형식 검사에서 실패했다. [DGX 실기 검증 기록](../implementation/2026-11-09-dgx-live-code-verification.md)을 참고한다.
 
 고객 역할을 수행하는 초기 운영자가 승인한 문서에서 생성한다. 생성 결과는 구현 완료나 납품 승인이 아니다.
 생성 시작 시 현재 승인 문서 ID·버전을 다시 확인하고 문서 내용과 요구사항 ID를 결과에 보관한다.
@@ -43,10 +43,11 @@ bash scripts/run-generated.sh /absolute/path/generation.json /absolute/path/new-
 저장소 루트에서 서비스에 사용하는 동일한 Compose 환경으로 실행한다.
 
 ```bash
-tar -C /absolute/path/new-result-directory -cf - metadata.json test-exit-code.txt test.log |
+COPYFILE_DISABLE=1 tar -C /absolute/path/new-result-directory -cf - metadata.json test-exit-code.txt test.log |
   docker compose -f infra/compose/compose.yaml exec -T backend python -m dev_agent.check_evidence
 ```
 
+macOS의 tar에서는 `COPYFILE_DISABLE=1`로 파일에 붙은 별도 메타데이터 항목을 제외한다.
 같은 검사 ID의 동일한 결과는 재전송할 수 있다. 변경된 결과나 저장된 생성본과 맞지 않는 참조는 거부한다.
 이 기록은 생성 코드 실행기의 종료 코드와 로그를 보존한다. 별도의 독립 검증과 운영자 확인은 후속 단계다.
 
