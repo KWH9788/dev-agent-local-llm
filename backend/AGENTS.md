@@ -6,7 +6,7 @@
 
 ## Tech Stack & Constraints
 
-FastAPI·PostgreSQL 최소 서비스가 있다. Python 의존성 버전은 requirements.lock에 고정한다. LangGraph·LangChain·ChromaDB는 후속 구현이다.
+FastAPI·PostgreSQL과 LangGraph 승인 워크플로를 사용한다. Python 의존성 버전은 requirements.lock에 고정한다. LangChain 기반 검색과 ChromaDB는 후속 구현이다.
 
 개발 실행·빌드·테스트는 [루트 Docker 개발 환경 지침](../AGENTS.md#docker-개발-환경)에 따라 구성한다. Python 의존성은 컨테이너에서 재현 가능하게 설치하고, DB·모델 서버 주소는 설정으로 주입한다.
 

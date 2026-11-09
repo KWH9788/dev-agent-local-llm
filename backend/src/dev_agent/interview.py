@@ -84,6 +84,11 @@ def initialize(connect):
             files jsonb, files_sha256 jsonb, error text, created_at timestamptz NOT NULL DEFAULT now(),
             finished_at timestamptz)""")
         db.execute("ALTER TABLE code_generation ADD COLUMN IF NOT EXISTS files_sha256 jsonb")
+        db.execute("""CREATE TABLE IF NOT EXISTS generated_check (
+            id uuid PRIMARY KEY, generation_id uuid NOT NULL REFERENCES code_generation(id) ON DELETE CASCADE,
+            exit_code integer NOT NULL CHECK (exit_code BETWEEN 0 AND 255),
+            log text NOT NULL, recorded_at timestamptz NOT NULL DEFAULT now())""")
+        db.execute("CREATE INDEX IF NOT EXISTS generated_check_generation_idx ON generated_check (generation_id)")
         db.execute("""UPDATE code_generation SET status='failed', error='interrupted', finished_at=now()
             WHERE status='pending'""")
 
@@ -111,9 +116,13 @@ def require_project(db, project_id):
     return project
 
 
-def acquire(db):
+def acquire(db, *, allow_generation=False):
     if not db.execute("SELECT pg_try_advisory_lock(%s) AS acquired", (LOCK,)).fetchone()["acquired"]:
         raise HTTPException(409, "응답을 작성 중입니다. 완료 후 다시 시도하세요.")
+    # A committed reservation owns the slot before the background task starts.
+    if not allow_generation and db.execute("SELECT 1 FROM code_generation WHERE status='pending'").fetchone():
+        db.execute("SELECT pg_advisory_unlock(%s)", (LOCK,))
+        raise HTTPException(409, "코드 생성이 진행 중입니다. 완료 후 다시 시도하세요.")
 
 
 @router.get("")

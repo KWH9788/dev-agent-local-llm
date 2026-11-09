@@ -30,3 +30,6 @@ export function removeProjectEdits(projectId) {
     }
   } catch { /* Browser storage may be unavailable. */ }
 }
+export function elapsedSeconds({ created_at, finished_at }) {
+  return Math.max(0, (Date.parse(finished_at) - Date.parse(created_at)) / 1000).toFixed(1);
+}

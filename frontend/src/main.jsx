@@ -3,12 +3,13 @@ import { createRoot } from 'react-dom/client';
 import { newRequestId } from './request-id.js';
 import Dashboard from './Dashboard.jsx';
 import Requirements from './Requirements.jsx';
-import { api, jsonRequest, readSaved, save, removeSaved, removeProjectEdits } from './api.js';
+import { api, elapsedSeconds, jsonRequest, readSaved, save, removeSaved, removeProjectEdits } from './api.js';
 import './style.css';
 
 const errors = {
   configuration: '모델 연결 설정을 확인해야 합니다.',
   unavailable: '모델 응답을 받지 못했습니다. 연결 상태를 확인한 뒤 다시 질문해 주세요.',
+  timeout: '모델 응답 시간이 초과됐습니다. 같은 질문을 다시 보낼 수 있습니다.',
   interrupted: '서버 작업이 중단됐습니다. 입력 내용은 보관되어 있습니다.',
 };
 
@@ -146,6 +147,11 @@ function Chat({ projectId, onBack }) {
   }, [load, projectId, outboxKey]);
   useEffect(() => { save(draftKey, draft); }, [draftKey, draft]);
   const pending = history?.turns.some(turn => turn.status === 'pending');
+  const answerInput = useRef(null);
+  function followUp(question) {
+    setDraft(value => value || `질문: ${question.slice(0, 3800)}\n답변: `);
+    answerInput.current?.focus();
+  }
   async function submit(event) {
     event.preventDefault();
     if (!draft.trim() || sending || pending || documentBusy || !loaded) return;
@@ -182,6 +188,7 @@ function Chat({ projectId, onBack }) {
             ? <p role="status">답변을 작성하고 있습니다. 새로고침해도 저장된 질문을 다시 확인할 수 있습니다.</p>
             : <><p className="failure">{errors[turn.error] ?? '응답 작성에 실패했습니다.'}</p>
               <button type="button" disabled={sending || pending || documentBusy} onClick={() => setDraft(turn.content)}>질문 다시 입력</button></>}
+          {turn.finished_at && <small className="muted">처리 시간 {elapsedSeconds(turn)}초</small>}
         </div>
       </article>)}
     </section>
@@ -189,12 +196,12 @@ function Chat({ projectId, onBack }) {
     {outbox.current && !sending && !pending && <p className="muted">전송한 질문의 저장 여부를 확인 중입니다. 기록에 없다면 같은 내용을 다시 전송할 수 있습니다.</p>}
     <form onSubmit={submit}>
       <label htmlFor="answer">전달할 내용</label>
-      <textarea id="answer" value={draft} onChange={event => setDraft(event.target.value)} maxLength={4000}
+      <textarea id="answer" ref={answerInput} value={draft} onChange={event => setDraft(event.target.value)} maxLength={4000}
         rows={4} disabled={sending || !!pending || documentBusy} placeholder="만들고 싶은 앱이나 질문에 대한 답을 입력하세요." />
       <div className="form-footer"><small>{draft.length.toLocaleString()} / 4,000자</small>
         <button disabled={!loaded || !draft.trim() || sending || !!pending || documentBusy}>{sending || pending ? '답변 기다리는 중…' : '전송'}</button></div>
     </form>
-    <Requirements projectId={projectId} disabled={!loaded || sending || !!pending} onBusy={setDocumentBusy}
+    <Requirements projectId={projectId} disabled={!loaded || sending || !!pending} onBusy={setDocumentBusy} onFollowUp={followUp}
       latestSequence={history?.turns.filter(turn => turn.status === 'completed').at(-1)?.sequence} />
     <p className="muted">보유 장비의 문서 모델이 인터뷰와 초안을 작성합니다. 승인된 문서로 코드와 테스트를 생성할 수 있습니다. 생성 결과의 요구사항 이행 확인과 납품 승인은 별도입니다.</p>
   </main>;

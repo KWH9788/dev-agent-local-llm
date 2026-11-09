@@ -38,6 +38,18 @@ bash scripts/run-generated.sh /absolute/path/generation.json /absolute/path/new-
 요구사항을 모두 검사한다는 뜻은 아니다. 별도의 요구사항별 검증과 실제 앱 확인이 필요하다.
 테스트 실행 중 작업 폴더에 쓰지 못하므로 앱은 임시 데이터가 필요하면 `/tmp`를 사용해야 한다.
 
+신뢰하는 운영자는 실행 결과를 같은 생성 기록이 있는 PostgreSQL에 보관할 수 있다. 실행으로 만들어진
+`metadata.json`의 검사 ID와 생성 ID, 문서 버전, 요구사항 ID, 파일 해시가 연결된다.
+저장소 루트에서 서비스에 사용하는 동일한 Compose 환경으로 실행한다.
+
+```bash
+tar -C /absolute/path/new-result-directory -cf - metadata.json test-exit-code.txt test.log |
+  docker compose -f infra/compose/compose.yaml exec -T backend python -m dev_agent.check_evidence
+```
+
+같은 검사 ID의 동일한 결과는 재전송할 수 있다. 변경된 결과나 저장된 생성본과 맞지 않는 참조는 거부한다.
+이 기록은 생성 코드 실행기의 종료 코드와 로그를 보존한다. 별도의 독립 검증과 운영자 확인은 후속 단계다.
+
 ## 코드 모델 서버
 
 `infra/compose/code-model.yaml`은 공식 모델 `Qwen/Qwen3-Coder-30B-A3B-Instruct`의

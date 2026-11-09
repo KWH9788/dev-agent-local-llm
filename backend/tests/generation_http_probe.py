@@ -1,6 +1,9 @@
 """Exercise code generation through nginx with a local mock model."""
+import io
 import json
+import subprocess
 import sys
+import tarfile
 import threading
 import time
 import urllib.error
@@ -8,7 +11,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from uuid import uuid4
 
-from dev_agent import code_model
+from dev_agent import code_model, interview
 
 base = sys.argv[1].rstrip('/') + '/api/projects'
 
@@ -63,6 +66,29 @@ if sys.argv[2] == 'write':
         assert row['status'] == 'completed', row
         assert row['document_id'] == latest['id'] and row['document_version'] == latest['version']
         assert set(row['files']) == code_model.FILES
+        metadata = {'check_id': str(uuid4()), 'generation_id': row['id'], 'project_id': project['id'],
+                    'document_id': latest['id'], 'document_version': latest['version'],
+                    'model': row['model'], 'sha256': row['files_sha256'], 'requirement_ids': ['REQ-001']}
+
+        def record(evidence, exit_code):
+            bundle = io.BytesIO()
+            with tarfile.open(fileobj=bundle, mode='w') as archive:
+                for name, content in {'metadata.json': json.dumps(evidence), 'test-exit-code.txt': str(exit_code),
+                                      'test.log': 'Synthetic runner failure for persistence testing\n'}.items():
+                    data = content.encode()
+                    entry = tarfile.TarInfo(name)
+                    entry.size = len(data)
+                    archive.addfile(entry, io.BytesIO(data))
+            return subprocess.run([sys.executable, '-m', 'dev_agent.check_evidence'],
+                                  input=bundle.getvalue(), capture_output=True, timeout=15)
+
+        assert record({**metadata, 'document_version': latest['version'] - 1}, 1).returncode == 1
+        assert record({**metadata, 'sha256': {}}, 1).returncode == 1
+        for _ in range(2):
+            saved = record(metadata, 1)
+            assert saved.returncode == 0, saved.stderr
+        assert record(metadata, 0).returncode == 1
+        print('PASS runner evidence: exact generation, version and hashes, idempotent replay and conflicting result rejection')
         print('PASS HTTP code generation: approved version, background model response and stored files')
     finally:
         server.shutdown()
@@ -70,4 +96,8 @@ else:
     row = request(path + '/generations')['generations'][0]
     result = request(path + '/generations/' + row['id'])
     assert result['status'] == 'completed' and result['files']['app.py'] == 'VALUE = 1\n'
+    with interview.connection() as db:
+        checks = db.execute('SELECT exit_code, log FROM generated_check WHERE generation_id=%s', (row['id'],)).fetchall()
+    assert checks == [{'exit_code': 1, 'log': 'Synthetic runner failure for persistence testing\n'}], checks
+    print('PASS runner evidence: recorded failure survives container recreation')
     print('PASS HTTP code generation: result survives container recreation')
