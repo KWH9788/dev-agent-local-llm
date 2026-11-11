@@ -150,6 +150,10 @@ export default function Requirements({ projectId, disabled, onBusy, onFollowUp, 
           {requirement.scenarios.map((scenario, index) => <div key={index}>
             <strong>{kinds[scenario.kind]} 시나리오</strong><Items items={scenario.steps} />
             <p>기대 결과: {scenario.expected}</p>
+            {scenario.http_checks && <div><strong>승인 대상 HTTP 세부 검사</strong>{scenario.http_checks.map(check => <details key={check.id}>
+              <summary>{check.id} · {check.request.method} {check.request.path} → {check.request.expected.status}</summary>
+              <p>원문 근거: {check.source}</p><pre>{JSON.stringify(check.request, null, 2)}</pre>
+            </details>)}</div>}
           </div>)}
         </article>)}
         <h3>미정 사항·추가 질문</h3>

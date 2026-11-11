@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from fastapi import BackgroundTasks
 from dev_agent import code_model, generation, interview, model, requirements
-from verification_fixture import FILES, FIXED_FILES, IMPLEMENTATION, NODE_FILES, NODE_FIXED, NODE_IMPLEMENTATION, PLAN, content
+from verification_fixture import FILES, FIXED_FILES, IMPLEMENTATION, NODE_FILES, NODE_FIXED, NODE_IMPLEMENTATION, PLAN, content, contract_content
 
 base = sys.argv[1].rstrip("/") + "/api/projects"
 phase = sys.argv[2]
@@ -29,7 +29,10 @@ if phase == "serve":
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             assert body["model"] == code_model.MODEL and len(body["messages"]) == 2
             payload = json.loads(body["messages"][1]["content"])
-            if "독립 검증 에이전트" in body["messages"][0]["content"]:
+            if "승인된 HTTP 검사 목록" in body["messages"][0]["content"]:
+                assert "files" not in payload["document"]
+                result = {"check_ids": [check["id"] for check in payload["scenario"]["http_checks"]]}
+            elif "독립 검증 에이전트" in body["messages"][0]["content"]:
                 assert set(payload) == {"document", "scenario_id", "scenario", "boundary_samples"}
                 assert "files" not in payload["document"]
                 result = next(case for case in PLAN["cases"] if case["id"] == payload["scenario_id"])
@@ -52,7 +55,7 @@ elif phase == "seed":
     project = interview.create_project(interview.ProjectInput(request_id=uuid4(), title="HTTP 독립 검증 보존"))["id"]
     with patch.object(model, "generate", return_value="확인"):
         interview.send_turn(project, interview.TurnInput(request_id=uuid4(), content="메모 HTTP 계약"))
-    with patch.object(model, "generate", return_value=json.dumps(content())):
+    with patch.object(model, "generate", return_value=json.dumps(contract_content())):
         document = requirements.generate_draft(project, requirements.GenerateInput(request_id=uuid4()))
     requirements.approve_draft(project, document["id"], requirements.ApprovalInput(version=1, confirmed=True))
     generation_id = uuid4()
@@ -78,6 +81,7 @@ else:
     expected = "repair_queued" if phase == "failed" else "queued" if phase == "repaired" else "passed"
     assert row["status"] == expected, row
     assert row["current"] and not row["requirements_fulfilled"]
+    assert row["plan"]["schema_version"] == 3 and row["plan"]["contract_sha256"]
     assert "token" not in row and "lease_until" not in row
     if phase == "failed":
         failures = [item for item in row["attempts"][0]["results"] if not item["passed"]]
@@ -88,5 +92,7 @@ else:
         assert row["attempts"][0]["plan_sha256"] == row["attempts"][1]["plan_sha256"]
         assert row["attempts"][0]["generation_id"] != row["attempts"][1]["generation_id"]
         assert all(item["passed"] for item in row["attempts"][1]["results"])
+        for item in row["attempts"][1]["results"]:
+            assert len(item["check_ids"]) == len(item["responses"])
         assert row["repairs"][0]["issue_counts"] == {"REQ-001:2": 1, "REQ-001:3": 1}
     print(f"PASS independent verification HTTP: {phase}, exact code/test versions and saved evidence")

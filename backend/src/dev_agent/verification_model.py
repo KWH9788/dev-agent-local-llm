@@ -60,6 +60,19 @@ def output_schema(document):
 
 
 def generate(document):
+    source = verification_plan.scenarios(document)
+    if any(scenario.get("http_checks") for scenario in source.values()):
+        plan = verification_plan.validate(verification_plan.approved_plan(document), document)
+        for identifier, scenario in source.items():
+            ids = [check["id"] for check in scenario["http_checks"]]
+            schema = {"type": "object", "properties": {"check_ids": {"const": ids}},
+                      "required": ["check_ids"], "additionalProperties": False}
+            answer = code_model.request_json(
+                "승인된 HTTP 검사 목록을 순서대로 확인한다. check_ids에 모든 ID를 그대로 반환한다. 기준을 변경하지 않는다.",
+                {"document": document, "scenario_id": identifier, "scenario": scenario}, schema=schema)
+            if answer != {"check_ids": ids}:
+                raise model.ModelError("invalid_verification_plan: approved check references changed")
+        return plan
     schema = output_schema(document)
     cases = []
     try:

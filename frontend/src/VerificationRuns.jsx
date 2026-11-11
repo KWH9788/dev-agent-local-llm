@@ -66,6 +66,7 @@ export default function VerificationRuns({ projectId, generation, available, dis
           <summary>{result.id} · {result.passed ? '통과' : '실패'}</summary>
           <p>승인된 기대 결과와 재현 요청</p>
           <pre className="execution-log">{JSON.stringify(record.plan?.cases.find(item => item.id === result.id), null, 2)}</pre>
+          {result.check_ids && <p>세부 검사 ID (응답 순서): {result.check_ids.join(', ')}</p>}
           <p>실제 응답</p><pre className="execution-log">{JSON.stringify(result.responses, null, 2)}</pre>
           {result.defect && <><p>결함 보고서</p><pre className="execution-log">{JSON.stringify(result.defect, null, 2)}</pre></>}
         </details>)}
