@@ -1,0 +1,79 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { api, jsonRequest } from './api.js';
+import { newRequestId } from './request-id.js';
+
+const labels = { queued: '독립 검사 대기', running: '독립 검사 중', repair_queued: '자동 수정 대기', repairing: '코드 수정 중', passed: '자동 검사 통과 · 운영자 확인 필요', held: '보류 · 운영자 도움 필요' };
+
+export default function VerificationRuns({ projectId, generation, available, disabled }) {
+  const base = `/api/projects/${projectId}/generations/${generation.id}/verifications`;
+  const [record, setRecord] = useState(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const request = useRef(null);
+  const revision = useRef(0);
+  const load = useCallback(async () => {
+    const current = ++revision.current;
+    try {
+      const data = await api(base);
+      const detail = data.verifications[0] ? await api(`${base}/${data.verifications[0].id}`) : null;
+      if (current === revision.current) { setRecord(detail); setError(''); }
+    } catch (failure) { if (current === revision.current) setError(failure.message); }
+  }, [base]);
+  useEffect(() => {
+    load(); const timer = setInterval(load, 3000);
+    return () => { ++revision.current; clearInterval(timer); };
+  }, [load]);
+  async function reserve() {
+    setBusy(true);
+    request.current ??= { request_id: newRequestId() };
+    try { await api(base, jsonRequest('POST', request.current)); request.current = null; await load(); }
+    catch (failure) { setError(failure.message); }
+    finally { setBusy(false); }
+  }
+  async function cancel() {
+    setBusy(true);
+    try { await api(`${base}/${record.id}/cancel`, jsonRequest('POST', {})); await load(); }
+    catch (failure) { setError(failure.message); }
+    finally { setBusy(false); }
+  }
+  async function download() {
+    try {
+      const data = await api(`${base}/${record.id}`);
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+      const link = document.createElement('a'); link.href = url; link.download = `verification-${record.id}.json`; link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (failure) { setError(failure.message); }
+  }
+  return <section aria-label="독립 검증">
+    <h4>독립 검증과 자동 수정</h4>
+    <p className="muted">승인된 정상·예외·권한 시나리오를 별도로 검사합니다. 실패하면 같은 검사로 재검증하며 동일 문제의 자동 수정은 최대 3회입니다.</p>
+    {(!record || (['passed', 'held'].includes(record.status) && record.current && record.current_generation_id === generation.id)) && <button type="button" disabled={!available || disabled || busy || !!error} onClick={reserve}>
+      {record ? '새 독립 검증 예약' : '독립 검증·수정 예약'}</button>}
+    {error && <p role="alert" className="failure">{error}</p>}
+    {record && <>
+      <p role="status">{labels[record.status]}</p>
+      {!record.current && <p className="failure">이전 승인본 또는 코드 버전의 기록입니다. 현재 버전의 통과 근거로 사용할 수 없습니다.</p>}
+      <p>현재 검사 생성본 {record.current_generation_id} · 검사 버전 {record.plan_sha256 ?? '준비 중'}</p>
+      {record.help && <p className="failure">{record.help}</p>}
+      {record.error && <p className="failure">{record.error}</p>}
+      {['queued', 'repair_queued'].includes(record.status) && <>
+        <p>운영자의 검증 실행기 연결을 기다립니다.</p><button type="button" disabled={busy} onClick={cancel}>예약 취소</button>
+      </>}
+      {record.attempts.map(attempt => <details key={attempt.id}>
+        <summary>검사 {new Date(attempt.created_at).toLocaleString()} · {attempt.status}</summary>
+        <p>생성본 {attempt.generation_id} · 종료 코드 {attempt.exit_code ?? '실행 전'}</p>
+        {attempt.results?.map(result => <details key={result.id}>
+          <summary>{result.id} · {result.passed ? '통과' : '실패'}</summary>
+          <p>승인된 기대 결과와 재현 요청</p>
+          <pre className="execution-log">{JSON.stringify(record.plan?.cases.find(item => item.id === result.id), null, 2)}</pre>
+          <p>실제 응답</p><pre className="execution-log">{JSON.stringify(result.responses, null, 2)}</pre>
+          {result.defect && <><p>결함 보고서</p><pre className="execution-log">{JSON.stringify(result.defect, null, 2)}</pre></>}
+        </details>)}
+        <pre className="execution-log">{attempt.log || '실행 로그 대기 중'}</pre>
+      </details>)}
+      {record.repairs.map(repair => <p key={repair.id}>수정 {JSON.stringify(repair.issue_counts)} · {repair.status} · 생성본 {repair.generation_id}{repair.error && ` · ${repair.error}`}</p>)}
+      <button type="button" className="secondary" onClick={download}>검증·결함·수정 기록 다운로드</button>
+    </>}
+    <p className="muted">자동 검사 통과 후에도 운영자의 실제 앱 확인과 납품 승인이 필요합니다.</p>
+  </section>;
+}

@@ -87,7 +87,7 @@ COPYFILE_DISABLE=1 tar -C /absolute/path/new-result-directory -cf - metadata.jso
 
 macOS의 tar에서는 `COPYFILE_DISABLE=1`로 파일에 붙은 별도 메타데이터 항목을 제외한다.
 같은 검사 ID의 동일한 결과는 재전송할 수 있다. 변경된 결과나 저장된 생성본과 맞지 않는 참조는 거부한다.
-이 기록은 생성 코드 실행기의 종료 코드와 로그를 보존한다. 별도의 독립 검증과 운영자 확인은 후속 단계다.
+이 기록은 생성 코드 실행기의 종료 코드와 로그를 보존한다. 별도의 [독립 검증·수정](verification.md)과 운영자 확인이 필요하다. 운영자 확인·납품은 후속 단계다.
 
 ## 코드 모델 서버
 

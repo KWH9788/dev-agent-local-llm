@@ -30,6 +30,7 @@ trap cleanup EXIT
 "${compose[@]}" exec -T backend python -m unittest discover -s tests -p test_approval.py -v
 "${compose[@]}" exec -T backend python -m unittest discover -s tests -p test_generation.py -v
 "${compose[@]}" exec -T backend python -m unittest discover -s tests -p test_execution.py -v
+"${compose[@]}" exec -T backend python -m unittest discover -s tests -p test_verification.py -v
 "${compose[@]}" exec -T backend python tests/interview_http_probe.py http://frontend write "$mode"
 "${compose[@]}" exec -T backend python tests/requirements_http_probe.py http://frontend write "$mode"
 "${compose[@]}" exec -T backend python tests/generation_http_probe.py http://frontend write
@@ -40,6 +41,15 @@ for runtime in python-3.12-stdlib node-22-stdlib; do
   bash scripts/run-queued-generation.sh "$run_id" "$scratch/$runtime-output"
   "${compose[@]}" exec -T backend python tests/execution_http_probe.py http://frontend read "$runtime" < "$scratch/$runtime.json"
 done
+"${compose[@]}" exec -d backend python tests/verification_http_probe.py http://frontend serve
+for runtime in python-3.12-stdlib node-22-stdlib; do
+  "${compose[@]}" exec -T backend python tests/verification_http_probe.py http://frontend seed "$runtime" > "$scratch/verification-$runtime.json"
+  session_id=$("${compose[@]}" exec -T backend python -c 'import json,sys; print(json.load(sys.stdin)["session_id"])' < "$scratch/verification-$runtime.json")
+  for phase in failed repaired passed; do
+    bash scripts/run-queued-verification.sh "$session_id" "$scratch/verification-$runtime-$phase"
+    "${compose[@]}" exec -T backend python tests/verification_http_probe.py http://frontend "$phase" < "$scratch/verification-$runtime.json"
+  done
+done
 "${compose[@]}" down
 "${compose[@]}" up -d --wait --wait-timeout 180
 "${compose[@]}" exec -T backend python tests/interview_http_probe.py http://frontend read
@@ -47,6 +57,9 @@ done
 "${compose[@]}" exec -T backend python tests/generation_http_probe.py http://frontend read
 for runtime in python-3.12-stdlib node-22-stdlib; do
   "${compose[@]}" exec -T backend python tests/execution_http_probe.py http://frontend read "$runtime" < "$scratch/$runtime.json"
+done
+for runtime in python-3.12-stdlib node-22-stdlib; do
+  "${compose[@]}" exec -T backend python tests/verification_http_probe.py http://frontend read < "$scratch/verification-$runtime.json"
 done
 rm -rf "$scratch"
 echo "PASS: requirement drafts, interview storage, model boundaries, concurrency, HTTP and recreation ($mode)"

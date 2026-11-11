@@ -1,0 +1,91 @@
+"""Nginx API checks around actual host HTTP observer and repair workers."""
+
+import json
+import sys
+import urllib.error
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from uuid import uuid4
+from unittest.mock import patch
+
+from fastapi import BackgroundTasks
+from dev_agent import code_model, generation, interview, model, requirements
+from verification_fixture import FILES, FIXED_FILES, IMPLEMENTATION, NODE_FILES, NODE_FIXED, NODE_IMPLEMENTATION, PLAN, content
+
+base = sys.argv[1].rstrip("/") + "/api/projects"
+phase = sys.argv[2]
+
+
+def request(path="", body=None):
+    req = urllib.request.Request(base + path, data=json.dumps(body).encode() if body is not None else None,
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=15) as response:
+        return json.load(response)
+
+
+if phase == "serve":
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            assert body["model"] == code_model.MODEL and len(body["messages"]) == 2
+            payload = json.loads(body["messages"][1]["content"])
+            if "독립 검증 에이전트" in body["messages"][0]["content"]:
+                assert set(payload) == {"schema_version", "document_id", "version", "content"}
+                result = PLAN
+            else:
+                assert "수정 담당" in body["messages"][0]["content"]
+                assert payload["defects"] and payload["defects"][0]["actual"]
+                node = payload["implementation"]["runtime"] == "node-22-stdlib"
+                result = {"files": NODE_FIXED if node else FIXED_FILES, "implementation": NODE_IMPLEMENTATION if node else IMPLEMENTATION}
+            data = json.dumps({"model": code_model.MODEL, "choices": [{"finish_reason": "stop", "message": {"content": json.dumps(result)}}]}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *args):
+            pass
+    ThreadingHTTPServer(("127.0.0.1", 19092), Handler).serve_forever()
+elif phase == "seed":
+    node = len(sys.argv) > 3 and sys.argv[3] == "node-22-stdlib"
+    project = interview.create_project(interview.ProjectInput(request_id=uuid4(), title="HTTP 독립 검증 보존"))["id"]
+    with patch.object(model, "generate", return_value="확인"):
+        interview.send_turn(project, interview.TurnInput(request_id=uuid4(), content="메모 HTTP 계약"))
+    with patch.object(model, "generate", return_value=json.dumps(content())):
+        document = requirements.generate_draft(project, requirements.GenerateInput(request_id=uuid4()))
+    requirements.approve_draft(project, document["id"], requirements.ApprovalInput(version=1, confirmed=True))
+    generation_id = uuid4()
+    generation.start(project, generation.GenerateInput(request_id=generation_id, document_id=document["id"], version=1), BackgroundTasks())
+    with patch.object(code_model, "generate_artifact", return_value=(NODE_FILES, NODE_IMPLEMENTATION) if node else (FILES, IMPLEMENTATION)):
+        generation.generate_in_background(generation_id)
+    path = f"/{project}/generations/{generation_id}/verifications"
+    session = uuid4()
+    row = request(path, {"request_id": str(session)})
+    assert row["status"] == "queued" and "token" not in row
+    for suffix, payload in (("/" + str(session) + "/finish", {"passed": True}), ("", {"request_id": str(uuid4()), "passed": True})):
+        try:
+            request(path + suffix, payload)
+        except urllib.error.HTTPError as error:
+            assert error.code in (404, 405, 422)
+        else:
+            raise AssertionError("HTTP callers must not submit passing evidence")
+    print(json.dumps({"project_id": project, "generation_id": str(generation_id), "session_id": str(session)}))
+else:
+    fixture = json.load(sys.stdin)
+    path = f"/{fixture['project_id']}/generations/{fixture['generation_id']}/verifications/{fixture['session_id']}"
+    row = request(path)
+    expected = "repair_queued" if phase == "failed" else "queued" if phase == "repaired" else "passed"
+    assert row["status"] == expected, row
+    assert row["current"] and not row["requirements_fulfilled"]
+    assert "token" not in row and "lease_until" not in row
+    if phase == "failed":
+        failures = [item for item in row["attempts"][0]["results"] if not item["passed"]]
+        assert {item["id"] for item in failures} == {"REQ-001:2", "REQ-001:3"}, failures
+        assert failures[0]["defect"]["actual"][0]["content_type"].startswith("text/html")
+    if phase in ("passed", "read"):
+        assert len(row["attempts"]) == 2 and len(row["repairs"]) == 1
+        assert row["attempts"][0]["plan_sha256"] == row["attempts"][1]["plan_sha256"]
+        assert row["attempts"][0]["generation_id"] != row["attempts"][1]["generation_id"]
+        assert all(item["passed"] for item in row["attempts"][1]["results"])
+        assert row["repairs"][0]["issue_counts"] == {"REQ-001:2": 1, "REQ-001:3": 1}
+    print(f"PASS independent verification HTTP: {phase}, exact code/test versions and saved evidence")

@@ -150,7 +150,7 @@ class InterviewTests(unittest.TestCase):
     def setUp(self):
         interview.initialize(connect)
         with connect() as db:
-            db.execute("TRUNCATE requirement_approval, requirement_draft, interview_turn, interview_project RESTART IDENTITY")
+            db.execute("TRUNCATE requirement_approval, requirement_draft, interview_turn, interview_project RESTART IDENTITY CASCADE")
 
         self.project_id = interview.create_project(interview.ProjectInput(request_id=uuid4(), title='기존 프로젝트'))['id']
 
