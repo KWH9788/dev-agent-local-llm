@@ -7,7 +7,7 @@ from uuid import uuid4
 
 from fastapi import BackgroundTasks, HTTPException
 
-from dev_agent import code_model, generation, interview, model, requirements
+from dev_agent import artifacts, code_model, generation, interview, model, requirements
 from dev_agent.main import connect
 from test_approval import ready_content
 
@@ -16,7 +16,7 @@ class CodeGenerationTests(unittest.TestCase):
     def setUp(self):
         interview.initialize(connect)
         with connect() as db:
-            db.execute("""TRUNCATE generated_check, code_generation, requirement_approval,
+            db.execute("""TRUNCATE execution_run, generated_check, code_generation, requirement_approval,
                 requirement_draft, interview_turn, interview_project RESTART IDENTITY""")
         self.project = interview.create_project(interview.ProjectInput(request_id=uuid4(), title="생성 검사"))["id"]
         self.other = interview.create_project(interview.ProjectInput(request_id=uuid4(), title="다른 프로젝트"))["id"]
@@ -31,7 +31,7 @@ class CodeGenerationTests(unittest.TestCase):
         requirements.approve_draft(self.project, self.document["id"], requirements.ApprovalInput(version=1, confirmed=True))
 
     def test_unapproved_and_wrong_version_do_not_start(self):
-        with patch.object(code_model, "generate") as client:
+        with patch.object(code_model, "generate_artifact") as client:
             with self.assertRaises(HTTPException) as caught:
                 generation.start(self.project, self.data, BackgroundTasks())
             self.assertEqual(caught.exception.status_code, 409)
@@ -54,7 +54,7 @@ class CodeGenerationTests(unittest.TestCase):
         with self.assertRaises(HTTPException):
             generation.get_generation(self.other, self.request_id)
         files = {"app.py": "print('app')", "test_app.py": "print('test')", "README.md": "실행 안내"}
-        with patch.object(code_model, "generate", return_value=files) as client:
+        with patch.object(code_model, "generate_artifact", return_value=(files, None)) as client:
             generation.generate_in_background(self.request_id)
         stored = generation.get_generation(self.project, self.request_id)
         self.assertEqual(stored["status"], "completed")
@@ -80,7 +80,7 @@ class CodeGenerationTests(unittest.TestCase):
             requirements.approved_document(self.project, self.document["id"], 1)
         with self.assertRaises(HTTPException):
             self.approve()
-        with patch.object(code_model, "generate") as client:
+        with patch.object(code_model, "generate_artifact") as client:
             with self.assertRaises(HTTPException) as caught:
                 generation.start(self.project, self.data, BackgroundTasks())
             self.assertEqual(caught.exception.status_code, 409)
@@ -89,7 +89,7 @@ class CodeGenerationTests(unittest.TestCase):
     def test_model_failure_is_not_recorded_as_success(self):
         self.approve()
         generation.start(self.project, self.data, BackgroundTasks())
-        with patch.object(code_model, "generate", side_effect=model.ModelError("unavailable")):
+        with patch.object(code_model, "generate_artifact", side_effect=model.ModelError("unavailable")):
             generation.generate_in_background(self.request_id)
         row = generation.get_generation(self.project, self.request_id)
         self.assertEqual((row["status"], row["error"], row["files"]), ("failed", "unavailable", None))
@@ -99,7 +99,7 @@ class CodeGenerationTests(unittest.TestCase):
         generation.start(self.project, self.data, BackgroundTasks())
         with connect() as db:
             db.execute("DELETE FROM requirement_approval WHERE document_id=%s", (self.document["id"],))
-        with patch.object(code_model, "generate") as client:
+        with patch.object(code_model, "generate_artifact") as client:
             generation.generate_in_background(self.request_id)
             client.assert_not_called()
         row = generation.get_generation(self.project, self.request_id)
@@ -114,7 +114,7 @@ class CodeGenerationTests(unittest.TestCase):
                 interview.send_turn(self.other, turn)
             self.assertEqual(caught.exception.status_code, 409)
             client.assert_not_called()
-            with patch.object(code_model, "generate", side_effect=model.ModelError("unavailable")):
+            with patch.object(code_model, "generate_artifact", side_effect=model.ModelError("unavailable")):
                 generation.generate_in_background(self.request_id)
             self.assertEqual(interview.send_turn(self.other, turn)["status"], "completed")
 
@@ -128,8 +128,8 @@ class CodeGenerationTests(unittest.TestCase):
             entered.set()
             if not release.wait(5):
                 raise RuntimeError("test timed out")
-            return files
-        with patch.object(code_model, "generate", side_effect=slow_generate), patch.object(model, "generate", return_value="확인"):
+            return files, None
+        with patch.object(code_model, "generate_artifact", side_effect=slow_generate), patch.object(model, "generate", return_value="확인"):
             worker = threading.Thread(target=generation.generate_in_background, args=(self.request_id,))
             worker.start()
             try:
@@ -149,12 +149,27 @@ class CodeGenerationTests(unittest.TestCase):
         interview.initialize(connect)
         row = generation.get_generation(self.project, self.request_id)
         self.assertEqual((row["status"], row["error"]), ("failed", "interrupted"))
-        with patch.object(code_model, "generate") as client:
+        with patch.object(code_model, "generate_artifact") as client:
             generation.generate_in_background(self.request_id)
             client.assert_not_called()
 
 
 class CodeModelPolicyTests(unittest.TestCase):
+    def test_runtime_selection_and_legacy_files_are_validated(self):
+        python_files = {"app.py": "pass", "test_app.py": "pass", "README.md": "read"}
+        self.assertEqual(artifacts.validate(python_files, None), "python-3.12-stdlib")
+        node_files = {"app.mjs": "export {}", "test_app.mjs": "export {}", "README.md": "read"}
+        plan = {"runtime": "node-22-stdlib", "reason": "요구사항의 JavaScript 표준 API 사용"}
+        self.assertEqual(artifacts.validate(node_files, plan), "node-22-stdlib")
+        for files, invalid in (
+            (python_files, plan), (node_files, None),
+            (node_files, {**plan, "runtime": "untrusted-image"}),
+            (node_files, {**plan, "reason": ""}),
+            (node_files, {**plan, "command": "curl external-service"}),
+        ):
+            with self.assertRaises(ValueError):
+                artifacts.validate(files, invalid)
+
     def test_only_configured_private_address_is_allowed(self):
         with patch.dict("os.environ", {"CODE_MODEL_URL": "http://8.8.8.8:8000/v1", "CODE_MODEL_ALLOWED_IP": "8.8.8.8"}):
             with self.assertRaises(model.ModelError):
@@ -179,3 +194,7 @@ class CodeModelPolicyTests(unittest.TestCase):
                     code_model.generate({})
             response.data = {"model": code_model.MODEL, "choices": [{"finish_reason": "stop", "message": {"content": json.dumps({"files": valid})}}]}
             self.assertEqual(code_model.generate({}), valid)
+            node_files = {"app.mjs": "export {}", "test_app.mjs": "export {}", "README.md": "read"}
+            plan = {"runtime": "node-22-stdlib", "reason": "JavaScript 표준 라이브러리로 구현 가능한 요구사항"}
+            response.data["choices"][0]["message"]["content"] = json.dumps({"files": node_files, "implementation": plan})
+            self.assertEqual(code_model.generate_artifact({}), (node_files, plan))

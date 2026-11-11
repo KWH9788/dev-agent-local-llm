@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { api, jsonRequest, readSaved, removeSaved, save } from './api.js';
 import { newRequestId } from './request-id.js';
+import ExecutionRuns from './ExecutionRuns.jsx';
 
 const failureMessages = {
   configuration: '코드 모델 연결 설정이 필요합니다.',
@@ -44,7 +45,7 @@ export default function CodeGeneration({ projectId, document, available, disable
   }
   return <div className="approval-action">
     <h3>코드 생성</h3>
-    <p className="muted">승인 문서로 Python 표준 라이브러리 웹 앱과 테스트를 생성합니다. 초기 검사 환경은 영구 저장과 외부 서비스를 지원하지 않습니다. 생성은 검증이나 납품 승인이 아닙니다.</p>
+    <p className="muted">승인 문서에 따라 Python 또는 Node 표준 라이브러리 환경을 선택해 앱과 테스트를 생성합니다. 현재 실행 환경은 메모리 내 저장을 지원합니다.</p>
     {!available && <p className="muted">현재 개발 기준이 아닌 문서의 결과는 이전 생성 기록입니다.</p>}
     <button type="button" disabled={!available || disabled || pending || sending} onClick={start}>
       {pending || sending ? '코드 생성 중…' : '승인 문서로 코드 생성'}
@@ -52,8 +53,12 @@ export default function CodeGeneration({ projectId, document, available, disable
     {error && <p className="failure" role="alert">{error}</p>}
     {rows.map(row => <div key={row.id}>
       <p>문서 v{row.document_version} · {row.status === 'pending' ? '생성 중' : row.status === 'completed' ? '생성됨' : `생성 실패: ${failureMessages[row.error] ?? '오류를 확인하세요.'}`}</p>
-      {row.status === 'completed' && <button type="button" className="secondary" onClick={() => download(row.id)}>생성 파일 다운로드</button>}
+      {row.status === 'completed' && <>
+        <p>기술 선택 · {row.implementation?.runtime ?? '기존 Python 생성본'}</p>
+        <p>{row.implementation?.reason ?? '기술 선택 이유가 기록되기 전의 생성본입니다.'}</p>
+        <button type="button" className="secondary" onClick={() => download(row.id)}>생성 파일 다운로드</button>
+        <ExecutionRuns projectId={projectId} generation={row} available={available} disabled={disabled || pending || sending} />
+      </>}
     </div>)}
-    <p className="muted">다운로드한 파일의 격리 실행 방법은 코드 생성 운영 문서를 참고하세요.</p>
   </div>;
 }

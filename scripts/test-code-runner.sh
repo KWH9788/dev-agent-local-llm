@@ -43,3 +43,23 @@ if bash scripts/run-generated.sh "$scratch/no-tests.json" "$scratch/no-tests-out
 fi
 grep -q 'Ran 0 tests' "$scratch/no-tests-output/test.log"
 echo 'PASS: generated tests execute with read-only workspace and no external network'
+docker run --rm -i --network none --read-only --entrypoint python "$image" -c \
+  'import hashlib,json,sys; d=json.load(sys.stdin); d["files"]["app.py"]="import http.server\nhttp.server.HTTPServer((\"127.0.0.1\",8080),http.server.BaseHTTPRequestHandler).serve_forever()\n"; d["files_sha256"]["app.py"]=hashlib.sha256(d["files"]["app.py"].encode()).hexdigest(); json.dump(d,sys.stdout)' \
+  < "$scratch/result-hashed.json" > "$scratch/import-server.json"
+if bash scripts/run-generated.sh "$scratch/import-server.json" "$scratch/import-server-output"; then
+  echo 'Importing an app that starts its server must fail the build phase' >&2
+  exit 1
+fi
+grep -q 'Application import must return' "$scratch/import-server-output/test.log"
+[[ $(cat "$scratch/import-server-output/stage.txt") == build ]]
+cat > "$scratch/node.json" <<'JSON'
+{"id":"00000000-0000-4000-8000-000000000003","project_id":1,"document_id":"00000000-0000-4000-8000-000000000002","document_version":1,"model":"test-model","status":"completed","document":{"document_id":"00000000-0000-4000-8000-000000000002","version":1,"content":{"requirements":[{"id":"REQ-001"}]}},"implementation":{"runtime":"node-22-stdlib","reason":"Synthetic no-tests regression"},"files":{"app.mjs":"import http from 'node:http';\nimport {fileURLToPath} from 'node:url';\nif(process.argv[1]===fileURLToPath(import.meta.url)) http.createServer((req,res)=>res.end('ready')).listen(8080,'127.0.0.1');\n","test_app.mjs":"export {};\n","README.md":"test only"}}
+JSON
+docker run --rm -i --network none --read-only --entrypoint python "$image" -c \
+  'import hashlib,json,sys; d=json.load(sys.stdin); d["files_sha256"]={k:hashlib.sha256(v.encode()).hexdigest() for k,v in d["files"].items()}; json.dump(d,sys.stdout)' \
+  < "$scratch/node.json" > "$scratch/node-hashed.json"
+if bash scripts/run-generated.sh "$scratch/node-hashed.json" "$scratch/node-no-tests-output"; then
+  echo 'A Node application with zero tests must not pass' >&2
+  exit 1
+fi
+grep -q 'Executed 0 Node tests' "$scratch/node-no-tests-output/test.log"

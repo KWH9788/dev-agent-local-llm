@@ -32,10 +32,11 @@ def generate_in_background(generation_id):
             if (document["schema_version"] != row["document"]["schema_version"]
                     or document["content"] != row["document"]["content"]):
                 raise model.ModelError("stale_approval")
-            files = code_model.generate(row["document"])
+            files, implementation = code_model.generate_artifact(row["document"])
             digests = {name: hashlib.sha256(content.encode('utf-8')).hexdigest() for name, content in files.items()}
-            db.execute("""UPDATE code_generation SET files=%s, files_sha256=%s, status='completed', finished_at=now()
-                WHERE id=%s AND status='pending'""", (Jsonb(files), Jsonb(digests), generation_id))
+            db.execute("""UPDATE code_generation SET files=%s, files_sha256=%s, implementation=%s,
+                status='completed', finished_at=now() WHERE id=%s AND status='pending'""",
+                (Jsonb(files), Jsonb(digests), Jsonb(implementation), generation_id))
         except HTTPException:
             db.execute("""UPDATE code_generation SET status='failed', error='stale_approval', finished_at=now()
                 WHERE id=%s AND status='pending'""", (generation_id,))
@@ -79,7 +80,7 @@ def list_generations(project_id: int):
     with interview.connection() as db:
         interview.require_project(db, project_id)
         rows = db.execute("""SELECT id, project_id, document_id, document_version, model, status,
-            error, created_at, finished_at FROM code_generation WHERE project_id=%s ORDER BY created_at DESC""",
+            error, implementation, created_at, finished_at FROM code_generation WHERE project_id=%s ORDER BY created_at DESC""",
             (project_id,)).fetchall()
         return {"generations": rows}
 

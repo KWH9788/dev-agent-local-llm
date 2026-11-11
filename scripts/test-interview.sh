@@ -29,12 +29,24 @@ trap cleanup EXIT
 "${compose[@]}" exec -T backend python -m unittest discover -s tests -p test_requirements.py -v
 "${compose[@]}" exec -T backend python -m unittest discover -s tests -p test_approval.py -v
 "${compose[@]}" exec -T backend python -m unittest discover -s tests -p test_generation.py -v
+"${compose[@]}" exec -T backend python -m unittest discover -s tests -p test_execution.py -v
 "${compose[@]}" exec -T backend python tests/interview_http_probe.py http://frontend write "$mode"
 "${compose[@]}" exec -T backend python tests/requirements_http_probe.py http://frontend write "$mode"
 "${compose[@]}" exec -T backend python tests/generation_http_probe.py http://frontend write
+scratch=$(mktemp -d)
+for runtime in python-3.12-stdlib node-22-stdlib; do
+  "${compose[@]}" exec -T backend python tests/execution_http_probe.py http://frontend seed "$runtime" > "$scratch/$runtime.json"
+  run_id=$("${compose[@]}" exec -T backend python -c 'import json,sys; print(json.load(sys.stdin)["run_id"])' < "$scratch/$runtime.json")
+  bash scripts/run-queued-generation.sh "$run_id" "$scratch/$runtime-output"
+  "${compose[@]}" exec -T backend python tests/execution_http_probe.py http://frontend read "$runtime" < "$scratch/$runtime.json"
+done
 "${compose[@]}" down
 "${compose[@]}" up -d --wait --wait-timeout 180
 "${compose[@]}" exec -T backend python tests/interview_http_probe.py http://frontend read
 "${compose[@]}" exec -T backend python tests/requirements_http_probe.py http://frontend read
 "${compose[@]}" exec -T backend python tests/generation_http_probe.py http://frontend read
+for runtime in python-3.12-stdlib node-22-stdlib; do
+  "${compose[@]}" exec -T backend python tests/execution_http_probe.py http://frontend read "$runtime" < "$scratch/$runtime.json"
+done
+rm -rf "$scratch"
 echo "PASS: requirement drafts, interview storage, model boundaries, concurrency, HTTP and recreation ($mode)"

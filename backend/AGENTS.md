@@ -22,6 +22,7 @@ FastAPI·PostgreSQL과 LangGraph 승인 워크플로를 사용한다. Python 의
 최소 서비스 검사는 루트에서 `bash scripts/test-foundation.sh`를 실행한다. Python unittest와 PostgreSQL을 컨테이너에서 사용한다. 버전·명령은 [운영 문서](../docs/operations/foundation.md)를 따른다.
 인터뷰 검사는 `bash scripts/test-interview.sh`로 실행한다. 모형 HTTP 모델·실제 PostgreSQL·nginx·재생성을 포함하며 실제 DGX 추론과 구분한다. [인터뷰 운영](../docs/operations/interview.md)을 따른다.
 요구사항 문서의 형식·편집·버전·원본 연결·승인·재승인·현재 승인본 조회 거부·실패·복구·잠금과 HTTP·재생성 보존도 같은 인터뷰 검사에서 실행한다. [초안 운영](../docs/operations/requirements.md)을 따른다.
+같은 인터뷰 검사에서 실행 예약·중복 작업·승인 재검사·실행기 만료·실제 Python/Node 격리 컨테이너와 실행 로그 보존을 검사한다. 실행기는 Docker 호스트에서 운영자가 시작하며 API 컨테이너와 생성 앱에 Docker 접근 권한을 전달하지 않는다.
 문서 검증·상태 전이는 단위 테스트, 저장·재조회는 통합 테스트로 확인한다. 잘못된 승인 버전, 누락된 참조, 재검증 실패, 재시도 한계의 경계 조건을 포함한다.
 
 ## Local Golden Rules
