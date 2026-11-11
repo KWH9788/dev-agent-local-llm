@@ -33,11 +33,15 @@ README에 기술 선택 이유, 실행·검증 방법, 제한 사항을 적는�
 """
 
 
-def request_json(prompt, payload):
+def request_json(prompt, payload, *, schema=None):
     base = model.base_url("CODE_MODEL_URL", "CODE_MODEL_ALLOWED_IP")
     body = {"model": MODEL, "messages": [{"role": "system", "content": prompt},
             {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}],
-            "temperature": 0.2, "max_tokens": 8192}
+            "temperature": 0.2, "max_tokens": 8192,
+            "response_format": {"type": "json_object"}}
+    if schema is not None:
+        body["response_format"] = {"type": "json_schema", "json_schema": {
+            "name": "verification_plan", "strict": True, "schema": schema}}
     request = urllib.request.Request(base + "/chat/completions", data=json.dumps(body).encode(),
                                      headers={"Content-Type": "application/json"})
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), model.NoRedirect())
@@ -51,7 +55,10 @@ def request_json(prompt, payload):
         answer = choice["message"]["content"]
         if result["model"] != MODEL or choice["finish_reason"] != "stop" or not isinstance(answer, str):
             raise ValueError()
-        payload = json.loads(answer)
+        try:
+            payload = json.loads(answer)
+        except json.JSONDecodeError:
+            raise model.ModelError("invalid_json_response") from None
         if not isinstance(payload, dict):
             raise ValueError()
         return payload

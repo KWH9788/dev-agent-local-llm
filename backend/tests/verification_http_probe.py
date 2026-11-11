@@ -30,8 +30,9 @@ if phase == "serve":
             assert body["model"] == code_model.MODEL and len(body["messages"]) == 2
             payload = json.loads(body["messages"][1]["content"])
             if "독립 검증 에이전트" in body["messages"][0]["content"]:
-                assert set(payload) == {"schema_version", "document_id", "version", "content"}
-                result = PLAN
+                assert set(payload) == {"document", "scenario_id", "scenario", "boundary_samples"}
+                assert "files" not in payload["document"]
+                result = next(case for case in PLAN["cases"] if case["id"] == payload["scenario_id"])
             else:
                 assert "수정 담당" in body["messages"][0]["content"]
                 assert payload["defects"] and payload["defects"][0]["actual"]

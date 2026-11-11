@@ -1,31 +1,84 @@
 """Independent verifier context contains the approval, never implementation chat or tests."""
 
+import copy
+import json
+
+from pydantic import ValidationError
 from dev_agent import code_model, model, verification_plan
 
 PROMPT = """당신은 독립 검증 에이전트다. 코드 작성자와 대화·지시를 공유하지 않는다.
 입력은 고객이 승인한 문서뿐이다. 구현 소스나 생성 테스트를 기준으로 기대 결과를 정하지 않는다.
-모든 정상·예외·권한 시나리오를 직접 HTTP 요청으로 검사할 계획을 JSON 하나로 작성한다.
+입력 document는 승인 문서이고 scenario_id와 scenario는 이번에 검사할 단 하나의 승인 시나리오다.
+이번 시나리오의 steps를 모두 직접 HTTP 요청으로 검사할 case JSON 하나만 작성한다.
+boundary_samples는 승인 시나리오의 글자 수 검사 표본이다. 본문의 해당 필드에 그대로 넣는다.
+예: {"title":{"$sample_text":101}}은 실행기가 정확한 101자 문자열로 바꾼다. 문자열을 직접 세거나 코드 표현식을 쓰지 않는다.
+Markdown 코드 블록이나 JSON 밖의 설명을 붙이지 않는다.
 시나리오 ID는 요구사항ID:문서 내 시나리오 순번(1부터)이다. 각 시나리오를 정확히 한 번 포함한다.
 각 case 실행 전 앱은 빈 상태로 새로 기동된다. case 안에서는 요청 순서대로 같은 앱을 사용한다.
 주소는 127.0.0.1:8080으로 고정된다. path는 /로 시작하는 경로다. 리다이렉트는 따르지 않는다.
+Host, Content-Length, Transfer-Encoding, Connection 헤더는 실행기가 관리하므로 작성하지 않는다.
 승인된 상태 코드, Content-Type과 전체 응답 본문을 정확히 검사한다. body는 요청할 JSON 또는 null이다.
 권한 case는 직접 API 요청과 401/403/404 거부 검사를 반드시 포함한다.
 각 steps 항목은 사전 준비 요청을 포함해 expected를 갖는다. format은 json 또는 text다.
 문서에 없는 경로·자격증명·기대 결과를 추측하거나 기준을 낮추지 않는다.
 UI·외부 서비스·동적 ID 등 이 고정 HTTP 형식으로 검사할 수 없거나 명세가 불충분하면
 {"error":"지원하지 못하는 시나리오와 필요한 도움"}만 출력한다. 통과 여부는 선언하지 않는다.
-형식: {"schema_version":1,"cases":[{"id":"REQ-001:1","steps":[
+형식: {"id":"REQ-001:1","steps":[
 {"method":"GET","path":"/items","headers":{"X-API-Key":"승인된 키"},"body":null,
-"expected":{"status":200,"content_type":"application/json","format":"json","body":{"items":[]}}}]}]}
+"expected":{"status":200,"content_type":"application/json","format":"json","body":{"items":[]}}}]}
 시나리오별 steps 최대 20개, case 최대 200개, 전체 요청 최대 300개다.
 """
 
 
+def output_schema(document):
+    schema = verification_plan.Plan.model_json_schema()
+    ids = list(verification_plan.scenarios(document))
+    schema["$defs"]["Case"]["properties"]["id"]["enum"] = ids
+    schema["properties"]["cases"].update(minItems=len(ids), maxItems=len(ids))
+    ordered = []
+    for identifier, scenario in verification_plan.scenarios(document).items():
+        case = copy.deepcopy(schema["$defs"]["Case"])
+        case["properties"]["id"] = {"type": "string", "const": identifier}
+        case["description"] = json.dumps(scenario, ensure_ascii=False)
+        if scenario["kind"] == "permission":
+            # The deployed grammar ignores `contains`; bounded tuple alternatives enforce a denial.
+            denial = copy.deepcopy(schema["$defs"]["Step"])
+            denial["properties"]["expected"] = copy.deepcopy(schema["$defs"]["Expected"])
+            denial["properties"]["expected"]["properties"]["status"] = {"type": "integer", "enum": verification_plan.approved_denials(scenario)}
+            limit = case["properties"]["steps"]["maxItems"]
+            case["properties"]["steps"] = {"anyOf": [
+                {"type": "array", "minItems": index + 1, "maxItems": limit,
+                 "prefixItems": [{"$ref": "#/$defs/Step"}] * index + [denial],
+                 "items": {"$ref": "#/$defs/Step"}} for index in range(limit)]}
+        ordered.append(case)
+    schema["properties"]["cases"].update(prefixItems=ordered, items=False)
+    definitions = schema.pop("$defs")
+    schema = {"$defs": definitions, "anyOf": [schema, {
+        "type": "object", "properties": {"error": {"type": "string", "minLength": 1}},
+        "required": ["error"], "additionalProperties": False}]}
+    return schema
+
+
 def generate(document):
-    payload = code_model.request_json(PROMPT, document)
-    if set(payload) == {"error"} and isinstance(payload["error"], str):
-        raise model.ModelError("unsupported_verification: " + payload["error"][:2000])
+    schema = output_schema(document)
+    cases = []
     try:
-        return verification_plan.validate(payload, document)
-    except ValueError:
-        raise model.ModelError("invalid_verification_plan") from None
+        for index, (identifier, scenario) in enumerate(verification_plan.scenarios(document).items()):
+            focused = {"$defs": schema["$defs"], "anyOf": [
+                schema["anyOf"][0]["properties"]["cases"]["prefixItems"][index], schema["anyOf"][1]]}
+            payload = code_model.request_json(PROMPT, {"document": document, "scenario_id": identifier,
+                "scenario": scenario, "boundary_samples": {str(length): {"$sample_text": length}
+                    for length in verification_plan.required_lengths(scenario)}}, schema=focused)
+            if set(payload) == {"error"} and isinstance(payload["error"], str):
+                raise model.ModelError("unsupported_verification: " + payload["error"][:2000])
+            case = verification_plan.Case.model_validate(payload).model_dump()
+            if case["id"] != identifier:
+                raise ValueError("Verification scenario reference mismatch")
+            cases.append(case)
+        return verification_plan.validate({"schema_version": 2, "cases": cases}, document)
+    except ValidationError as error:
+        details = [{"location": item["loc"], "type": item["type"]}
+                   for item in error.errors(include_input=False, include_url=False)]
+        raise model.ModelError("invalid_verification_plan: " + json.dumps(details)[:2000]) from None
+    except ValueError as error:
+        raise model.ModelError("invalid_verification_plan: " + str(error)[:2000]) from None

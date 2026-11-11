@@ -155,6 +155,35 @@ class CodeGenerationTests(unittest.TestCase):
 
 
 class CodeModelPolicyTests(unittest.TestCase):
+    def test_json_object_contract_rejects_fenced_or_truncated_answers(self):
+        class Response:
+            answer = '{"ok":true}'
+            finish = 'stop'
+            def __enter__(self): return self
+            def __exit__(self, *args): pass
+            def read(self, size):
+                return json.dumps({'model': code_model.MODEL, 'choices': [
+                    {'finish_reason': self.finish, 'message': {'content': self.answer}}]}).encode()
+        response = Response()
+        sent = []
+        class Opener:
+            def open(self, request, **kwargs):
+                sent.append(json.loads(request.data))
+                return response
+        with patch.dict('os.environ', {'CODE_MODEL_URL': 'http://127.0.0.1:8000/v1', 'CODE_MODEL_ALLOWED_IP': '127.0.0.1'}), patch.object(code_model.urllib.request, 'build_opener', return_value=Opener()):
+            self.assertEqual(code_model.request_json('독립 검사', {'document': '합성'}), {'ok': True})
+            self.assertEqual(sent[0]['response_format'], {'type': 'json_object'})
+            self.assertEqual(len(sent[0]['messages']), 2)
+            code_model.request_json('독립 검사', {}, schema={'type': 'object'})
+            self.assertEqual(sent[-1]['response_format']['type'], 'json_schema')
+            self.assertTrue(sent[-1]['response_format']['json_schema']['strict'])
+            response.answer = '```json\n{"ok":true}\n```'
+            with self.assertRaisesRegex(model.ModelError, 'invalid_json_response'):
+                code_model.request_json('독립 검사', {})
+            response.answer, response.finish = '{"ok":true}', 'length'
+            with self.assertRaises(model.ModelError):
+                code_model.request_json('독립 검사', {})
+
     def test_runtime_selection_and_legacy_files_are_validated(self):
         python_files = {"app.py": "pass", "test_app.py": "pass", "README.md": "read"}
         self.assertEqual(artifacts.validate(python_files, None), "python-3.12-stdlib")

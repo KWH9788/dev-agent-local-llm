@@ -52,7 +52,7 @@ export default function VerificationRuns({ projectId, generation, available, dis
     {error && <p role="alert" className="failure">{error}</p>}
     {record && <>
       <p role="status">{labels[record.status]}</p>
-      {!record.current && <p className="failure">이전 승인본 또는 코드 버전의 기록입니다. 현재 버전의 통과 근거로 사용할 수 없습니다.</p>}
+      {!record.current && <p className="failure">현재 승인본·코드·검사 기준을 충족하는 기록이 아닙니다. 현재 버전의 통과 근거로 사용할 수 없습니다.</p>}
       <p>현재 검사 생성본 {record.current_generation_id} · 검사 버전 {record.plan_sha256 ?? '준비 중'}</p>
       {record.help && <p className="failure">{record.help}</p>}
       {record.error && <p className="failure">{record.error}</p>}
