@@ -24,6 +24,7 @@ def initialize(db):
         plan jsonb, plan_sha256 text, token uuid, lease_until timestamptz,
         error text, help text, created_at timestamptz NOT NULL DEFAULT now(), finished_at timestamptz)""")
     db.execute("ALTER TABLE verification_session DROP CONSTRAINT IF EXISTS verification_session_root_generation_id_key")
+    db.execute("ALTER TABLE verification_session ADD COLUMN IF NOT EXISTS work_id uuid")
     db.execute("""CREATE UNIQUE INDEX IF NOT EXISTS verification_active ON verification_session ((1))
         WHERE status IN ('queued','running','repair_queued','repairing')""")
     db.execute("""CREATE TABLE IF NOT EXISTS verification_attempt (
@@ -153,7 +154,7 @@ def cancel(project_id: int, generation_id: UUID, session_id: UUID):
 def claimed(db, session_id, token, status):
     recover(db)
     row = db.execute("SELECT * FROM verification_session WHERE id=%s FOR UPDATE", (session_id,)).fetchone()
-    if not row or row["token"] != token or row["status"] != status:
+    if not row or row["token"] != token or row["status"] != status or not row["work_id"]:
         raise ValueError("Expired, finished or unknown verification claim")
     source = db.execute("SELECT * FROM code_generation WHERE id=%s", (row["current_generation_id"],)).fetchone()
     current(db, source["project_id"], source["id"])
@@ -185,6 +186,7 @@ def claim(session_id):
                     return {"action": "held"}
                 action = "verify" if row["status"] == "queued" else "repair"
                 token = uuid4()
+                work_id = uuid4()
                 if action == "repair":
                     issues = db.execute("""SELECT * FROM verification_issue WHERE document_id=%s AND NOT resolved
                         AND scenario_id=ANY(%s) FOR UPDATE""", (source["document_id"], list(verification_plan.scenarios(source["document"])))).fetchall()
@@ -203,13 +205,13 @@ def claim(session_id):
                         source["document_version"], Jsonb(source["document"]), code_model.MODEL, source["id"]))
                     db.execute("""INSERT INTO verification_repair
                         (id,session_id,source_generation_id,generation_id,issue_counts) VALUES (%s,%s,%s,%s,%s)""",
-                        (token, session_id, source["id"], child_id, Jsonb(counts)))
+                        (work_id, session_id, source["id"], child_id, Jsonb(counts)))
                 else:
                     db.execute("""INSERT INTO verification_attempt(id,session_id,generation_id,files_sha256)
-                        VALUES (%s,%s,%s,%s)""", (token, session_id, source["id"], Jsonb(source["files_sha256"])))
-                db.execute("""UPDATE verification_session SET status=%s,token=%s,
+                        VALUES (%s,%s,%s,%s)""", (work_id, session_id, source["id"], Jsonb(source["files_sha256"])))
+                db.execute("""UPDATE verification_session SET status=%s,token=%s,work_id=%s,
                     lease_until=clock_timestamp()+interval '15 minutes' WHERE id=%s""",
-                    ("running" if action == "verify" else "repairing", token, session_id))
+                    ("running" if action == "verify" else "repairing", token, work_id, session_id))
                 return {"action": action, "token": str(token)}
         finally:
             db.execute("SELECT pg_advisory_unlock(%s)", (interview.LOCK,))
@@ -228,16 +230,16 @@ def prepare(session_id, token):
             raise ValueError("Verification criteria are immutable")
         fingerprint = verification_plan.digest(plan)
         db.execute("UPDATE verification_session SET plan=%s,plan_sha256=%s WHERE id=%s", (Jsonb(plan), fingerprint, session_id))
-        db.execute("UPDATE verification_attempt SET plan_sha256=%s WHERE id=%s", (fingerprint, token))
+        db.execute("UPDATE verification_attempt SET plan_sha256=%s WHERE id=%s", (fingerprint, row["work_id"]))
         return {"generation": source, "plan": plan, "plan_sha256": fingerprint,
-                "attempt_id": str(token), "session_id": str(session_id)}
+                "attempt_id": str(row["work_id"]), "session_id": str(session_id)}
 
 
 def finish(session_id, token, evidence):
     with interview.connection() as db, db.transaction():
         row, source = claimed(db, session_id, token, "running")
         if (set(evidence) != {"attempt_id", "generation_id", "files_sha256", "plan_sha256", "exit_code", "log", "observations"}
-                or evidence["attempt_id"] != str(token) or evidence["generation_id"] != str(source["id"])
+                or evidence["attempt_id"] != str(row["work_id"]) or evidence["generation_id"] != str(source["id"])
                 or evidence["files_sha256"] != source["files_sha256"] or evidence["plan_sha256"] != row["plan_sha256"]
                 or not row["plan"] or type(evidence["exit_code"]) is not int or not 0 <= evidence["exit_code"] <= 255
                 or not isinstance(evidence["log"], str) or len(evidence["log"].encode()) > 1048576):
@@ -253,8 +255,8 @@ def finish(session_id, token, evidence):
             report = {"schema_version": 1, "scenario_id": case["id"], **source_scenarios[case["id"]],
                       "document_id": str(source["document_id"]), "document_version": source["document_version"],
                       "generation_id": str(source["id"]), "files_sha256": source["files_sha256"],
-                      "test_version": row["plan_sha256"], "attempt_id": str(token), "reproduction": case["steps"],
-                      "actual": result["responses"], "exit_code": evidence["exit_code"], "execution_log_attempt_id": str(token)}
+                      "test_version": row["plan_sha256"], "attempt_id": str(row["work_id"]), "reproduction": case["steps"],
+                      "actual": result["responses"], "exit_code": evidence["exit_code"], "execution_log_attempt_id": str(row["work_id"])}
             result["defect"] = report
             db.execute("""INSERT INTO verification_issue(document_id,scenario_id,report) VALUES (%s,%s,%s)
                 ON CONFLICT(document_id,scenario_id) DO UPDATE SET report=excluded.report,resolved=false""",
@@ -266,7 +268,7 @@ def finish(session_id, token, evidence):
         error = None if passed or status == "repair_queued" else "repair_limit" if exhausted else "runner_failed"
         help_text = None if status != "held" else "결함과 수정 기록을 검토하세요. 동일 문제의 추가 자동 수정은 차단되며 운영자 도움이 필요합니다."
         db.execute("""UPDATE verification_attempt SET status=%s,results=%s,log=%s,exit_code=%s,finished_at=now() WHERE id=%s""",
-                   ("passed" if passed else "failed", Jsonb(results), evidence["log"].replace("\x00", "\\0"), evidence["exit_code"], token))
+                   ("passed" if passed else "failed", Jsonb(results), evidence["log"].replace("\x00", "\\0"), evidence["exit_code"], row["work_id"]))
         db.execute("""UPDATE verification_session SET status=%s,error=%s,help=%s,
             finished_at=CASE WHEN %s IN ('passed','held') THEN now() ELSE NULL END WHERE id=%s""",
             (status, error, help_text, status, session_id))
@@ -276,7 +278,7 @@ def finish(session_id, token, evidence):
 def repair(session_id, token):
     with interview.connection() as db, db.transaction():
         row, source = claimed(db, session_id, token, "repairing")
-        attempt = db.execute("SELECT * FROM verification_repair WHERE id=%s", (token,)).fetchone()
+        attempt = db.execute("SELECT * FROM verification_repair WHERE id=%s", (row["work_id"],)).fetchone()
         defects = db.execute("""SELECT report FROM verification_issue WHERE document_id=%s AND scenario_id=ANY(%s)""",
                              (source["document_id"], list(attempt["issue_counts"]))).fetchall()
     files, implementation = code_model.repair_artifact(source["document"], source["files"], source["implementation"],
@@ -293,7 +295,7 @@ def repair(session_id, token):
             (Jsonb(files), Jsonb(digests), Jsonb(implementation), attempt["generation_id"])).fetchone()
         if not child:
             raise ValueError("Repair was interrupted")
-        db.execute("UPDATE verification_repair SET status='completed',finished_at=now() WHERE id=%s", (token,))
+        db.execute("UPDATE verification_repair SET status='completed',finished_at=now() WHERE id=%s", (row["work_id"],))
         db.execute("UPDATE verification_session SET status='queued',current_generation_id=%s WHERE id=%s", (child["id"], session_id))
     return {"status": "queued", "generation_id": str(child["id"])}
 

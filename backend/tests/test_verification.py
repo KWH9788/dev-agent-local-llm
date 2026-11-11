@@ -52,7 +52,7 @@ class VerificationTests(unittest.TestCase):
         return token, manifest
 
     def evidence(self, token, manifest, failing=False):
-        return {"attempt_id": str(token), "generation_id": str(manifest["generation"]["id"]),
+        return {"attempt_id": manifest["attempt_id"], "generation_id": str(manifest["generation"]["id"]),
                 "files_sha256": manifest["generation"]["files_sha256"], "plan_sha256": manifest["plan_sha256"],
                 "exit_code": 0, "log": "HTTP observer executed", "observations": observations(failing=failing)}
 
@@ -63,6 +63,8 @@ class VerificationTests(unittest.TestCase):
     def test_real_failure_report_repair_new_version_and_unchanged_test_reverification(self):
         self.reserve()
         token, manifest = self.prepare()
+        self.assertNotEqual(manifest["attempt_id"], str(token))
+        self.assertNotIn(str(token), json.dumps(verification.detail(self.project, self.generation, self.session_id), default=str))
         result = verification.finish(self.session_id, token, self.evidence(token, manifest, True))
         self.assertEqual(result["status"], "repair_queued")
         defect = result["results"][1]["defect"]
