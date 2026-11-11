@@ -56,6 +56,8 @@ export default function Dashboard() {
       <section aria-label="API 상태"><h2>API 프로세스</h2>
         <p className={data ? 'healthy' : 'muted'}>{data ? '응답 정상' : unknown}</p>
         <dl><dt>프로세스 시작</dt><dd>{data ? date(data.api.started_at) : '—'}</dd>
+          <dt>배포 버전</dt><dd>{data?.api.revision ?? '확인 불가'}</dd>
+          <dt>화면 버전</dt><dd>{import.meta.env.VITE_APP_REVISION || 'unknown'}</dd>
           <dt>가동 시간</dt><dd>{duration(data?.api.uptime_seconds)}</dd></dl>
       </section>
       <section aria-label="데이터베이스 상태"><h2>PostgreSQL</h2>
@@ -77,6 +79,6 @@ export default function Dashboard() {
       </dl><p className="muted">최근 응답 저장: {stats ? date(stats.last_response_at) : '확인 불가'}</p>
       <p className="muted">대기·완료·실패는 요청의 저장 상태이며 실패는 누적 이력입니다. 다른 인스턴스의 DB와 합산하지 않습니다.</p>
     </section>
-    <p className="muted">요구사항 문서 생성·편집·버전별 승인은 프로젝트 화면에서 사용할 수 있습니다. 앱 생성·검증·납품은 아직 미구현입니다. GPU 사용률·두 장비 상태·호스트 재부팅 복구는 이 화면에서 측정하지 않습니다.</p>
+    <p className="muted">요구사항 문서 생성·편집·버전별 승인은 프로젝트 화면에서 사용할 수 있습니다. 승인본 기반 앱 생성·격리 실행·독립 HTTP 검증과 수정 이력도 프로젝트 화면에서 확인할 수 있습니다. 게임·브라우저 자동 검증과 운영자 납품 승인은 후속 구현입니다. GPU 사용률·두 장비 상태·호스트 재부팅 복구는 이 화면에서 측정하지 않습니다.</p>
   </main>;
 }

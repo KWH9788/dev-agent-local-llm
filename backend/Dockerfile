@@ -5,6 +5,9 @@ COPY requirements.lock .
 RUN pip install --no-cache-dir -r requirements.lock
 COPY --chown=10001:10001 src ./src
 COPY --chown=10001:10001 tests ./tests
+ARG APP_REVISION=unknown
+ENV APP_REVISION=$APP_REVISION
+LABEL org.opencontainers.image.revision=$APP_REVISION
 ENV PYTHONPATH=/app/src
 USER 10001:10001
 CMD ["uvicorn", "dev_agent.main:app", "--host", "0.0.0.0", "--port", "8000"]

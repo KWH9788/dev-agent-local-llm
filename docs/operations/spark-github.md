@@ -121,3 +121,28 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-team-workflow.p
 권한·폴더 보호·실행 환경 오류로 막히면 원인과 대체 방법을 설명하고 사용자 승인 후 진행한다. Git 패치나 샌드박스 밖 실행도 자동 전환하지 않는다. 사용자가 허용한 실행 파일과 승인 범위만 사용하며 폴더 보호 전체를 끄지 않는다.
 
 참고: [GitHub 보호 브랜치](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches), [자동 병합](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-auto-merge-for-pull-requests-in-your-repository).
+
+## 8080 운영 반영과 완료 보고
+
+PR 병합은 8080 배포와 별개다. 사용자에게 제품 변경 완료를 보고할 때 PR 버전과 8080 배포 버전·확인 결과를 함께 남긴다. 운영 반영이 요청 범위에 포함되면 검증된 main을 배포하고 실제 사이트를 확인하기 전까지 운영 반영 완료로 보고하지 않는다. 미배포라면 이유와 남은 단계를 명시한다. 테스트 인스턴스의 성공을 8080의 성공으로 대신하지 않는다.
+
+사용자가 승인한 운영 갱신은 깨끗한 main clone에서 실행한다. 정확한 대상 커밋의 필수 CI 6개와 실제 병합을 먼저 확인하고, 비밀값·백업은 저장소 밖 비공개 경로에 둔다.
+
+```bash
+cd /home/data/dev-agent-local-llm
+git fetch origin main
+release_sha=$(git rev-parse origin/main)
+# 최초 도입: 운영 clone에 새 스크립트가 없으면 병합된 소스에서 읽는다.
+release_script=$(mktemp)
+git show "$release_sha:scripts/deploy-service.sh" > "$release_script"
+bash "$release_script" "$release_sha" /home/data/dev-agent-deployments/NEW_RELEASE_DIRECTORY
+rm "$release_script"
+```
+
+`NEW_RELEASE_DIRECTORY`는 실행마다 새 이름으로 바꾼다. 기존 디렉터리 재사용은 거부한다. 스크립트는 운영 main의 fast-forward 가능 여부, 작업 중인 대화·생성·검증 유무를 확인한다. `.env`·DB dump·이전 이미지 ID를 보관하고 DB dump 목차와 해시를 확인한 뒤 앱만 빌드·재생성한다. DB 컨테이너·볼륨은 교체/삭제하지 않는다. DB 덤프 생성은 복원 성공 검증과 구분한다.
+
+`APP_REVISION`은 backend/frontend 빌드에 전달하고 `.env`에도 보존한다. `/api/status`의 `api.revision`과 `/revision.txt`, 상황판의 화면·API 버전이 같은 커밋인지 확인한다. 기존 프로젝트·대화·문서·승인·생성 데이터의 행 수·내용 해시도 비교한다. 동시 사용자 쓰기가 있었다면 차이를 조사하고 단순 배포 성공으로 기록하지 않는다. 브라우저에서 `/status`, `/projects`와 기존 프로젝트를 열어 필요한 새 기능이 표시되는지도 확인한다. 기존 대화에 검사용 입력을 보내거나 실제 모델 작업을 임의 시작하지 않는다.
+
+운영 `.env`의 모델 URL은 실제 지정 장비 설정을 유지한다. 코드 모델이 중지된 상태에서는 최신 화면 배포와 코드 추론 준비를 구분한다. 이 앱 배포 명령은 DGX 모델 전환·가중치 변경 명령을 실행하지 않는다.
+
+실패 시 자동으로 DB를 초기화하거나 덤프를 덮어 복원하지 않는다. 비공개 증거와 로그를 보존하고 원인을 확인한다. 이전 backend/frontend 이미지는 `dev-agent-rollback-SERVICE:PREVIOUS_SHA` 태그와 `SERVICE.image`로 보존된다. 호환성을 확인한 기존 이미지 override로 앱을 되돌릴 수 있다. DB schema 변경이 있으면 이전 앱과의 호환성을 먼저 확인하며 DB 복원은 별도 영향 검토 없이 실행하지 않는다. 다음 배포는 이전 실패 상태·clone 버전·실행 이미지를 확인한 뒤 진행한다.

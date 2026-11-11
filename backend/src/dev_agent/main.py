@@ -80,7 +80,7 @@ def status():
         pass
     model_status = model.probe()
     return {"checked_at": datetime.now(timezone.utc).isoformat(),
-            "api": {"status": "ok", "started_at": started_at,
+            "api": {"status": "ok", "revision": os.environ.get("APP_REVISION", "unknown"), "started_at": started_at,
                     "uptime_seconds": int(time.monotonic() - started_clock)},
             "database": {"status": database},
             "document_model": {"status": model_status, "name": model.MODEL},

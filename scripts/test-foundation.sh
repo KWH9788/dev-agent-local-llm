@@ -2,12 +2,17 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # Only a dedicated test project may be stopped or have its test volume removed.
+bash -n scripts/deploy-service.sh
+if bash scripts/deploy-service.sh invalid /tmp/must-not-create-deployment; then
+  echo 'Invalid deployment revision must be rejected'; exit 1
+fi
 export COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-foundation-test}"
 [[ "$COMPOSE_PROJECT_NAME" == foundation-test* ]] || { echo 'Use a foundation-test* project'; exit 1; }
 export POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-local-test-only}"
 export BIND_ADDRESS=127.0.0.1
 export HTTP_PORT="${HTTP_PORT:-18080}"
 # Deterministic CI: no connection to a real model or developer-provided endpoint.
+export APP_REVISION=0123456789abcdef0123456789abcdef01234567
 export DOCUMENT_MODEL_URL=
 export DOCUMENT_MODEL_ALLOWED_IP=
 compose=(docker compose -f infra/compose/compose.yaml)
