@@ -141,5 +141,5 @@
 2026-11-11 4일차의 기술 선택·실행 예약·운영자 실행기·격리·브라우저 로그 검증은 [작업 기록](../implementation/2026-11-11-roadmap-day4-execution.md)과 [작업 PR](https://github.com/KWH9788/dev-agent-local-llm/pulls?q=is%3Apr+head%3Acodex%2Froadmap-day4-execution)에 연결한다.
 현재 지원 환경은 Python·Node 표준 라이브러리다. 실제 생성본의 빌드·기동·생성 테스트는 통과했으며, 독립 API 검사에서 발견한 오류 응답 본문의 불일치는 5일차 검증·수정 흐름으로 이어갈 항목이다.
 
-2026-11-11 5일차의 승인 시나리오 기반 HTTP 검사·결함·수정·재검증·3회 제한은 [작업 기록](../implementation/2026-11-11-roadmap-day5-verification.md)에 남겼다.
+2026-11-11 5일차의 승인 시나리오 기반 HTTP 검사·결함·수정·재검증·3회 제한은 [작업 기록](../implementation/2026-11-11-roadmap-day5-verification.md)과 [PR #20](https://github.com/KWH9788/dev-agent-local-llm/pull/20)에 남겼다.
 실제 컨테이너와 모형 모델에서 Python·Node의 실패·수정·같은 검사 재실행을 확인했다. 지정 모델의 독립 검증·수정 실기 검사는 모델 전환 승인을 기다리고 있으며 해당 항목은 미완료다.
