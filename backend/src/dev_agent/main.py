@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 import psycopg
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
-from dev_agent import generation, interview, model, requirements
+from dev_agent import execution, generation, interview, model, requirements
 
 
 @asynccontextmanager
@@ -19,6 +19,7 @@ app = FastAPI(title="Local development agent", docs_url=None, redoc_url=None, li
 app.include_router(interview.router)
 app.include_router(requirements.router)
 app.include_router(generation.router)
+app.include_router(execution.router)
 started_at = datetime.now(timezone.utc).isoformat()
 started_clock = time.monotonic()
 

@@ -57,3 +57,4 @@ summary { cursor: pointer; color: #83d8bd; }
 .check-label { display: flex; align-items: flex-start; gap: 12px; line-height: 1.7; margin: 20px 0; }
 .check-label input { width: auto; margin-top: 7px; flex-shrink: 0; }
 h4 { overflow-wrap: anywhere; }
+.execution-log { max-height: 28rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
