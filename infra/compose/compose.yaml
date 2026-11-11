@@ -22,7 +22,10 @@ services:
       retries: 6
   backend:
     <<: *service
-    build: ../../backend
+    build:
+      context: ../../backend
+      args:
+        APP_REVISION: ${APP_REVISION:-unknown}
     environment:
       PGHOST: db
       PGDATABASE: dev_agent
@@ -46,6 +49,7 @@ services:
       context: ../../frontend
       args:
         UI_HOME: ${UI_HOME:-projects}
+        APP_REVISION: ${APP_REVISION:-unknown}
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:${HTTP_PORT:-8080}:80"
     depends_on:

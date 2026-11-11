@@ -2,7 +2,7 @@
 
 FastAPI 상태 API, React 상태 화면, PostgreSQL의 Docker Compose 구성이다.
 문서 모델 연결·대화 저장·인터뷰는 [인터뷰 운영](interview.md)을 참고한다.
-요구사항 문서 편집·승인은 [문서 운영](requirements.md)을 참고한다. 생성 코드 실행은 아직 구현하지 않았다.
+요구사항 문서 편집·승인은 [문서 운영](requirements.md)을 참고한다. 생성 코드의 격리 실행과 독립 HTTP 검증은 각각 [코드 생성 운영](code-generation.md)·[검증 운영](verification.md)을 따른다.
 동적 상황판 항목과 확인 범위는 [상황판 운영](dashboard.md)을 참고한다.
 
 ## 실행과 종료
@@ -26,6 +26,8 @@ Docker 부팅 자동 시작과 unless-stopped 정책을 사용한다. 수동 중
 healthcheck 실패만으로 재시작하지 않으며 프로세스 종료 시 재시작한다.
 API는 요청마다 DB에 연결하여 DB 재시작 후 다음 요청에서 회복한다.
 컨테이너별 로그는 10MB씩 최대 3개다.
+
+운영 8080 갱신은 [배포 절차](spark-github.md#8080-운영-반영과-완료-보고)를 따른다. main 병합과 운영 배포를 구분하고 화면·API의 배포 버전까지 확인한다.
 
 ## 검사
 
