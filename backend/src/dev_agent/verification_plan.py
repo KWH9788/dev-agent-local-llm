@@ -49,7 +49,7 @@ class Case(Strict):
 
 
 class Plan(Strict):
-    schema_version: Literal[1]
+    schema_version: Literal[1, 2]
     cases: list[Case] = Field(min_length=1, max_length=200)
 
 
@@ -64,6 +64,47 @@ def scenarios(document):
             for index, scenario in enumerate(requirement["scenarios"], 1)}
 
 
+def approved_denials(scenario):
+    explicit = sorted({int(value) for value in re.findall(r"(?<!\d)(401|403|404)(?!\d)", scenario["expected"])})
+    return explicit or [401, 403, 404]
+
+
+def required_lengths(scenario):
+    return sorted({int(value) for step in scenario["steps"]
+                   for value in re.findall(r"(?<!\d)([1-9]\d{0,3})\s*(?:자|characters?\b)", step)})
+
+
+def materialize_body(value):
+    if isinstance(value, dict):
+        if set(value) == {"$sample_text"}:
+            length = value["$sample_text"]
+            if type(length) is not int or not 1 <= length <= 9999:
+                raise ValueError("Sample text length must be an integer from 1 through 9999")
+            return ("0123456789abcdefghijklmnopqrstuvwxyz" * (length // 36 + 1))[:length]
+        return {key: materialize_body(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [materialize_body(item) for item in value]
+    return value
+
+
+def materialize_case(case, *, sampled):
+    if not sampled:
+        return case
+    return {**case, "steps": [{**step, "body": materialize_body(step["body"]),
+        "expected": {**step["expected"], "body": materialize_body(step["expected"]["body"])}}
+        for step in case["steps"]]}
+
+
+def body_lengths(value):
+    if isinstance(value, str):
+        return {len(value)}
+    if isinstance(value, dict):
+        return set().union(*(body_lengths(item) for item in value.values()))
+    if isinstance(value, list):
+        return set().union(*(body_lengths(item) for item in value))
+    return set()
+
+
 def validate(payload, document):
     plan = Plan.model_validate(payload).model_dump()
     source = scenarios(document)
@@ -73,9 +114,17 @@ def validate(payload, document):
     if sum(len(case["steps"]) for case in plan["cases"]) > 300 or len(json.dumps(plan)) > 200000:
         raise ValueError("HTTP plan exceeds the execution limit")
     for case in plan["cases"]:
-        if source[case["id"]]["kind"] == "permission" and not any(
-                step["expected"]["status"] in (401, 403, 404) for step in case["steps"]):
-            raise ValueError("Permission scenarios require a direct API denial check")
+        scenario = source[case["id"]]
+        concrete = materialize_case(case, sampled=plan["schema_version"] == 2)
+        expected_codes = {int(value) for value in re.findall(r"(?<!\d)([1-5]\d{2})(?!\d)", scenario["expected"])}
+        for length in required_lengths(scenario):
+            if not any(length in body_lengths(step["body"]) and
+                       (not expected_codes or step["expected"]["status"] in expected_codes) for step in concrete["steps"]):
+                raise ValueError(f'{case["id"]}: approved {length}-character request and expected status are missing')
+        if scenario["kind"] == "permission":
+            denials = [step["expected"]["status"] for step in case["steps"] if step["expected"]["status"] in (401, 403, 404)]
+            if not denials or any(status not in approved_denials(scenario) for status in denials):
+                raise ValueError("Permission scenarios require the approved direct API denial status")
     return plan
 
 
@@ -93,7 +142,8 @@ def evaluate(plan, evidence):
         if not isinstance(row["responses"], list) or len(row["responses"]) != len(case["steps"]):
             raise ValueError("Unexecuted requests cannot pass")
         matches = []
-        for step, actual in zip(case["steps"], row["responses"]):
+        concrete = materialize_case(case, sampled=plan["schema_version"] == 2)
+        for step, actual in zip(concrete["steps"], row["responses"]):
             if (not isinstance(actual, dict) or set(actual) != {"status", "content_type", "body", "error"}
                     or not isinstance(actual["body"], str) or len(actual["body"]) > 65536
                     or not isinstance(actual["content_type"], str) or len(actual["content_type"]) > 200

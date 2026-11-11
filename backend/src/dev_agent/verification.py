@@ -92,9 +92,17 @@ def reserve(project_id: int, generation_id: UUID, data: ReserveInput):
             source = current(db, project_id, generation_id)
             if db.execute("SELECT 1 FROM verification_session WHERE status=ANY(%s)", (list(ACTIVE),)).fetchone():
                 raise HTTPException(409, "다른 독립 검증·수정이 진행 중입니다.")
-            previous = db.execute("""SELECT s.plan,s.plan_sha256 FROM verification_session s
+            candidates = db.execute("""SELECT s.plan,s.plan_sha256 FROM verification_session s
                 JOIN code_generation g ON g.id=s.root_generation_id WHERE g.document_id=%s AND s.plan IS NOT NULL
-                ORDER BY s.created_at LIMIT 1""", (source["document_id"],)).fetchone()
+                ORDER BY s.created_at""", (source["document_id"],)).fetchall()
+            previous = None
+            for candidate in candidates:
+                try:
+                    verification_plan.validate(candidate["plan"], source["document"])
+                except ValueError:
+                    continue  # Preserve invalid historical plans without reusing their criteria.
+                previous = candidate
+                break
             return public(db.execute("""INSERT INTO verification_session
                 (id,root_generation_id,current_generation_id,status,plan,plan_sha256)
                 VALUES (%s,%s,%s,'queued',%s,%s) RETURNING *""",
@@ -127,9 +135,11 @@ def detail(project_id: int, generation_id: UUID, session_id: UUID):
         result["attempts"] = db.execute("SELECT * FROM verification_attempt WHERE session_id=%s ORDER BY created_at", (session_id,)).fetchall()
         result["repairs"] = db.execute("SELECT * FROM verification_repair WHERE session_id=%s ORDER BY created_at", (session_id,)).fetchall()
         try:
-            current(db, project_id, row["current_generation_id"])
+            source = current(db, project_id, row["current_generation_id"])
+            if row["plan"] is not None:
+                verification_plan.validate(row["plan"], source["document"])
             result["current"] = True
-        except HTTPException:
+        except (HTTPException, ValueError):
             result["current"] = False
         result["requirements_fulfilled"] = False  # Operator confirmation is day 6, never synthesized here.
         return result
@@ -255,7 +265,8 @@ def finish(session_id, token, evidence):
             report = {"schema_version": 1, "scenario_id": case["id"], **source_scenarios[case["id"]],
                       "document_id": str(source["document_id"]), "document_version": source["document_version"],
                       "generation_id": str(source["id"]), "files_sha256": source["files_sha256"],
-                      "test_version": row["plan_sha256"], "attempt_id": str(row["work_id"]), "reproduction": case["steps"],
+                      "test_version": row["plan_sha256"], "attempt_id": str(row["work_id"]),
+                      "reproduction": verification_plan.materialize_case(case, sampled=row["plan"]["schema_version"] == 2)["steps"],
                       "actual": result["responses"], "exit_code": evidence["exit_code"], "execution_log_attempt_id": str(row["work_id"])}
             result["defect"] = report
             db.execute("""INSERT INTO verification_issue(document_id,scenario_id,report) VALUES (%s,%s,%s)

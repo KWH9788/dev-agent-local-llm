@@ -7,7 +7,7 @@ from pathlib import Path
 from uuid import UUID
 
 from artifacts import validate
-from verification_plan import digest, validate as validate_plan
+from verification_plan import digest, materialize_case, validate as validate_plan
 
 manifest = json.load(sys.stdin)
 generation = manifest["generation"]
@@ -30,7 +30,7 @@ elif action == "extract":
 elif action == "count":
     print(len(plan["cases"]))
 elif action == "case":
-    print(json.dumps(plan["cases"][int(sys.argv[2])], ensure_ascii=False))
+    print(json.dumps(materialize_case(plan["cases"][int(sys.argv[2])], sampled=plan["schema_version"] == 2), ensure_ascii=False))
 elif action == "evidence":
     output = Path("/output")
     observations = {"cases": [json.loads((output / f"case-{index}.json").read_text()) for index in range(len(plan["cases"]))]}

@@ -75,7 +75,8 @@ class VerificationTests(unittest.TestCase):
         token2 = UUID(verification.claim(self.session_id)["token"])
         with patch.object(code_model, "repair_artifact", return_value=(FIXED_FILES, IMPLEMENTATION)) as client:
             verification.repair(self.session_id, token2)
-            self.assertEqual(client.call_args.args[3][0]["reproduction"], PLAN["cases"][1]["steps"])
+            self.assertEqual(client.call_args.args[3][0]["reproduction"],
+                             verification_plan.materialize_case(PLAN["cases"][1], sampled=True)["steps"])
         token3, manifest2 = self.prepare()
         self.assertNotEqual(manifest2["generation"]["id"], self.generation)
         self.assertEqual(manifest2["generation"]["parent_generation_id"], self.generation)
@@ -174,6 +175,20 @@ class VerificationTests(unittest.TestCase):
             self.assertEqual(verification.prepare(self.session_id, token)["plan"], PLAN)
             client.assert_not_called()
 
+    def test_obsolete_plan_conflicting_with_approval_is_preserved_but_not_reused(self):
+        self.reserve()
+        token, manifest = self.prepare()
+        verification.hold(self.session_id, token, 'operator_review')
+        invalid = copy.deepcopy(PLAN)
+        invalid['cases'][2]['steps'][0]['expected']['status'] = 404
+        from psycopg.types.json import Jsonb
+        with connect() as db:
+            db.execute('UPDATE verification_session SET plan=%s,plan_sha256=%s WHERE id=%s',
+                       (Jsonb(invalid), verification_plan.digest(invalid), self.session_id))
+        self.assertFalse(verification.detail(self.project, self.generation, self.session_id)['current'])
+        self.session_id = uuid4()
+        self.assertIsNone(self.reserve()['plan'])
+
     def test_timeout_during_repair_preserves_count_and_marks_child_failed(self):
         self.reserve()
         token, manifest = self.prepare()
@@ -196,6 +211,7 @@ class VerificationTests(unittest.TestCase):
             client.assert_not_called()
         for change in (lambda p: p["cases"].pop(), lambda p: p["cases"].append(p["cases"][0]),
                        lambda p: p["cases"][2]["steps"][0]["expected"].update(status=200),
+                       lambda p: p["cases"][2]["steps"][0]["expected"].update(status=404),
                        lambda p: p["cases"][0]["steps"][0].update(path="http://8.8.8.8")):
             plan = copy.deepcopy(PLAN)
             change(plan)
@@ -203,13 +219,71 @@ class VerificationTests(unittest.TestCase):
 
 
 class VerifierContextTests(unittest.TestCase):
+    def test_sample_text_materialization_preserves_legacy_and_exact_boundary(self):
+        case = copy.deepcopy(PLAN['cases'][1])
+        case['steps'][0]['body']['title'] = {'$sample_text': 101}
+        self.assertEqual(len(verification_plan.materialize_case(case, sampled=True)['steps'][0]['body']['title']), 101)
+        self.assertIsInstance(verification_plan.materialize_case(case, sampled=False)['steps'][0]['body']['title'], dict)
+        for length in (True, 0, 10000, '101'):
+            with self.assertRaises(ValueError):
+                verification_plan.materialize_body({'$sample_text': length})
+        document = {'content': content()}
+        document['content']['requirements'][0]['id'] = 'REQ-001'
+        document['content']['requirements'][0]['scenarios'][1]['steps'].append('101자 제목 등록')
+        plan = copy.deepcopy(PLAN)
+        plan['schema_version'] = 2
+        plan['cases'][1]['steps'].append(case['steps'][0])
+        verification_plan.validate(plan, document)
+
+    def test_explicit_boundary_omission_and_unapproved_denial_are_rejected(self):
+        document = {"content": content()}
+        document["content"]["requirements"][0]["id"] = "REQ-001"
+        document["content"]["requirements"][0]["scenarios"][1]["steps"].append("101자 제목 등록")
+        missing = copy.deepcopy(PLAN)
+        missing['cases'][1]['steps'] = missing['cases'][1]['steps'][:1]
+        with self.assertRaisesRegex(ValueError, '101-character'):
+            verification_plan.validate(missing, document)
+        plan = copy.deepcopy(PLAN)
+        boundary = copy.deepcopy(plan["cases"][1]["steps"][0])
+        boundary["body"]["title"] = 'x' * 101
+        plan["cases"][1]["steps"].append(boundary)
+        verification_plan.validate(plan, document)
+        with patch.object(code_model, 'request_json', side_effect=copy.deepcopy(plan['cases'])) as client:
+            verification_model.generate(document)
+        self.assertEqual(client.call_args_list[1].args[1]['boundary_samples']['101'], {'$sample_text': 101})
+        plan["cases"][2]["steps"][0]["expected"]["status"] = 404
+        with self.assertRaisesRegex(ValueError, 'approved direct API'):
+            verification_plan.validate(plan, document)
+
     def test_verifier_receives_only_document_and_fresh_role_instructions(self):
         document = {"content": content()}
         document["content"]["requirements"][0]["id"] = "REQ-001"
-        with patch.object(code_model, "request_json", return_value=copy.deepcopy(PLAN)) as client:
-            self.assertEqual(verification_model.generate(document), PLAN)
-        self.assertEqual(client.call_args.args, (verification_model.PROMPT, document))
+        with patch.object(code_model, "request_json", side_effect=copy.deepcopy(PLAN["cases"])) as client:
+            self.assertEqual(verification_model.generate(document), {**PLAN, "schema_version": 2})
+        self.assertEqual(client.call_count, 3)
+        for index, call in enumerate(client.call_args_list):
+            self.assertEqual(call.args[0], verification_model.PROMPT)
+            self.assertEqual(call.args[1]["document"], document)
+            self.assertEqual(call.args[1]["scenario_id"], PLAN["cases"][index]["id"])
+        schema = verification_model.output_schema(document)
+        self.assertEqual(schema['$defs']['Case']['properties']['id']['enum'], ['REQ-001:1', 'REQ-001:2', 'REQ-001:3'])
+        self.assertEqual(schema['anyOf'][0]['properties']['cases']['minItems'], 3)
+        cases = schema['anyOf'][0]['properties']['cases']['prefixItems']
+        self.assertEqual([case['properties']['id']['const'] for case in cases], ['REQ-001:1', 'REQ-001:2', 'REQ-001:3'])
+        self.assertIn('permission', cases[2]['description'])
+        choices = cases[2]['properties']['steps']['anyOf']
+        self.assertEqual(len(choices), 20)
+        for index, choice in enumerate(choices):
+            self.assertEqual(len(choice['prefixItems']), index + 1)
+            self.assertEqual(choice['maxItems'], 20)
+            self.assertEqual(choice['prefixItems'][-1]['properties']['expected']['properties']['status']['enum'], [401])
+        self.assertIn('error', schema['anyOf'][1]['required'])
         self.assertNotEqual(verification_model.PROMPT, code_model.REPAIR_PROMPT)
         with patch.object(code_model, "request_json", return_value={"error": "명세 추가 필요"}):
             with self.assertRaises(model.ModelError):
                 verification_model.generate(document)
+        with patch.object(code_model, 'request_json', return_value={'private_marker': 'must_not_leak'}):
+            with self.assertRaises(model.ModelError) as caught:
+                verification_model.generate(document)
+        self.assertIn('location', str(caught.exception))
+        self.assertNotIn('must_not_leak', str(caught.exception))
