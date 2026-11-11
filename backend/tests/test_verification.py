@@ -1,0 +1,215 @@
+"""Real database transitions and code/test/approval/repair boundaries."""
+
+import copy
+import json
+import unittest
+from unittest.mock import patch
+from uuid import UUID, uuid4
+
+from fastapi import BackgroundTasks, HTTPException
+from pydantic import ValidationError
+
+from dev_agent import code_model, generation, interview, model, requirements, verification, verification_model, verification_plan
+from dev_agent.main import connect
+from verification_fixture import FILES, FIXED_FILES, IMPLEMENTATION, PLAN, content, observations
+
+
+class VerificationTests(unittest.TestCase):
+    def setUp(self):
+        interview.initialize(connect)
+        with connect() as db:
+            db.execute("TRUNCATE execution_run,generated_check,code_generation,requirement_approval,requirement_draft,interview_turn,interview_project RESTART IDENTITY CASCADE")
+        self.project = interview.create_project(interview.ProjectInput(request_id=uuid4(), title="독립 검증"))["id"]
+        self.other = interview.create_project(interview.ProjectInput(request_id=uuid4(), title="다른 프로젝트"))["id"]
+        with patch.object(model, "generate", return_value="확인"):
+            interview.send_turn(self.project, interview.TurnInput(request_id=uuid4(), content="메모 HTTP API 계약"))
+        with patch.object(model, "generate", return_value=json.dumps(content())):
+            self.document = requirements.generate_draft(self.project, requirements.GenerateInput(request_id=uuid4()))
+        requirements.approve_draft(self.project, self.document["id"], requirements.ApprovalInput(version=1, confirmed=True))
+        self.generation = self.generate()
+        self.session_id = uuid4()
+
+    def tearDown(self):
+        with interview.connection() as db:
+            db.execute("UPDATE verification_session SET status='held',error='test_cleanup' WHERE status=ANY(%s)", (list(verification.ACTIVE),))
+            verification.recover(db)
+
+    def generate(self):
+        request = uuid4()
+        generation.start(self.project, generation.GenerateInput(request_id=request, document_id=self.document["id"], version=1), BackgroundTasks())
+        with patch.object(code_model, "generate_artifact", return_value=(FILES, IMPLEMENTATION)):
+            generation.generate_in_background(request)
+        return request
+
+    def reserve(self):
+        return verification.reserve(self.project, self.generation, verification.ReserveInput(request_id=self.session_id))
+
+    def prepare(self):
+        claim = verification.claim(self.session_id)
+        token = UUID(claim["token"])
+        with patch.object(verification_model, "generate", return_value=copy.deepcopy(PLAN)):
+            manifest = verification.prepare(self.session_id, token)
+        return token, manifest
+
+    def evidence(self, token, manifest, failing=False):
+        return {"attempt_id": manifest["attempt_id"], "generation_id": str(manifest["generation"]["id"]),
+                "files_sha256": manifest["generation"]["files_sha256"], "plan_sha256": manifest["plan_sha256"],
+                "exit_code": 0, "log": "HTTP observer executed", "observations": observations(failing=failing)}
+
+    def denied(self, operation):
+        with self.assertRaises((HTTPException, ValueError)):
+            operation()
+
+    def test_real_failure_report_repair_new_version_and_unchanged_test_reverification(self):
+        self.reserve()
+        token, manifest = self.prepare()
+        self.assertNotEqual(manifest["attempt_id"], str(token))
+        self.assertNotIn(str(token), json.dumps(verification.detail(self.project, self.generation, self.session_id), default=str))
+        result = verification.finish(self.session_id, token, self.evidence(token, manifest, True))
+        self.assertEqual(result["status"], "repair_queued")
+        defect = result["results"][1]["defect"]
+        self.assertEqual(defect["generation_id"], str(self.generation))
+        self.assertEqual(defect["expected"], "HTTP 400, application/json, {}")
+        self.assertEqual(defect["actual"][0]["content_type"], "text/html")
+        self.assertEqual(defect["test_version"], manifest["plan_sha256"])
+        token2 = UUID(verification.claim(self.session_id)["token"])
+        with patch.object(code_model, "repair_artifact", return_value=(FIXED_FILES, IMPLEMENTATION)) as client:
+            verification.repair(self.session_id, token2)
+            self.assertEqual(client.call_args.args[3][0]["reproduction"], PLAN["cases"][1]["steps"])
+        token3, manifest2 = self.prepare()
+        self.assertNotEqual(manifest2["generation"]["id"], self.generation)
+        self.assertEqual(manifest2["generation"]["parent_generation_id"], self.generation)
+        self.assertEqual(manifest2["plan_sha256"], manifest["plan_sha256"])
+        self.assertEqual(verification.finish(self.session_id, token3, self.evidence(token3, manifest2))["status"], "passed")
+        detail = verification.detail(self.project, self.generation, self.session_id)
+        self.assertTrue(detail["current"])
+        self.assertFalse(detail["requirements_fulfilled"])
+        self.assertEqual(len(detail["attempts"]), 2)
+        self.assertEqual(detail["repairs"][0]["issue_counts"], {"REQ-001:2": 1})
+        interview.initialize(connect)
+        self.assertEqual(verification.detail(self.project, self.generation, self.session_id), detail)
+
+    def test_third_failed_repair_holds_and_fourth_is_blocked_even_new_session(self):
+        self.reserve()
+        for index in range(4):
+            token, manifest = self.prepare()
+            result = verification.finish(self.session_id, token, self.evidence(token, manifest, True))
+            if index == 3:
+                self.assertEqual(result["status"], "held")
+                break
+            repair_token = UUID(verification.claim(self.session_id)["token"])
+            files = {**FILES, "app.py": FILES["app.py"] + f"\n# attempt {index}\n"}
+            with patch.object(code_model, "repair_artifact", return_value=(files, IMPLEMENTATION)):
+                verification.repair(self.session_id, repair_token)
+        self.denied(lambda: verification.claim(self.session_id))
+        detail = verification.detail(self.project, self.generation, self.session_id)
+        self.assertEqual(detail["error"], "repair_limit")
+        self.assertIn("운영자", detail["help"])
+        self.assertEqual(len(detail["repairs"]), 3)
+        # A manually generated new code version does not reset the same approved problem's counter.
+        self.generation = self.generate()
+        self.session_id = uuid4()
+        self.reserve()
+        token, manifest = self.prepare()
+        self.assertEqual(verification.finish(self.session_id, token, self.evidence(token, manifest, True))["status"], "held")
+        self.denied(lambda: verification.claim(self.session_id))
+
+    def test_unexecuted_wrong_hash_previous_version_or_claim_cannot_pass(self):
+        self.reserve()
+        token, manifest = self.prepare()
+        for field, value in (("attempt_id", str(uuid4())), ("generation_id", str(uuid4())),
+                             ("plan_sha256", "old"), ("files_sha256", {}), ("observations", {"cases": []})):
+            evidence = self.evidence(token, manifest)
+            evidence[field] = value
+            self.denied(lambda: verification.finish(self.session_id, token, evidence))
+        self.denied(lambda: verification.finish(self.session_id, uuid4(), self.evidence(token, manifest)))
+        self.assertEqual(verification.detail(self.project, self.generation, self.session_id)["status"], "running")
+        evidence = self.evidence(token, manifest)
+        evidence["observations"]["cases"][0]["responses"][0]["passed"] = True
+        self.denied(lambda: verification.finish(self.session_id, token, evidence))
+
+    def test_same_request_global_slot_cancel_and_project_boundary(self):
+        row = self.reserve()
+        self.assertEqual(self.reserve(), row)
+        self.assertNotIn("token", row)
+        self.denied(lambda: interview.create_project(interview.ProjectInput(request_id=uuid4(), title="차단")))
+        self.denied(lambda: verification.detail(self.other, self.generation, self.session_id))
+        verification.cancel(self.project, self.generation, self.session_id)
+        self.denied(lambda: verification.claim(self.session_id))
+        old = self.session_id
+        self.session_id = uuid4()
+        self.assertNotEqual(self.reserve()["id"], old)
+        with self.assertRaises(ValidationError):
+            verification.ReserveInput(request_id=uuid4(), passed=True)
+
+    def test_stale_approval_and_expired_worker_are_held(self):
+        self.reserve()
+        token, manifest = self.prepare()
+        with connect() as db:
+            db.execute("DELETE FROM requirement_approval WHERE document_id=%s", (self.document["id"],))
+        self.denied(lambda: verification.finish(self.session_id, token, self.evidence(token, manifest)))
+        with connect() as db:
+            db.execute("UPDATE verification_session SET lease_until=now()-interval '1 second' WHERE id=%s", (self.session_id,))
+        detail = verification.detail(self.project, self.generation, self.session_id)
+        self.assertEqual((detail["status"], detail["error"], detail["current"]), ("held", "worker_timeout", False))
+        self.denied(lambda: verification.prepare(self.session_id, token))
+
+    def test_prior_completed_result_becomes_stale_after_new_generation(self):
+        self.reserve()
+        token, manifest = self.prepare()
+        verification.finish(self.session_id, token, self.evidence(token, manifest))
+        self.generate()
+        self.assertFalse(verification.detail(self.project, self.generation, self.session_id)["current"])
+        self.session_id = uuid4()
+        self.denied(self.reserve)
+
+    def test_new_verification_reuses_approved_criteria_without_another_model_plan(self):
+        self.reserve()
+        token, manifest = self.prepare()
+        verification.finish(self.session_id, token, self.evidence(token, manifest))
+        self.session_id = uuid4()
+        self.assertEqual(self.reserve()["plan_sha256"], manifest["plan_sha256"])
+        token = UUID(verification.claim(self.session_id)["token"])
+        with patch.object(verification_model, "generate") as client:
+            self.assertEqual(verification.prepare(self.session_id, token)["plan"], PLAN)
+            client.assert_not_called()
+
+    def test_timeout_during_repair_preserves_count_and_marks_child_failed(self):
+        self.reserve()
+        token, manifest = self.prepare()
+        verification.finish(self.session_id, token, self.evidence(token, manifest, True))
+        repair_token = UUID(verification.claim(self.session_id)["token"])
+        with connect() as db:
+            db.execute("UPDATE verification_session SET lease_until=now()-interval '1 second' WHERE id=%s", (self.session_id,))
+        detail = verification.detail(self.project, self.generation, self.session_id)
+        self.assertEqual(detail["repairs"][0]["status"], "failed")
+        self.assertEqual(detail["repairs"][0]["issue_counts"], {"REQ-001:2": 1})
+        child = generation.get_generation(self.project, detail["repairs"][0]["generation_id"])
+        self.assertEqual(child["status"], "failed")
+        self.denied(lambda: verification.repair(self.session_id, repair_token))
+
+    def test_frozen_plan_is_not_regenerated_and_incomplete_coverage_is_rejected(self):
+        self.reserve()
+        token, manifest = self.prepare()
+        with patch.object(verification_model, "generate") as client:
+            self.assertEqual(verification.prepare(self.session_id, token)["plan"], PLAN)
+            client.assert_not_called()
+        for change in (lambda p: p["cases"].pop(), lambda p: p["cases"].append(p["cases"][0]),
+                       lambda p: p["cases"][2]["steps"][0]["expected"].update(status=200),
+                       lambda p: p["cases"][0]["steps"][0].update(path="http://8.8.8.8")):
+            plan = copy.deepcopy(PLAN)
+            change(plan)
+            self.denied(lambda: verification_plan.validate(plan, manifest["generation"]["document"]))
+
+
+class VerifierContextTests(unittest.TestCase):
+    def test_verifier_receives_only_document_and_fresh_role_instructions(self):
+        document = {"content": content()}
+        document["content"]["requirements"][0]["id"] = "REQ-001"
+        with patch.object(code_model, "request_json", return_value=copy.deepcopy(PLAN)) as client:
+            self.assertEqual(verification_model.generate(document), PLAN)
+        self.assertEqual(client.call_args.args, (verification_model.PROMPT, document))
+        self.assertNotEqual(verification_model.PROMPT, code_model.REPAIR_PROMPT)
+        with patch.object(code_model, "request_json", return_value={"error": "명세 추가 필요"}):
+            with self.assertRaises(model.ModelError):
+                verification_model.generate(document)

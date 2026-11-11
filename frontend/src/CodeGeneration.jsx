@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { api, jsonRequest, readSaved, removeSaved, save } from './api.js';
 import { newRequestId } from './request-id.js';
 import ExecutionRuns from './ExecutionRuns.jsx';
+import VerificationRuns from './VerificationRuns.jsx';
 
 const failureMessages = {
   configuration: '코드 모델 연결 설정이 필요합니다.',
@@ -58,6 +59,7 @@ export default function CodeGeneration({ projectId, document, available, disable
         <p>{row.implementation?.reason ?? '기술 선택 이유가 기록되기 전의 생성본입니다.'}</p>
         <button type="button" className="secondary" onClick={() => download(row.id)}>생성 파일 다운로드</button>
         <ExecutionRuns projectId={projectId} generation={row} available={available} disabled={disabled || pending || sending} />
+        <VerificationRuns projectId={projectId} generation={row} available={available} disabled={disabled || pending || sending} />
       </>}
     </div>)}
   </div>;

@@ -99,6 +99,8 @@ def initialize(connect):
         db.execute("""CREATE UNIQUE INDEX IF NOT EXISTS execution_run_active
             ON execution_run ((1)) WHERE status IN ('queued', 'running')""")
         db.execute("CREATE INDEX IF NOT EXISTS execution_run_generation ON execution_run (generation_id, created_at)")
+        from dev_agent.verification import initialize as initialize_verification
+        initialize_verification(db)
         db.execute("""UPDATE code_generation SET status='failed', error='interrupted', finished_at=now()
             WHERE status='pending'""")
 
@@ -126,9 +128,15 @@ def require_project(db, project_id):
     return project
 
 
-def acquire(db, *, allow_generation=False, allow_execution=False):
+def acquire(db, *, allow_generation=False, allow_execution=False, allow_verification=False):
     if not db.execute("SELECT pg_try_advisory_lock(%s) AS acquired", (LOCK,)).fetchone()["acquired"]:
         raise HTTPException(409, "응답을 작성 중입니다. 완료 후 다시 시도하세요.")
+    from dev_agent.verification import recover as recover_verification
+    recover_verification(db)
+    if not allow_verification and db.execute("""SELECT 1 FROM verification_session
+            WHERE status IN ('queued','running','repair_queued','repairing')""").fetchone():
+        db.execute("SELECT pg_advisory_unlock(%s)", (LOCK,))
+        raise HTTPException(409, "독립 검증·수정이 진행 중입니다. 완료 후 다시 시도하세요.")
     # A committed reservation owns the slot before the background task starts.
     if not allow_generation and db.execute("SELECT 1 FROM code_generation WHERE status='pending'").fetchone():
         db.execute("SELECT pg_advisory_unlock(%s)", (LOCK,))

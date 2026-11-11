@@ -27,7 +27,7 @@ class ApprovalTests(unittest.TestCase):
     def setUp(self):
         interview.initialize(connect)
         with connect() as db:
-            db.execute("TRUNCATE requirement_approval, requirement_draft, interview_turn, interview_project RESTART IDENTITY")
+            db.execute("TRUNCATE requirement_approval, requirement_draft, interview_turn, interview_project RESTART IDENTITY CASCADE")
         self.project = interview.create_project(interview.ProjectInput(request_id=uuid4(), title="승인 검증"))["id"]
         self.other = interview.create_project(interview.ProjectInput(request_id=uuid4(), title="다른 프로젝트"))["id"]
         with patch.object(model, "generate", return_value="추가로 정리할 내용이 있나요?"):

@@ -17,7 +17,7 @@ class CodeGenerationTests(unittest.TestCase):
         interview.initialize(connect)
         with connect() as db:
             db.execute("""TRUNCATE execution_run, generated_check, code_generation, requirement_approval,
-                requirement_draft, interview_turn, interview_project RESTART IDENTITY""")
+                requirement_draft, interview_turn, interview_project RESTART IDENTITY CASCADE""")
         self.project = interview.create_project(interview.ProjectInput(request_id=uuid4(), title="생성 검사"))["id"]
         self.other = interview.create_project(interview.ProjectInput(request_id=uuid4(), title="다른 프로젝트"))["id"]
         with patch.object(model, "generate", return_value="확인했습니다"):

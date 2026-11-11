@@ -33,10 +33,10 @@ README에 기술 선택 이유, 실행·검증 방법, 제한 사항을 적는�
 """
 
 
-def generate_artifact(document):
+def request_json(prompt, payload):
     base = model.base_url("CODE_MODEL_URL", "CODE_MODEL_ALLOWED_IP")
-    body = {"model": MODEL, "messages": [{"role": "system", "content": PROMPT},
-            {"role": "user", "content": json.dumps(document, ensure_ascii=False)}],
+    body = {"model": MODEL, "messages": [{"role": "system", "content": prompt},
+            {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}],
             "temperature": 0.2, "max_tokens": 8192}
     request = urllib.request.Request(base + "/chat/completions", data=json.dumps(body).encode(),
                                      headers={"Content-Type": "application/json"})
@@ -54,6 +54,14 @@ def generate_artifact(document):
         payload = json.loads(answer)
         if not isinstance(payload, dict):
             raise ValueError()
+        return payload
+    except (OSError, urllib.error.URLError, http.client.HTTPException, ValueError,
+            KeyError, IndexError, TypeError):
+        raise model.ModelError("unavailable_or_invalid_response") from None
+
+
+def validate_artifact(payload):
+    try:
         if set(payload) == {"error"} and isinstance(payload["error"], str):
             raise model.ModelError("unsupported_requirements")
         if set(payload) not in ({"files"}, {"files", "implementation"}):
@@ -62,9 +70,24 @@ def generate_artifact(document):
         implementation = payload.get("implementation")
         artifacts.validate(files, implementation)
         return files, implementation
-    except (OSError, urllib.error.URLError, http.client.HTTPException, ValueError,
-            KeyError, IndexError, TypeError):
+    except (ValueError, KeyError, TypeError):
         raise model.ModelError("unavailable_or_invalid_response") from None
+
+
+def generate_artifact(document):
+    return validate_artifact(request_json(PROMPT, document))
+
+
+REPAIR_PROMPT = PROMPT + """
+당신은 수정 담당 코드 에이전트다. 새 대화에서 승인 문서, 현재 파일, 실제 검증 결함만 받는다.
+결함의 expected와 승인 기준을 변경하지 않는다. 재현 절차와 실제 응답을 근거로 앱을 수정한다.
+기존 runtime을 유지하며 지정된 세 파일 전체를 반환한다. 검증 통과를 주장하지 않는다.
+"""
+
+
+def repair_artifact(document, files, implementation, defects):
+    return validate_artifact(request_json(REPAIR_PROMPT, {
+        "document": document, "files": files, "implementation": implementation, "defects": defects}))
 
 
 def generate(document):
