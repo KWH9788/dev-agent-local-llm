@@ -287,3 +287,53 @@ class VerifierContextTests(unittest.TestCase):
                 verification_model.generate(document)
         self.assertIn('location', str(caught.exception))
         self.assertNotIn('must_not_leak', str(caught.exception))
+
+
+class ApprovedContractTests(unittest.TestCase):
+    def document(self):
+        from verification_fixture import contract_content
+        return {"document_id": str(uuid4()), "version": 1,
+                "content": requirements.validate_content(json.dumps(contract_content()))}
+
+    def test_exact_approved_contract_and_model_cannot_change_requests(self):
+        document = self.document()
+        plan = verification_plan.approved_plan(document)
+        verification_plan.validate(plan, document)
+        with patch.object(code_model, "request_json", side_effect=[
+                {"check_ids": [check["id"] for check in scenario["http_checks"]]}
+                for scenario in document["content"]["requirements"][0]["scenarios"]]):
+            self.assertEqual(verification_model.generate(document), plan)
+        for mutate in (lambda p: p["cases"][1]["steps"].pop(),
+                       lambda p: p["cases"][2]["steps"][0]["expected"].update(status=404),
+                       lambda p: p["cases"][1]["steps"][1]["body"].update(title="wrong length"),
+                       lambda p: p.update(contract_sha256="old")):
+            changed = copy.deepcopy(plan)
+            mutate(changed)
+            with self.assertRaises(ValueError):
+                verification_plan.validate(changed, document)
+        with patch.object(code_model, "request_json", return_value={"check_ids": []}):
+            with self.assertRaises(model.ModelError):
+                verification_model.generate(document)
+        numeric = copy.deepcopy(document)
+        numeric["content"]["requirements"][0]["scenarios"][0]["http_checks"][0]["request"]["expected"]["body"] = {"value": 1}
+        altered = copy.deepcopy(verification_plan.approved_plan(numeric))
+        altered["cases"][0]["steps"][0]["expected"]["body"] = {"value": True}
+        with self.assertRaises(ValueError):
+            verification_plan.validate(altered, numeric)
+        changed_document = copy.deepcopy(document)
+        changed_document["version"] = 2
+        with self.assertRaises(ValueError):
+            verification_plan.validate(plan, changed_document)
+
+    def test_invalid_sources_duplicate_ids_and_partial_contract(self):
+        from verification_fixture import contract_content
+        for change in (lambda c: c["requirements"][0]["scenarios"][0]["http_checks"][0].update(source="invented"),
+                       lambda c: c["requirements"][0]["scenarios"][1]["http_checks"][1].update(id="check-1")):
+            content = contract_content()
+            change(content)
+            with self.assertRaises(model.ModelError):
+                requirements.validate_content(json.dumps(content))
+        document = self.document()
+        document["content"]["requirements"][0]["scenarios"][1].pop("http_checks")
+        with self.assertRaises(ValueError):
+            verification_plan.approved_plan(document)

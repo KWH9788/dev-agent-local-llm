@@ -55,6 +55,24 @@ class ApprovalTests(unittest.TestCase):
             operation()
         self.assertEqual(caught.exception.status_code, status)
 
+    def test_http_check_revision_requires_reapproval_and_blocks_partial_contract(self):
+        from verification_fixture import contract_content
+        base = self.generate(contract_content())
+        self.approve(base)
+        content = copy.deepcopy(base["content"])
+        content["requirements"][0]["scenarios"][1]["http_checks"][1]["request"]["body"]["title"] = {"$sample_text": 102}
+        revised = requirements.revise_draft(self.project, base["id"], self.revision_input(base, content=content))
+        self.denied(409, lambda: requirements.approved_document(self.project, revised["id"], revised["version"]))
+        self.assertFalse(requirements.review_draft(self.project, revised["id"])["can_approve"])
+        self.assertEqual(requirements.get_draft(self.project, base["id"]), base)
+        content = copy.deepcopy(base["content"])
+        content["requirements"][0]["scenarios"][0].pop("http_checks")
+        partial = requirements.revise_draft(self.project, revised["id"], self.revision_input(revised, content=content))
+        self.assertFalse(requirements.review_draft(self.project, partial["id"])["can_approve"])
+        complete = requirements.revise_draft(self.project, partial["id"], self.revision_input(partial, content=base["content"]))
+        self.approve(complete)
+        self.assertEqual(requirements.approved_document(self.project, complete["id"], complete["version"])["document"]["content"], base["content"])
+
     def test_revision_preserves_base_ids_history_and_replay(self):
         content = copy.deepcopy(self.base["content"])
         content["requirements"][0]["title"] = "개인 업무 목록 조회"

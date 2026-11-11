@@ -20,6 +20,7 @@ export default function RequirementsEditor({ projectId, document, baseLatestVers
   const key = storageKey(projectId, document.id);
   const restored = useRef(readSaved(key, null));
   const [content, setContent] = useState(() => restored.current?.content ?? structuredClone(document.content));
+  const [checksText, setChecksText] = useState(() => restored.current?.checksText ?? {});
   const [note, setNote] = useState(() => restored.current?.note ?? '');
   const expectedVersion = useRef(restored.current?.expectedVersion ?? baseLatestVersion);
   const request = useRef(restored.current?.request ?? null);
@@ -27,7 +28,7 @@ export default function RequirementsEditor({ projectId, document, baseLatestVers
   const [error, setError] = useState('');
   const active = useRef(true);
   useEffect(() => () => { active.current = false; }, []);
-  useEffect(() => { save(key, { content, note, expectedVersion: expectedVersion.current, request: request.current }); }, [key, content, note]);
+  useEffect(() => { save(key, { content, checksText, note, expectedVersion: expectedVersion.current, request: request.current }); }, [key, content, checksText, note]);
   function update(field, value) { setContent(previous => ({ ...previous, [field]: value })); }
   function roleAt(index, field, value) {
     update('roles', content.roles.map((role, i) => i === index ? { ...role, [field]: value } : role));
@@ -41,20 +42,28 @@ export default function RequirementsEditor({ projectId, document, baseLatestVers
   async function submit(event) {
     event.preventDefault();
     if (saving || disabled) return;
-    const normalized = {
+    let normalized;
+    try { normalized = {
       ...content,
       roles: content.roles.map(role => ({ ...role, permissions: cleanLines(role.permissions) })),
       in_scope: cleanLines(content.in_scope), out_of_scope: cleanLines(content.out_of_scope),
       open_questions: cleanLines(content.open_questions),
       requirements: content.requirements.map(item => ({ ...item,
-        scenarios: item.scenarios.map(scenario => ({ ...scenario, steps: cleanLines(scenario.steps) })),
+        scenarios: item.scenarios.map((scenario, si) => {
+          const ri = content.requirements.indexOf(item);
+          const text = checksText[`${ri}:${si}`];
+          const checks = text === undefined ? scenario.http_checks : text.trim() ? JSON.parse(text) : null;
+          if (text?.trim() && !Array.isArray(checks)) throw new Error('검사 목록은 JSON 배열이어야 합니다.');
+          const { http_checks, ...rest } = scenario;
+          return { ...rest, steps: cleanLines(scenario.steps), ...(checks ? { http_checks: checks } : {}) };
+        }),
       })),
-    };
+    }; } catch { setError('HTTP 세부 검사 JSON 형식을 확인하세요.'); return; }
     const body = { base_version: document.version, expected_latest_version: expectedVersion.current, change_note: note, content: normalized };
     const payload = request.current && JSON.stringify(request.current.body) === JSON.stringify(body)
       ? request.current : { id: newRequestId(), body };
     request.current = payload;
-    save(key, { content, note, expectedVersion: expectedVersion.current, request: payload });
+    save(key, { content, checksText, note, expectedVersion: expectedVersion.current, request: payload });
     setSaving(true); onBusy(true); setError('');
     try {
       const saved = await api(`/api/projects/${projectId}/requirements/${document.id}/revisions`, jsonRequest('POST', { request_id: payload.id, ...body }));
@@ -89,10 +98,13 @@ export default function RequirementsEditor({ projectId, document, baseLatestVers
           </select></label>
           <label>요구사항 {index + 1} 시나리오 {scenarioIndex + 1} 절차, 한 줄에 하나<textarea value={scenario.steps.join('\n')} required onChange={event => scenarioAt(index, scenarioIndex, 'steps', lines(event.target.value))} /></label>
           <label>요구사항 {index + 1} 시나리오 {scenarioIndex + 1} 기대 결과<textarea value={scenario.expected} required maxLength={4000} onChange={event => scenarioAt(index, scenarioIndex, 'expected', event.target.value)} /></label>
-          <button type="button" className="secondary" onClick={() => requirementAt(index, 'scenarios', item.scenarios.filter((_, i) => i !== scenarioIndex))}>시나리오 {scenarioIndex + 1} 제거</button>
+          <label>HTTP 세부 검사 목록 (선택, JSON)<textarea value={checksText[`${index}:${scenarioIndex}`] ?? (scenario.http_checks ? JSON.stringify(scenario.http_checks, null, 2) : '')}
+            onChange={event => setChecksText(previous => ({ ...previous, [`${index}:${scenarioIndex}`]: event.target.value }))} /></label>
+          <p className="muted">요청·기대 응답·원문 근거를 검토하는 HTTP 앱용 검사 목록입니다. 추가하면 모든 시나리오에 작성하고 새 버전을 승인해야 합니다. 형식: id, source, request(method, path, headers, body, expected). 길이 표본은 본문 필드에 {JSON.stringify({ $sample_text: 101 })}로 지정합니다.</p>
+          <button type="button" className="secondary" disabled={Object.keys(checksText).length > 0} onClick={() => requirementAt(index, 'scenarios', item.scenarios.filter((_, i) => i !== scenarioIndex))}>시나리오 {scenarioIndex + 1} 제거</button>
         </div>)}
         <div className="actions">{Object.entries(kinds).map(([kind, label]) => <button key={kind} type="button" className="secondary" onClick={() => requirementAt(index, 'scenarios', [...item.scenarios, { kind, steps: [], expected: '' }])}>{label} 시나리오 추가</button>)}</div>
-        <div className="actions"><button type="button" className="secondary danger" onClick={() => update('requirements', content.requirements.filter((_, i) => i !== index))}>요구사항 {index + 1} 제거</button></div>
+        <div className="actions"><button type="button" className="secondary danger" disabled={Object.keys(checksText).length > 0} onClick={() => update('requirements', content.requirements.filter((_, i) => i !== index))}>요구사항 {index + 1} 제거</button></div>
       </div>)}
       <button type="button" className="secondary" onClick={() => update('requirements', [...content.requirements, { id: null, title: '', description: '', scenarios: [] }])}>요구사항 추가</button>
       <label>미정 사항·추가 질문, 한 줄에 하나<textarea value={content.open_questions.join('\n')} onChange={event => update('open_questions', lines(event.target.value))} /></label>

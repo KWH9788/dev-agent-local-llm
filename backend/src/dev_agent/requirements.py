@@ -7,9 +7,9 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException
 from psycopg.types.json import Jsonb
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, model_validator
 
-from dev_agent import interview, model
+from dev_agent import interview, model, verification_plan
 from dev_agent.workflows.approval import stage
 
 router = APIRouter(prefix="/api/projects/{project_id}/requirements")
@@ -45,16 +45,37 @@ class Role(StrictModel):
     permissions: Items
 
 
+class HttpCheck(StrictModel):
+    id: Text
+    source: Text
+    request: verification_plan.Step
+
+
 class Scenario(StrictModel):
     kind: Literal["normal", "exception", "permission"]
     steps: Annotated[Items, Field(min_length=1)]
     expected: Text
+    http_checks: list[HttpCheck] | None = Field(default=None, min_length=1, max_length=20)
 
 
 class Requirement(StrictModel):
     title: Text
     description: Text
     scenarios: list[Scenario] = Field(max_length=30)
+
+    @model_validator(mode="after")
+    def check_sources(self):
+        for scenario in self.scenarios:
+            checks = scenario.http_checks or []
+            if len({check.id for check in checks}) != len(checks):
+                raise ValueError("HTTP check IDs must be unique within the scenario")
+            sources = [self.description, scenario.expected, *scenario.steps]
+            for check in checks:
+                if not any(check.source in source for source in sources):
+                    raise ValueError("HTTP check source must quote the approved requirement or scenario")
+                verification_plan.materialize_body(check.request.body)
+                verification_plan.materialize_body(check.request.expected.body)
+        return self
 
 
 class DraftContent(StrictModel):
@@ -75,9 +96,18 @@ def validate_content(answer):
         content = DraftContent.model_validate_json(answer).model_dump()
     except ValidationError:
         raise model.ModelError("invalid_document") from None
+    strip_empty_checks(content)
     # IDs are local to this immutable document version, never inferred cross-version matches.
     for index, requirement in enumerate(content["requirements"], 1):
         requirement["id"] = f"REQ-{index:03d}"
+    return content
+
+
+def strip_empty_checks(content):
+    for requirement in content["requirements"]:
+        for scenario in requirement["scenarios"]:
+            if scenario.get("http_checks") is None:
+                scenario.pop("http_checks", None)
     return content
 
 
@@ -204,7 +234,7 @@ def review_document(db, row):
         blockers.append("문서 생성이 완료되지 않았습니다.")
     else:
         try:
-            content = EditableContent.model_validate(row["content"]).model_dump()
+            content = strip_empty_checks(EditableContent.model_validate(row["content"]).model_dump())
         except ValidationError:
             blockers.append("문서 형식 또는 필수 항목을 확인하세요.")
         else:
@@ -225,6 +255,12 @@ def review_document(db, row):
                 for kind, label in missing.items():
                     if kind not in present:
                         blockers.append(f'{requirement["id"]}: {label} 시나리오와 기대 결과가 필요합니다.')
+            if any(scenario.get("http_checks") for requirement in content["requirements"] for scenario in requirement["scenarios"]):
+                try:
+                    document = {"content": content}
+                    verification_plan.validate(verification_plan.approved_plan(document), document)
+                except ValueError as error:
+                    blockers.append("HTTP 세부 검사 목록을 확인하세요: " + str(error))
             text = json.dumps(content, ensure_ascii=False)
             if re.search(r"(?i)(?<![가-힣A-Za-z])(미정|미확정|TODO|TBD|확인 필요|추후 결정)(?![가-힣A-Za-z])", text):
                 blockers.append("문서에 미정·미확정 표시가 남아 있습니다.")
@@ -270,7 +306,7 @@ def revise_draft(project_id: int, draft_id: UUID, data: RevisionInput):
             latest = db.execute("SELECT MAX(version) AS version FROM requirement_draft WHERE project_id=%s", (project_id,)).fetchone()["version"]
             if latest != data.expected_latest_version:
                 raise HTTPException(409, "다른 화면에서 새 버전이 저장됐습니다. 편집 내용은 유지됩니다. 최신 버전과 비교한 뒤 다시 편집하세요.")
-            content = data.content.model_dump()
+            content = strip_empty_checks(data.content.model_dump())
             previous_ids = {requirement["id"] for requirement in base["content"]["requirements"]}
             supplied = [requirement["id"] for requirement in content["requirements"] if requirement["id"] is not None]
             if len(set(supplied)) != len(supplied) or not set(supplied).issubset(previous_ids):

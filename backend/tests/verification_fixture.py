@@ -40,6 +40,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         self.send_json(200, {"notes": []})
     def do_POST(self):
+        if self.headers.get("X-API-Key") != "demo-key":
+            self.send_error(401)
+            return
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
         title = body.get("title") if isinstance(body, dict) else None
         if not isinstance(title, str) or len(title) not in (0, 101):
@@ -88,3 +91,20 @@ def observations(plan=PLAN, failing=False):
                               "body": "<html>error</html>" if bad else json.dumps(expected["body"]), "error": ""})
         rows.append({"id": case["id"], "responses": responses})
     return {"cases": rows}
+
+
+def contract_content():
+    import copy
+    value = content()
+    cases = copy.deepcopy(PLAN["cases"])
+    cases[1]["steps"].append(copy.deepcopy(cases[0]["steps"][0]))
+    denial = cases[2]["steps"][0]
+    for method, headers in (("GET", {"X-API-Key": "wrong-key"}), ("POST", {}), ("POST", {"X-API-Key": "wrong-key"})):
+        step = copy.deepcopy(denial)
+        step.update(method=method, headers=headers, body={"title": ""} if method == "POST" else None)
+        cases[2]["steps"].append(step)
+    cases[2]["steps"].append(copy.deepcopy(cases[0]["steps"][0]))
+    for scenario, case in zip(value["requirements"][0]["scenarios"], cases):
+        scenario["http_checks"] = [{"id": f"check-{index}", "source": scenario["expected"], "request": step}
+                                   for index, step in enumerate(case["steps"], 1)]
+    return value

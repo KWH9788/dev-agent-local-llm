@@ -49,7 +49,8 @@ class Case(Strict):
 
 
 class Plan(Strict):
-    schema_version: Literal[1, 2]
+    schema_version: Literal[1, 2, 3]
+    contract_sha256: str | None = None
     cases: list[Case] = Field(min_length=1, max_length=200)
 
 
@@ -107,7 +108,15 @@ def body_lengths(value):
 
 def validate(payload, document):
     plan = Plan.model_validate(payload).model_dump()
+    if plan["contract_sha256"] is None:
+        plan.pop("contract_sha256")
     source = scenarios(document)
+    contracted = any(scenario.get("http_checks") for scenario in source.values())
+    if contracted:
+        if digest(plan) != digest(approved_plan(document)):
+            raise ValueError("Plan must preserve every approved HTTP obligation and contract hash")
+    elif plan["schema_version"] == 3 or "contract_sha256" in plan:
+        raise ValueError("No approved HTTP contract exists")
     ids = [case["id"] for case in plan["cases"]]
     if len(ids) != len(set(ids)) or set(ids) != set(source):
         raise ValueError("Every approved scenario must appear exactly once")
@@ -115,7 +124,7 @@ def validate(payload, document):
         raise ValueError("HTTP plan exceeds the execution limit")
     for case in plan["cases"]:
         scenario = source[case["id"]]
-        concrete = materialize_case(case, sampled=plan["schema_version"] == 2)
+        concrete = materialize_case(case, sampled=plan["schema_version"] >= 2)
         expected_codes = {int(value) for value in re.findall(r"(?<!\d)([1-5]\d{2})(?!\d)", scenario["expected"])}
         for length in required_lengths(scenario):
             if not any(length in body_lengths(step["body"]) and
@@ -142,7 +151,7 @@ def evaluate(plan, evidence):
         if not isinstance(row["responses"], list) or len(row["responses"]) != len(case["steps"]):
             raise ValueError("Unexecuted requests cannot pass")
         matches = []
-        concrete = materialize_case(case, sampled=plan["schema_version"] == 2)
+        concrete = materialize_case(case, sampled=plan["schema_version"] >= 2)
         for step, actual in zip(concrete["steps"], row["responses"]):
             if (not isinstance(actual, dict) or set(actual) != {"status", "content_type", "body", "error"}
                     or not isinstance(actual["body"], str) or len(actual["body"]) > 65536
@@ -163,3 +172,14 @@ def evaluate(plan, evidence):
                            and equal)
         results.append({"id": case["id"], "passed": all(matches), "responses": row["responses"]})
     return results
+
+
+def approved_plan(document):
+    """Compile only checks already included in the immutable approved document."""
+    cases = []
+    for identifier, scenario in scenarios(document).items():
+        checks = scenario.get("http_checks")
+        if not checks:
+            raise ValueError(f"{identifier}: every scenario needs approved HTTP checks")
+        cases.append({"id": identifier, "steps": [check["request"] for check in checks]})
+    return {"schema_version": 3, "contract_sha256": digest(document), "cases": cases}

@@ -254,10 +254,13 @@ def finish(session_id, token, evidence):
                 or not row["plan"] or type(evidence["exit_code"]) is not int or not 0 <= evidence["exit_code"] <= 255
                 or not isinstance(evidence["log"], str) or len(evidence["log"].encode()) > 1048576):
             raise ValueError("Execution evidence does not match the claimed code and test versions")
+        verification_plan.validate(row["plan"], source["document"])
         results = verification_plan.evaluate(row["plan"], evidence["observations"])
         passed = evidence["exit_code"] == 0 and all(item["passed"] for item in results)
         source_scenarios = verification_plan.scenarios(source["document"])
         for case, result in zip(row["plan"]["cases"], results):
+            if row["plan"]["schema_version"] == 3:
+                result["check_ids"] = [check["id"] for check in source_scenarios[case["id"]]["http_checks"]]
             if result["passed"]:
                 db.execute("UPDATE verification_issue SET resolved=true WHERE document_id=%s AND scenario_id=%s",
                            (source["document_id"], case["id"]))
@@ -266,7 +269,7 @@ def finish(session_id, token, evidence):
                       "document_id": str(source["document_id"]), "document_version": source["document_version"],
                       "generation_id": str(source["id"]), "files_sha256": source["files_sha256"],
                       "test_version": row["plan_sha256"], "attempt_id": str(row["work_id"]),
-                      "reproduction": verification_plan.materialize_case(case, sampled=row["plan"]["schema_version"] == 2)["steps"],
+                      "reproduction": verification_plan.materialize_case(case, sampled=row["plan"]["schema_version"] >= 2)["steps"],
                       "actual": result["responses"], "exit_code": evidence["exit_code"], "execution_log_attempt_id": str(row["work_id"])}
             result["defect"] = report
             db.execute("""INSERT INTO verification_issue(document_id,scenario_id,report) VALUES (%s,%s,%s)
