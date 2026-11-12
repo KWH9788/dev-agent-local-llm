@@ -3,6 +3,7 @@ import { api, elapsedSeconds, jsonRequest, readSaved, save, removeSaved } from '
 import { newRequestId } from './request-id.js';
 import RequirementsEditor from './RequirementsEditor.jsx';
 import CodeGeneration from './CodeGeneration.jsx';
+import ApprovalAction from './ApprovalAction.jsx';
 
 const errors = {
   configuration: '모델 연결 설정을 확인해야 합니다.',
@@ -121,12 +122,8 @@ export default function Requirements({ projectId, disabled, onBusy, onFollowUp, 
         <CodeGeneration key={document.id} projectId={projectId} document={document} available={review.available_for_implementation} disabled={disabled || !!editing} />
         <button type="button" className="secondary" disabled={disabled || pending || sending || acting || !!editing || !content}
           onClick={() => { setConfirmed(false); setEditing({ document, latestVersion: review.latest_version }); }}>이 버전 편집</button>
-        {review.can_approve && !editing && <div className="approval-action">
-          <label className="check-label"><input type="checkbox" checked={confirmed} disabled={acting || disabled} onChange={event => setConfirmed(event.target.checked)} />
-            고객 역할의 운영자로서 v{document.version}의 요구사항·권한·정상·예외·권한 시나리오와 기대 결과를 검토했으며 미정 사항 없이 이 버전을 승인합니다.</label>
-          <button type="button" disabled={!confirmed || acting || disabled || pending || sending} onClick={approve}>v{document.version} 승인</button>
-          <p className="muted">초기 운영자의 확인을 기록합니다. 사용자 계정 인증은 후속 단계입니다.</p>
-        </div>}
+        <ApprovalAction version={document.version} review={review} confirmed={confirmed}
+          disabled={acting || disabled || pending || sending} editing={!!editing} onConfirm={setConfirmed} onApprove={approve} />
       </div>}
       {editing && <RequirementsEditor key={editing.document.id} projectId={projectId} document={editing.document}
         baseLatestVersion={editing.latestVersion} latestVersion={rows[0]?.version} disabled={disabled || sending || pending} onBusy={setActing}
