@@ -74,6 +74,8 @@ jobs:
         run: bash scripts/test-interview.sh
       - name: Verify restricted generated-code runner
         run: bash scripts/test-code-runner.sh
+      - name: Verify actual Docker model lifecycle on CPU stand-ins
+        run: bash scripts/test-model-lifecycle.sh
   gate:
     name: required-checks
     if: ${{ always() }}

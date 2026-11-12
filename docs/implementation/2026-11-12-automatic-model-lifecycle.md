@@ -23,6 +23,7 @@
 - `git diff --check`, `bash -n scripts/install-model-manager.sh scripts/run-queued-verification.sh scripts/test-interview.sh`, Python AST 구문 검사, `pwsh -NoProfile -File scripts/check-decisions.ps1`: 종료 0. 제품 실행 검사와 구분한다.
 - 호스트 준비 상태: DGX Python 3.12.3, Docker 29.6.2·Compose 5.2.0, 사용자 systemd는 존재하지만 Linger=no다. 설치 단계에서 사용자 서비스의 지속 실행을 확인해야 한다.
 - 모델 준비 모형/HTTP·실제 PostgreSQL·화면 검사를 기존 필수 Docker CI에 연결했다. 실제 결과는 PR에서 확인한다.
+- 같은 필수 job에 실제 CPU Docker Compose head/worker 모형을 이용한 문서→코드→재사용→문서 자동 전환·정확한 역할의 추론 검사를 추가한다. 실제 두 DGX GPU 시험과 구분한다.
 
 ## 미완료 및 열린 질문
 
