@@ -47,10 +47,13 @@ def base_url(url_setting="DOCUMENT_MODEL_URL", allowed_setting="DOCUMENT_MODEL_A
 
 
 def generate(messages, *, prompt=PROMPT, max_tokens=2048):
+    from dev_agent import model_runtime
+    base = base_url()
+    model_runtime.prepare("document")
     body = {"model": MODEL, "messages": [{"role": "system", "content": prompt}] + messages,
             "max_tokens": max_tokens, "temperature": 0.2,
             "chat_template_kwargs": {"enable_thinking": False}}
-    request = urllib.request.Request(base_url() + "/chat/completions",
+    request = urllib.request.Request(base + "/chat/completions",
                                      data=json.dumps(body).encode(),
                                      headers={"Content-Type": "application/json"})
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())

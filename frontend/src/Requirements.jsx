@@ -10,6 +10,11 @@ const errors = {
   unavailable: '모델 응답을 받지 못했습니다.',
   timeout: '모델의 초안 작성 시간이 초과됐습니다. 새 초안을 생성할 수 있습니다.',
   response_truncated: '모델의 초안 응답이 길이 한도에서 중단됐습니다. 미완성 초안은 생성 실패로 기록됐습니다.',
+  model_preparation_failed: '모델 자동 준비에 실패해 초안을 생성하지 못했습니다. 기존 기록은 보존됩니다.',
+  model_preparation_timeout: '모델 준비 대기 시간이 초과됐습니다. 기존 기록은 보존됩니다.',
+  model_preparation_interrupted: '모델 준비 서비스가 재시작돼 초안 생성이 중단됐습니다.',
+  model_manager_unavailable: '모델 자동 준비 서비스에 연결할 수 없습니다.',
+  model_manager_configuration: '모델 자동 준비 서비스의 연결 설정을 확인해야 합니다.',
   invalid_document: '모델 응답이 초안 형식에 맞지 않습니다. 대화를 보완한 뒤 새 초안을 생성해 주세요.',
   interrupted: '초안 생성이 중단됐습니다. 새 초안을 생성할 수 있습니다.',
 };
@@ -75,7 +80,7 @@ export default function Requirements({ projectId, disabled, onBusy, onFollowUp, 
     setSending(true); setError(''); selected.current = null;
     try {
       const result = await api(`/api/projects/${projectId}/requirements`, {
-        ...jsonRequest('POST', payload), signal: AbortSignal.timeout(115000),
+        ...jsonRequest('POST', payload), signal: AbortSignal.timeout(750000),
       });
       if (!active.current) return;
       selected.current = result.id;

@@ -314,6 +314,13 @@ def repair(session_id, token):
     return {"status": "queued", "generation_id": str(child["id"])}
 
 
+def hold_queued(session_id):
+    with interview.connection() as db:
+        db.execute("""UPDATE verification_session SET status='held',error='model_preparation_failed',
+            help='모델 준비에 실패했습니다. 준비 상태와 운영 로그를 확인하세요.',finished_at=now()
+            WHERE id=%s AND status IN ('queued','repair_queued')""", (session_id,))
+
+
 def main():
     action = sys.argv[1]
     if action == "next":
@@ -324,6 +331,21 @@ def main():
             print(row["id"] if row else "")
         return
     session_id = UUID(sys.argv[2])
+    if action in ("prepare-model", "hold-queued"):
+        if action == "prepare-model":
+            with interview.connection() as db:
+                if not db.execute("SELECT 1 FROM verification_session WHERE id=%s AND status IN ('queued','repair_queued')", (session_id,)).fetchone():
+                    raise ValueError("Verification is no longer queued")
+            try:
+                from dev_agent import model_runtime
+                model_runtime.prepare("code")
+            except Exception:
+                hold_queued(session_id)
+                raise
+        else:
+            hold_queued(session_id)
+        print(json.dumps({"status": "model_prepared" if action == "prepare-model" else "held"}))
+        return
     if action == "claim":
         result = claim(session_id)
     else:

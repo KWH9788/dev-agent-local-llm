@@ -6,6 +6,11 @@ import VerificationRuns from './VerificationRuns.jsx';
 
 const failureMessages = {
   configuration: '코드 모델 연결 설정이 필요합니다.',
+  model_preparation_failed: '코드 모델 자동 준비에 실패했습니다. 복구 상태와 운영 로그를 확인하세요.',
+  model_preparation_timeout: '코드 모델 준비 대기 시간이 초과됐습니다.',
+  model_preparation_interrupted: '모델 준비 서비스가 재시작돼 코드 생성이 중단됐습니다.',
+  model_manager_unavailable: '모델 자동 준비 서비스에 연결할 수 없습니다.',
+  model_manager_configuration: '모델 자동 준비 서비스의 연결 설정을 확인해야 합니다.',
   unavailable_or_invalid_response: '코드 모델에 연결할 수 없거나 응답 형식이 올바르지 않습니다.',
   unsupported_requirements: '현재 지원하는 환경으로 요구사항을 구현할 수 없다는 응답을 받았습니다.',
   stale_approval: '생성 시작 전 승인 문서가 변경됐습니다. 최신 승인본을 확인하세요.',

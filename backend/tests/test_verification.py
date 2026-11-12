@@ -44,6 +44,16 @@ class VerificationTests(unittest.TestCase):
     def reserve(self):
         return verification.reserve(self.project, self.generation, verification.ReserveInput(request_id=self.session_id))
 
+    def test_model_preparation_failure_holds_queue_without_consuming_attempt(self):
+        self.reserve()
+        verification.hold_queued(self.session_id)
+        with interview.connection() as db:
+            row = db.execute("SELECT status,error,token FROM verification_session WHERE id=%s", (self.session_id,)).fetchone()
+            attempts = db.execute("SELECT count(*) AS count FROM verification_attempt WHERE session_id=%s", (self.session_id,)).fetchone()
+            repairs = db.execute("SELECT count(*) AS count FROM verification_repair WHERE session_id=%s", (self.session_id,)).fetchone()
+        self.assertEqual((row["status"], row["error"], row["token"]), ("held", "model_preparation_failed", None))
+        self.assertEqual((attempts["count"], repairs["count"]), (0, 0))
+
     def prepare(self):
         claim = verification.claim(self.session_id)
         token = UUID(claim["token"])

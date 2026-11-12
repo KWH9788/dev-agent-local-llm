@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { newRequestId } from './request-id.js';
 import Dashboard from './Dashboard.jsx';
 import Requirements from './Requirements.jsx';
+import ModelRuntime from './ModelRuntime.jsx';
 import { api, elapsedSeconds, jsonRequest, readSaved, save, removeSaved, removeProjectEdits } from './api.js';
 import './style.css';
 
@@ -11,6 +12,11 @@ const errors = {
   unavailable: '모델 응답을 받지 못했습니다. 연결 상태를 확인한 뒤 다시 질문해 주세요.',
   timeout: '모델 응답 시간이 초과됐습니다. 같은 질문을 다시 보낼 수 있습니다.',
   response_truncated: '모델 답변이 길이 한도에서 중단됐습니다. 미완성 답변은 완료로 저장하지 않았습니다. 질문 다시 입력 후 전송하면 새로 요청합니다.',
+  model_preparation_failed: '모델 자동 준비에 실패했습니다. 질문은 보존됐으며 운영 확인이 필요합니다.',
+  model_preparation_timeout: '모델 준비 대기 시간이 초과됐습니다. 질문은 보존됐습니다.',
+  model_preparation_interrupted: '모델 준비 서비스가 재시작돼 요청이 중단됐습니다. 질문은 보존됐습니다.',
+  model_manager_unavailable: '모델 자동 준비 서비스에 연결할 수 없습니다. 운영 확인이 필요합니다.',
+  model_manager_configuration: '모델 자동 준비 서비스의 연결 설정을 확인해야 합니다.',
   interrupted: '서버 작업이 중단됐습니다. 입력 내용은 보관되어 있습니다.',
 };
 
@@ -163,7 +169,7 @@ function Chat({ projectId, onBack }) {
     setSending(true); setError('');
     try {
       await api(`/api/projects/${projectId}/interview/turns`, {
-        ...jsonRequest('POST', payload), signal: AbortSignal.timeout(115000),
+        ...jsonRequest('POST', payload), signal: AbortSignal.timeout(750000),
       });
       await load();
     } catch (failure) {
@@ -202,6 +208,7 @@ function Chat({ projectId, onBack }) {
       <div className="form-footer"><small>{draft.length.toLocaleString()} / 4,000자</small>
         <button disabled={!loaded || !draft.trim() || sending || !!pending || documentBusy}>{sending || pending ? '답변 기다리는 중…' : '전송'}</button></div>
     </form>
+    <ModelRuntime />
     <Requirements projectId={projectId} disabled={!loaded || sending || !!pending} onBusy={setDocumentBusy} onFollowUp={followUp}
       latestSequence={history?.turns.filter(turn => turn.status === 'completed').at(-1)?.sequence} />
     <p className="muted">보유 장비의 문서 모델이 인터뷰와 초안을 작성합니다. 승인된 문서로 코드와 테스트를 생성할 수 있습니다. 생성 결과의 요구사항 이행 확인과 납품 승인은 별도입니다.</p>

@@ -26,6 +26,7 @@ trap cleanup EXIT
 "${compose[@]}" config --quiet
 "${compose[@]}" up -d --build --wait --wait-timeout 180
 "${compose[@]}" exec -T backend python -m unittest discover -s tests -p test_interview.py -v
+"${compose[@]}" exec -T backend python -m unittest discover -s tests -p test_model_runtime.py -v
 "${compose[@]}" exec -T backend python -m unittest discover -s tests -p test_requirements.py -v
 "${compose[@]}" exec -T backend python -m unittest discover -s tests -p test_approval.py -v
 "${compose[@]}" exec -T backend python -m unittest discover -s tests -p test_generation.py -v
