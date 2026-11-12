@@ -1,0 +1,21 @@
+{
+  "bind": "127.0.0.1",
+  "port": 8002,
+  "token": "",
+  "roles": {
+    "document": {
+      "url": "http://127.0.0.1:8000/v1",
+      "nodes": [
+        {"compose": "/absolute/operator/document/model.yaml", "environment": "/absolute/operator/document/head.env", "sha256": "REPLACE_WITH_APPROVED_COMPOSE_SHA256"},
+        {"ssh": "operator@PRIVATE_WORKER", "compose": "/absolute/operator/document/model.yaml", "environment": "/absolute/operator/document/worker.env", "sha256": "REPLACE_WITH_APPROVED_COMPOSE_SHA256"}
+      ]
+    },
+    "code": {
+      "url": "http://127.0.0.1:8001/v1",
+      "nodes": [
+        {"compose": "/absolute/operator/code/code-model.yaml", "environment": "/absolute/operator/code/code-head.env", "sha256": "REPLACE_WITH_APPROVED_COMPOSE_SHA256"},
+        {"ssh": "operator@PRIVATE_WORKER", "compose": "/absolute/operator/code/code-model.yaml", "environment": "/absolute/operator/code/code-worker.env", "sha256": "REPLACE_WITH_APPROVED_COMPOSE_SHA256"}
+      ]
+    }
+  }
+}

@@ -35,6 +35,8 @@ README에 기술 선택 이유, 실행·검증 방법, 제한 사항을 적는�
 
 def request_json(prompt, payload, *, schema=None):
     base = model.base_url("CODE_MODEL_URL", "CODE_MODEL_ALLOWED_IP")
+    from dev_agent import model_runtime
+    model_runtime.prepare("code")
     body = {"model": MODEL, "messages": [{"role": "system", "content": prompt},
             {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}],
             "temperature": 0.2, "max_tokens": 8192,

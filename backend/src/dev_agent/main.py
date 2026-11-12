@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 import psycopg
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
-from dev_agent import execution, generation, interview, model, requirements, verification
+from dev_agent import execution, generation, interview, model, model_runtime, requirements, verification
 
 
 @asynccontextmanager
@@ -85,3 +85,8 @@ def status():
             "database": {"status": database},
             "document_model": {"status": model_status, "name": model.MODEL},
             "statistics": statistics}
+
+
+@app.get("/api/model-runtime")
+def runtime_status():
+    return model_runtime.status()

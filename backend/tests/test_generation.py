@@ -94,6 +94,19 @@ class CodeGenerationTests(unittest.TestCase):
         row = generation.get_generation(self.project, self.request_id)
         self.assertEqual((row["status"], row["error"], row["files"]), ("failed", "unavailable", None))
 
+    def test_preparation_failure_preserves_approval_without_inference_or_output(self):
+        from dev_agent import model_runtime
+        self.approve()
+        generation.start(self.project, self.data, BackgroundTasks())
+        with patch.dict("os.environ", {"CODE_MODEL_URL": "http://127.0.0.1:8001/v1", "CODE_MODEL_ALLOWED_IP": "127.0.0.1"}), \
+                patch.object(model_runtime, "prepare", side_effect=model.ModelError("model_preparation_failed")), \
+                patch("urllib.request.OpenerDirector.open") as inference:
+            generation.generate_in_background(self.request_id)
+            inference.assert_not_called()
+        row = generation.get_generation(self.project, self.request_id)
+        self.assertEqual((row["status"], row["error"], row["files"]), ("failed", "model_preparation_failed", None))
+        self.assertEqual(requirements.approved_document(self.project, self.document["id"], 1)["document"]["id"], self.document["id"])
+
     def test_approval_is_rechecked_when_background_work_starts(self):
         self.approve()
         generation.start(self.project, self.data, BackgroundTasks())

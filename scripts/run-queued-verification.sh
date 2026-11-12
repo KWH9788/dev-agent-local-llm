@@ -9,6 +9,11 @@ output=$(realpath -m "$2")
 mkdir "$output"
 compose=(docker compose -f infra/compose/compose.yaml)
 cli=("${compose[@]}" exec -T --interactive=false backend python -m dev_agent.verification)
+# Model loading must not consume the claimed verification/repair lease or attempt.
+if ! timeout --kill-after=10s 630s "${cli[@]}" prepare-model "$session" > "$output/model-preparation.json"; then
+  timeout 15s "${cli[@]}" hold-queued "$session"
+  exit 1
+fi
 timeout 15s "${cli[@]}" claim "$session" > "$output/claim.json"
 read_field() {
   timeout 15s "${compose[@]}" exec -T backend python -c 'import json,sys; print(json.load(sys.stdin).get(sys.argv[1],""))' "$1" < "$output/claim.json"
