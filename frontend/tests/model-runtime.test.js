@@ -15,7 +15,10 @@ test('automatic preparation shows role, loading, recovery and failure without cl
     assert.match(preparing, /코드·검증 모델 준비 중/);
     assert.match(preparing, /10분/);
     assert.doesNotMatch(preparing, /생성 성공|준비됨/);
-    assert.match(render({ mode: 'automatic', status: 'restoring', target_role: 'document' }), /인터뷰·문서 모델 복구 중/);
+    const restoring = render({ mode: 'automatic', status: 'restoring', target_role: 'document' });
+    assert.match(restoring, /인터뷰·문서 모델 복구 중/);
+    assert.match(restoring, /실패한 작업을 자동 재시도하거나 성공으로 처리하지 않습니다/);
+    assert.doesNotMatch(restoring, /요청한 작업을 이어갑니다/);
     assert.match(render({ mode: 'automatic', status: 'ready', active_role: 'document' }), /인터뷰·문서 모델 준비됨/);
     assert.match(render({ mode: 'automatic', status: 'unavailable' }), /확인할 수 없습니다/);
   } finally { await server.close(); }
