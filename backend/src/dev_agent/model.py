@@ -46,7 +46,7 @@ def base_url(url_setting="DOCUMENT_MODEL_URL", allowed_setting="DOCUMENT_MODEL_A
     return raw
 
 
-def generate(messages, *, prompt=PROMPT, max_tokens=1024):
+def generate(messages, *, prompt=PROMPT, max_tokens=2048):
     body = {"model": MODEL, "messages": [{"role": "system", "content": prompt}] + messages,
             "max_tokens": max_tokens, "temperature": 0.2,
             "chat_template_kwargs": {"enable_thinking": False}}
@@ -62,8 +62,12 @@ def generate(messages, *, prompt=PROMPT, max_tokens=1024):
         result = json.loads(raw)
         choice = result["choices"][0]
         answer = choice["message"]["content"]
-        if (result["model"] != MODEL or choice["finish_reason"] != "stop"
-                or not isinstance(answer, str) or not answer.strip() or len(answer) > (24000 if max_tokens > 1024 else 12000)):
+        if result["model"] != MODEL:
+            raise ValueError()
+        if choice["finish_reason"] == "length":
+            raise ModelError("response_truncated")
+        if (choice["finish_reason"] != "stop" or not isinstance(answer, str)
+                or not answer.strip() or len(answer) > (24000 if max_tokens > 2048 else 12000)):
             raise ValueError()
         return answer.strip()
     except TimeoutError:

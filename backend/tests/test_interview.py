@@ -45,9 +45,9 @@ class ModelHandler(BaseHTTPRequestHandler):
         if self.mode == "failure":
             self.send_error(503, "private-upstream-secret")
             return
-        result = {"model": model.MODEL if self.mode != "wrong-model" else "other",
+        result = {"model": model.MODEL if self.mode not in ("wrong-model", "wrong-model-truncated") else "other",
                   "choices": [{"message": {"content": "누가 사용할 앱인가요?"},
-                               "finish_reason": "stop" if self.mode != "truncated" else "length"}]}
+                               "finish_reason": "length" if self.mode in ("truncated", "wrong-model-truncated") else "stop"}]}
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.end_headers()
@@ -87,6 +87,7 @@ class ModelTests(unittest.TestCase):
         self.assertEqual(body["model"], model.MODEL)
         self.assertEqual(body["messages"][0]["role"], "system")
         self.assertIn("미정", body["messages"][0]["content"])
+        self.assertEqual(body["max_tokens"], 2048)
 
     def test_document_options_keep_fixed_model_and_local_transport(self):
         model.generate([], prompt="초안 검증", max_tokens=4096)
@@ -96,12 +97,14 @@ class ModelTests(unittest.TestCase):
         self.assertEqual(body["messages"], [{"role": "system", "content": "초안 검증"}])
 
     def test_failure_redirect_wrong_model_and_truncation_are_not_success(self):
-        for mode in ("failure", "redirect", "wrong-model", "truncated"):
+        for mode, error in (("failure", "unavailable"), ("redirect", "unavailable"),
+                            ("wrong-model", "unavailable"), ("truncated", "response_truncated"),
+                            ("wrong-model-truncated", "unavailable")):
             with self.subTest(mode=mode):
                 ModelHandler.mode = mode
-                with self.assertRaisesRegex(model.ModelError, "^unavailable$"):
+                with self.assertRaisesRegex(model.ModelError, f"^{error}$"):
                     model.generate([])
-        self.assertEqual(len(ModelHandler.requests), 4)  # No retry or fallback.
+        self.assertEqual(len(ModelHandler.requests), 5)  # No retry or fallback.
 
     def test_nonapproved_addresses_rejected_before_network(self):
         for url in ("https://api.openai.com:443/v1", "http://8.8.8.8:80/v1",
@@ -183,6 +186,19 @@ class InterviewTests(unittest.TestCase):
         with patch.object(model, "generate", return_value="질문") as generate:
             interview.send_turn(self.project_id, self.data("다시 질문"))
             self.assertEqual(len(generate.call_args.args[0]), 1)
+
+    def test_truncated_reply_is_preserved_as_failure_without_answer_or_replay(self):
+        data = self.data("여러 업무 규칙을 정리해 주세요")
+        with patch.object(model, "generate", side_effect=model.ModelError("response_truncated")) as generate:
+            saved = interview.send_turn(self.project_id, data)
+            replay = interview.send_turn(self.project_id, data)
+            generate.assert_called_once()
+        self.assertEqual((saved["status"], saved["error"], saved["answer"]),
+                         ("failed", "response_truncated", None))
+        self.assertEqual(saved["content"], data.content)
+        self.assertEqual(replay, saved)
+        reopened = interview.history(self.project_id)["turns"][0]
+        self.assertEqual((reopened["error"], reopened["answer"]), ("response_truncated", None))
 
     def test_pending_visible_and_concurrent_request_blocked(self):
         started, finish = threading.Event(), threading.Event()
