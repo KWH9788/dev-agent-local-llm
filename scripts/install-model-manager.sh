@@ -21,13 +21,14 @@ def quote(value):
     return '"' + str(value).replace('%', '%%').replace('\\', '\\\\').replace('"', '\\"') + '"'
 unit.write_text('\n'.join([
     '[Unit]', 'Description=Local development agent model preparation',
-    '[Service]', 'Type=simple', 'WorkingDirectory=' + quote(root),
+    '[Service]', 'Type=simple',
     'Environment=' + quote('PYTHONPATH=' + str(root / 'backend/src')),
     'ExecStart=/usr/bin/python3 -m dev_agent.model_manager --config ' + quote(config),
     'Restart=on-failure', 'RestartSec=5', 'NoNewPrivileges=true', 'UMask=0077',
     '[Install]', 'WantedBy=default.target', ''
 ]))
 PY
+systemd-analyze verify "$HOME/.config/systemd/user/dev-agent-model-manager.service"
 # Keep the operator service running after SSH logout and at boot.
 loginctl enable-linger "$(id -un)"
 systemctl --user daemon-reload

@@ -20,6 +20,10 @@
 
 ## 검증 결과
 
+- PR #29의 필수 CI 6개 성공과 병합을 확인했다. 백엔드 84개·프런트엔드 9개, 실제 CPU Docker의 두 역할 head/worker 자동 전환·동일 모델 재사용이 통과했다. 운영 앱 `d95969f` 반영과 기존 11개 테이블 데이터 보존도 확인했다.
+- 최초 관리기 설치는 systemd가 `WorkingDirectory`의 인용된 값을 절대 경로로 해석하지 못해 종료 3으로 중단됐다. 모델·앱 연결 설정은 아직 바꾸지 않았다. 관리기는 절대 경로만 사용하므로 불필요한 WorkingDirectory 설정을 제거하고, 실제 systemd parser 검사를 서비스 활성화 전에 수행한다. 이 공통 설치 형식 결함과 정상/거부 사례를 CI에 추가한다. [systemd 실행 환경](https://freedesktop.org/software/systemd/man/latest/systemd.exec.html)과 [설정 문법](https://www.freedesktop.org/software/systemd/man/257/systemd.syntax.html)을 참고했다.
+- 모델 복구는 실패 작업의 재시작이 아니므로 복구 안내가 작업을 자동 재시도한다고 읽히지 않도록 분리한다. 실제 GPU 전환과 활성화 성공은 이 수정 후 별도로 확인해야 한다.
+
 - `git diff --check`, `bash -n scripts/install-model-manager.sh scripts/run-queued-verification.sh scripts/test-interview.sh`, Python AST 구문 검사, `pwsh -NoProfile -File scripts/check-decisions.ps1`: 종료 0. 제품 실행 검사와 구분한다.
 - 호스트 준비 상태: DGX Python 3.12.3, Docker 29.6.2·Compose 5.2.0, 사용자 systemd는 존재하지만 Linger=no다. 설치 단계에서 사용자 서비스의 지속 실행을 확인해야 한다.
 - 모델 준비 모형/HTTP·실제 PostgreSQL·화면 검사를 기존 필수 Docker CI에 연결했다. 실제 결과는 PR에서 확인한다.
