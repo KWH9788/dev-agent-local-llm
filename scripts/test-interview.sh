@@ -18,11 +18,14 @@ else
   export DOCUMENT_MODEL_ALLOWED_IP=127.0.0.1
 fi
 compose=(docker compose -f infra/compose/compose.yaml)
+session_pid=
 cleanup() {
+  if [[ -n "$session_pid" ]]; then kill -TERM "$session_pid" 2>/dev/null || true; wait "$session_pid" || true; fi
   "${compose[@]}" logs --no-color --tail 50
   "${compose[@]}" down --volumes
 }
 trap cleanup EXIT
+docker run --rm -v "$PWD:/source:ro" python:3.12-slim-bookworm@sha256:34386ef0cb081344d7ec1c103ba398e6e9f64e9ab3a1509accc92a4e24a07258 python /source/tests/e2e/development_session.py
 "${compose[@]}" config --quiet
 "${compose[@]}" up -d --build --wait --wait-timeout 180
 "${compose[@]}" exec -T backend python -m unittest discover -s tests -p test_interview.py -v
@@ -36,21 +39,36 @@ trap cleanup EXIT
 "${compose[@]}" exec -T backend python tests/requirements_http_probe.py http://frontend write "$mode"
 "${compose[@]}" exec -T backend python tests/generation_http_probe.py http://frontend write
 scratch=$(mktemp -d)
+bash scripts/start-development.sh > "$scratch/development.log" 2>&1 &
+session_pid=$!
+for attempt in $(seq 1 180); do
+  kill -0 "$session_pid" || { cat "$scratch/development.log"; exit 1; }
+  if grep -q 'Development session ready:' "$scratch/development.log"; then break; fi
+  sleep 2
+done
+grep -q 'Development session ready:' "$scratch/development.log" || { cat "$scratch/development.log"; exit 1; }
+wait_probe() {
+  cat > "$scratch/probe-input.json"
+  for attempt in $(seq 1 120); do
+    kill -0 "$session_pid" || { cat "$scratch/development.log"; return 1; }
+    if "$@" < "$scratch/probe-input.json" > "$scratch/probe.log" 2>&1; then return 0; fi
+    sleep 2
+  done
+  cat "$scratch/development.log" "$scratch/probe.log"
+  return 1
+}
 for runtime in python-3.12-stdlib node-22-stdlib; do
   "${compose[@]}" exec -T backend python tests/execution_http_probe.py http://frontend seed "$runtime" > "$scratch/$runtime.json"
-  run_id=$("${compose[@]}" exec -T backend python -c 'import json,sys; print(json.load(sys.stdin)["run_id"])' < "$scratch/$runtime.json")
-  bash scripts/run-queued-generation.sh "$run_id" "$scratch/$runtime-output"
-  "${compose[@]}" exec -T backend python tests/execution_http_probe.py http://frontend read "$runtime" < "$scratch/$runtime.json"
+  wait_probe "${compose[@]}" exec -T backend python tests/execution_http_probe.py http://frontend read "$runtime" < "$scratch/$runtime.json"
 done
 "${compose[@]}" exec -d backend python tests/verification_http_probe.py http://frontend serve
 for runtime in python-3.12-stdlib node-22-stdlib; do
   "${compose[@]}" exec -T backend python tests/verification_http_probe.py http://frontend seed "$runtime" > "$scratch/verification-$runtime.json"
-  session_id=$("${compose[@]}" exec -T backend python -c 'import json,sys; print(json.load(sys.stdin)["session_id"])' < "$scratch/verification-$runtime.json")
-  for phase in failed repaired passed; do
-    bash scripts/run-queued-verification.sh "$session_id" "$scratch/verification-$runtime-$phase"
-    "${compose[@]}" exec -T backend python tests/verification_http_probe.py http://frontend "$phase" < "$scratch/verification-$runtime.json"
-  done
+  wait_probe "${compose[@]}" exec -T backend python tests/verification_http_probe.py http://frontend passed < "$scratch/verification-$runtime.json"
 done
+kill -TERM "$session_pid"
+wait "$session_pid"
+session_pid=
 "${compose[@]}" down
 "${compose[@]}" up -d --wait --wait-timeout 180
 "${compose[@]}" exec -T backend python tests/interview_http_probe.py http://frontend read

@@ -83,7 +83,7 @@ else:
     assert row["current"] and not row["requirements_fulfilled"]
     assert row["plan"]["schema_version"] == 3 and row["plan"]["contract_sha256"]
     assert "token" not in row and "lease_until" not in row
-    if phase == "failed":
+    if phase in ("failed", "passed", "read"):
         failures = [item for item in row["attempts"][0]["results"] if not item["passed"]]
         assert {item["id"] for item in failures} == {"REQ-001:2", "REQ-001:3"}, failures
         assert failures[0]["defect"]["actual"][0]["content_type"].startswith("text/html")
