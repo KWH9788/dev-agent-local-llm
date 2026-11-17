@@ -228,6 +228,17 @@ class VerificationTests(unittest.TestCase):
             self.denied(lambda: verification_plan.validate(plan, manifest["generation"]["document"]))
 
 
+def coverage_responses(plan, document):
+    responses=[]
+    for case,scenario in zip(plan['cases'],verification_plan.scenarios(document).values()):
+        value=copy.deepcopy(case)
+        value['coverage']=[{'source_step':i,'request_indices':[min(i,len(case['steps']))],
+                           'rationale':'승인 절차와 해당 요청의 기대 응답 연결'}
+                          for i in range(1,len(scenario['steps'])+1)]
+        responses.extend([value,{'issues':[]}])
+    return responses
+
+
 class VerifierContextTests(unittest.TestCase):
     def test_sample_text_materialization_preserves_legacy_and_exact_boundary(self):
         case = copy.deepcopy(PLAN['cases'][1])
@@ -258,9 +269,9 @@ class VerifierContextTests(unittest.TestCase):
         boundary["body"]["title"] = 'x' * 101
         plan["cases"][1]["steps"].append(boundary)
         verification_plan.validate(plan, document)
-        with patch.object(code_model, 'request_json', side_effect=copy.deepcopy(plan['cases'])) as client:
+        with patch.object(code_model, 'request_json', side_effect=coverage_responses(plan,document)) as client:
             verification_model.generate(document)
-        self.assertEqual(client.call_args_list[1].args[1]['boundary_samples']['101'], {'$sample_text': 101})
+        self.assertEqual(client.call_args_list[2].args[1]['boundary_samples']['101'], {'$sample_text': 101})
         plan["cases"][2]["steps"][0]["expected"]["status"] = 404
         with self.assertRaisesRegex(ValueError, 'approved direct API'):
             verification_plan.validate(plan, document)
@@ -268,11 +279,13 @@ class VerifierContextTests(unittest.TestCase):
     def test_verifier_receives_only_document_and_fresh_role_instructions(self):
         document = {"content": content()}
         document["content"]["requirements"][0]["id"] = "REQ-001"
-        with patch.object(code_model, "request_json", side_effect=copy.deepcopy(PLAN["cases"])) as client:
-            self.assertEqual(verification_model.generate(document), {**PLAN, "schema_version": 2})
-        self.assertEqual(client.call_count, 3)
-        for index, call in enumerate(client.call_args_list):
-            self.assertEqual(call.args[0], verification_model.PROMPT)
+        with patch.object(code_model, "request_json", side_effect=coverage_responses(PLAN,document)) as client:
+            result=verification_model.generate(document)
+            self.assertEqual(result["schema_version"],4)
+            self.assertEqual([c["steps"] for c in result["cases"]],[c["steps"] for c in PLAN["cases"]])
+        self.assertEqual(client.call_count, 6)
+        for index, call in enumerate(client.call_args_list[::2]):
+            self.assertEqual(call.args[0], verification_model.PROMPT + verification_model.COVERAGE_PROMPT)
             self.assertEqual(call.args[1]["document"], document)
             self.assertEqual(call.args[1]["scenario_id"], PLAN["cases"][index]["id"])
         schema = verification_model.output_schema(document)

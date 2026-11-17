@@ -43,13 +43,20 @@ class Step(Strict):
         return values
 
 
+class Coverage(Strict):
+    source_step: int = Field(ge=1)
+    request_indices: list[int] = Field(min_length=1, max_length=20)
+    rationale: str = Field(min_length=1, max_length=2000)
+
+
 class Case(Strict):
     id: str
     steps: list[Step] = Field(min_length=1, max_length=20)
+    coverage: list[Coverage] | None = None
 
 
 class Plan(Strict):
-    schema_version: Literal[1, 2, 3]
+    schema_version: Literal[1, 2, 3, 4]
     contract_sha256: str | None = None
     cases: list[Case] = Field(min_length=1, max_length=200)
 
@@ -110,6 +117,11 @@ def validate(payload, document):
     plan = Plan.model_validate(payload).model_dump()
     if plan["contract_sha256"] is None:
         plan.pop("contract_sha256")
+    # Older immutable plans keep their original JSON and digest.
+    if plan['schema_version'] < 4:
+        for case in plan['cases']:
+            if case['coverage'] is None:
+                case.pop('coverage')
     source = scenarios(document)
     contracted = any(scenario.get("http_checks") for scenario in source.values())
     if contracted:
@@ -124,6 +136,13 @@ def validate(payload, document):
         raise ValueError("HTTP plan exceeds the execution limit")
     for case in plan["cases"]:
         scenario = source[case["id"]]
+        if plan['schema_version'] == 4:
+            coverage = case.get('coverage') or []
+            if ([entry['source_step'] for entry in coverage] != list(range(1, len(scenario['steps']) + 1))
+                    or any(not entry['rationale'].strip() or len(set(entry['request_indices'])) != len(entry['request_indices'])
+                           or any(index < 1 or index > len(case['steps']) for index in entry['request_indices'])
+                           for entry in coverage)):
+                raise ValueError('Every approved source step needs ordered, valid executed request references')
         concrete = materialize_case(case, sampled=plan["schema_version"] >= 2)
         expected_codes = {int(value) for value in re.findall(r"(?<!\d)([1-5]\d{2})(?!\d)", scenario["expected"])}
         for length in required_lengths(scenario):

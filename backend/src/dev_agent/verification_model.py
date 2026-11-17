@@ -76,22 +76,75 @@ def generate(document):
     schema = output_schema(document)
     cases = []
     try:
-        for index, (identifier, scenario) in enumerate(verification_plan.scenarios(document).items()):
-            focused = {"$defs": schema["$defs"], "anyOf": [
-                schema["anyOf"][0]["properties"]["cases"]["prefixItems"][index], schema["anyOf"][1]]}
-            payload = code_model.request_json(PROMPT, {"document": document, "scenario_id": identifier,
-                "scenario": scenario, "boundary_samples": {str(length): {"$sample_text": length}
-                    for length in verification_plan.required_lengths(scenario)}}, schema=focused)
-            if set(payload) == {"error"} and isinstance(payload["error"], str):
-                raise model.ModelError("unsupported_verification: " + payload["error"][:2000])
-            case = verification_plan.Case.model_validate(payload).model_dump()
-            if case["id"] != identifier:
-                raise ValueError("Verification scenario reference mismatch")
-            cases.append(case)
-        return verification_plan.validate({"schema_version": 2, "cases": cases}, document)
+        for index, (identifier, scenario) in enumerate(source.items()):
+            definition = copy.deepcopy(schema['anyOf'][0]['properties']['cases']['prefixItems'][index])
+            definition['required'] = ['id', 'steps', 'coverage']
+            definition['properties']['coverage'] = {'type':'array', 'minItems':len(scenario['steps']),
+                'maxItems':len(scenario['steps']), 'items':{'$ref':'#/$defs/Coverage'}}
+            focused = {'$defs':schema['$defs'], 'anyOf':[definition, schema['anyOf'][1]]}
+            feedback = None
+            for attempt in range(2):
+                payload = code_model.request_json(PROMPT + COVERAGE_PROMPT, {
+                    'document':document, 'scenario_id':identifier, 'scenario':scenario,
+                    'boundary_samples':{str(length):{'$sample_text':length}
+                                        for length in verification_plan.required_lengths(scenario)},
+                    'previous_proposal': feedback}, schema=focused)
+                if set(payload) == {'error'} and isinstance(payload['error'],str):
+                    raise model.ModelError('unsupported_verification: '+payload['error'][:2000])
+                case = verification_plan.Case.model_validate(payload).model_dump()
+                partial_document = copy.deepcopy(document)
+                # Validate this case against the same immutable scenario, without changing its criteria.
+                partial_document['content']['requirements'] = [
+                    {'id':scenario['requirement_id'], 'scenarios':[scenario]}]
+                check_case = {**case, 'id':scenario['requirement_id']+':1'}
+                try:
+                    if case['id'] != identifier:
+                        raise ValueError('Verification scenario reference mismatch')
+                    verification_plan.validate({'schema_version':4,'cases':[check_case]},partial_document)
+                    review = review_case(document, identifier, scenario, case)
+                    if review['issues']:
+                        raise ValueError('Content review: '+json.dumps(review['issues'],ensure_ascii=False))
+                except ValueError as error:
+                    if attempt == 1:
+                        raise
+                    feedback = {'case':case, 'error':str(error)[:4000]}
+                    continue
+                cases.append(case)
+                break
+        return verification_plan.validate({'schema_version':4,'cases':cases},document)
     except ValidationError as error:
         details = [{"location": item["loc"], "type": item["type"]}
                    for item in error.errors(include_input=False, include_url=False)]
         raise model.ModelError("invalid_verification_plan: " + json.dumps(details)[:2000]) from None
     except ValueError as error:
         raise model.ModelError("invalid_verification_plan: " + str(error)[:2000]) from None
+
+
+COVERAGE_PROMPT = """
+추가 계약: coverage에 승인 scenario.steps의 각 항목을 1부터 순서대로 정확히 한 번 기록한다.
+source_step은 승인 절차 순번, request_indices는 그 절차를 실제로 검증하는 steps 요청 순번 목록(1부터),
+rationale은 해당 요청의 입력과 기대 응답이 승인 절차와 expected를 검증하는 구체적 이유다.
+한 절차 안의 여러 조건도 생략하지 않는다. 빈 입력과 경계 입력은 서로 다른 요청이 필요할 수 있다.
+단순히 순번을 되풀이하거나 관련 없는 요청으로 모든 절차를 처리했다고 쓰지 않는다.
+previous_proposal이 있으면 지적된 누락·잘못된 연결을 보완하되 승인 기준은 유지한다.
+"""
+
+REVIEW_PROMPT = """당신은 HTTP 검사 계획의 내용 검토자다. 구현 소스·생성 테스트는 제공되지 않는다.
+승인 document와 단일 scenario, 제안 case만 비교한다. 각 승인 절차의 모든 조건과 expected가
+참조된 HTTP 입력·헤더·상태·본문 검증으로 실제 확인되는지 검토한다.
+coverage에 번호가 있다는 이유로 승인하지 않는다. 필드·값·경계·거부 조건·요청 순서와
+사후 상태 확인의 의미를 직접 대조한다. 빠진 조건·추정한 기대값·잘못된 연결은 issues로 적는다.
+외부 서비스·UI 등 현재 HTTP 형식으로 확인할 수 없는 조건도 문제로 기록한다.
+문제가 없을 때만 issues를 빈 배열로 반환한다. 형식: {"issues":["구체적 문제"]}.
+"""
+
+
+def review_case(document, identifier, scenario, case):
+    schema = {'type':'object','properties':{'issues':{'type':'array','maxItems':30,
+        'items':{'type':'string','minLength':1,'maxLength':2000}}},'required':['issues'],'additionalProperties':False}
+    answer = code_model.request_json(REVIEW_PROMPT, {'document':document,'scenario_id':identifier,
+                                                    'scenario':scenario,'case':case}, schema=schema)
+    if (set(answer) != {'issues'} or not isinstance(answer['issues'],list) or len(answer['issues'])>30
+            or any(not isinstance(i,str) or not i.strip() or len(i)>2000 for i in answer['issues'])):
+        raise ValueError('Invalid verification content review')
+    return answer

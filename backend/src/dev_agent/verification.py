@@ -78,6 +78,19 @@ def public(row):
     return execution.public(row)
 
 
+def previous_plan(db, source):
+    candidates = db.execute("""SELECT s.plan,s.plan_sha256 FROM verification_session s
+        JOIN code_generation g ON g.id=s.root_generation_id WHERE g.document_id=%s AND s.plan IS NOT NULL
+        ORDER BY s.created_at""", (source['document_id'],)).fetchall()
+    for candidate in candidates:
+        try:
+            verification_plan.validate(candidate['plan'], source['document'])
+        except ValueError:
+            continue
+        return candidate
+    return None
+
+
 @router.post("")
 def reserve(project_id: int, generation_id: UUID, data: ReserveInput):
     with interview.connection() as db:
@@ -92,17 +105,7 @@ def reserve(project_id: int, generation_id: UUID, data: ReserveInput):
             source = current(db, project_id, generation_id)
             if db.execute("SELECT 1 FROM verification_session WHERE status=ANY(%s)", (list(ACTIVE),)).fetchone():
                 raise HTTPException(409, "다른 독립 검증·수정이 진행 중입니다.")
-            candidates = db.execute("""SELECT s.plan,s.plan_sha256 FROM verification_session s
-                JOIN code_generation g ON g.id=s.root_generation_id WHERE g.document_id=%s AND s.plan IS NOT NULL
-                ORDER BY s.created_at""", (source["document_id"],)).fetchall()
-            previous = None
-            for candidate in candidates:
-                try:
-                    verification_plan.validate(candidate["plan"], source["document"])
-                except ValueError:
-                    continue  # Preserve invalid historical plans without reusing their criteria.
-                previous = candidate
-                break
+            previous = previous_plan(db, source)
             return public(db.execute("""INSERT INTO verification_session
                 (id,root_generation_id,current_generation_id,status,plan,plan_sha256)
                 VALUES (%s,%s,%s,'queued',%s,%s) RETURNING *""",
@@ -200,7 +203,7 @@ def claim(session_id):
                 work_id = uuid4()
                 if action == "repair":
                     issues = db.execute("""SELECT * FROM verification_issue WHERE document_id=%s AND NOT resolved
-                        AND scenario_id=ANY(%s) FOR UPDATE""", (source["document_id"], list(verification_plan.scenarios(source["document"])))).fetchall()
+                        AND scenario_id=ANY(%s) FOR UPDATE""", (source["document_id"], list(verification_plan.scenarios(source["document"])) + ["execution"])).fetchall()
                     if not issues or any(issue["attempts"] >= 3 for issue in issues):
                         db.execute("""UPDATE verification_session SET status='held',error='repair_limit',
                             help='동일 문제의 자동 수정 3회를 소진했습니다. 결함·시도한 수정 검토와 운영자 도움이 필요합니다.',
@@ -248,47 +251,55 @@ def prepare(session_id, token):
 
 def finish(session_id, token, evidence):
     with interview.connection() as db, db.transaction():
-        row, source = claimed(db, session_id, token, "running")
-        if (set(evidence) != {"attempt_id", "generation_id", "files_sha256", "plan_sha256", "exit_code", "log", "observations"}
-                or evidence["attempt_id"] != str(row["work_id"]) or evidence["generation_id"] != str(source["id"])
-                or evidence["files_sha256"] != source["files_sha256"] or evidence["plan_sha256"] != row["plan_sha256"]
-                or not row["plan"] or type(evidence["exit_code"]) is not int or not 0 <= evidence["exit_code"] <= 255
-                or not isinstance(evidence["log"], str) or len(evidence["log"].encode()) > 1048576):
-            raise ValueError("Execution evidence does not match the claimed code and test versions")
-        verification_plan.validate(row["plan"], source["document"])
-        results = verification_plan.evaluate(row["plan"], evidence["observations"])
-        passed = evidence["exit_code"] == 0 and all(item["passed"] for item in results)
-        source_scenarios = verification_plan.scenarios(source["document"])
-        for case, result in zip(row["plan"]["cases"], results):
-            if row["plan"]["schema_version"] == 3:
-                result["check_ids"] = [check["id"] for check in source_scenarios[case["id"]]["http_checks"]]
-            if result["passed"]:
-                db.execute("UPDATE verification_issue SET resolved=true WHERE document_id=%s AND scenario_id=%s",
-                           (source["document_id"], case["id"]))
-                continue
-            report = {"schema_version": 1, "scenario_id": case["id"], **source_scenarios[case["id"]],
-                      "document_id": str(source["document_id"]), "document_version": source["document_version"],
-                      "generation_id": str(source["id"]), "files_sha256": source["files_sha256"],
-                      "test_version": row["plan_sha256"], "attempt_id": str(row["work_id"]),
-                      "reproduction": verification_plan.materialize_case(case, sampled=row["plan"]["schema_version"] >= 2)["steps"],
-                      "actual": result["responses"], "exit_code": evidence["exit_code"], "execution_log_attempt_id": str(row["work_id"])}
-            result["defect"] = report
-            db.execute("""INSERT INTO verification_issue(document_id,scenario_id,report) VALUES (%s,%s,%s)
-                ON CONFLICT(document_id,scenario_id) DO UPDATE SET report=excluded.report,resolved=false""",
-                (source["document_id"], case["id"], Jsonb(report)))
-        failed_ids = [item["id"] for item in results if not item["passed"]]
-        exhausted = db.execute("""SELECT 1 FROM verification_issue WHERE document_id=%s AND scenario_id=ANY(%s)
-            AND attempts>=3""", (source["document_id"], failed_ids)).fetchone()
-        status = "passed" if passed else "held" if exhausted or not failed_ids else "repair_queued"
-        error = None if passed or status == "repair_queued" else "repair_limit" if exhausted else "runner_failed"
-        help_text = None if status != "held" else "결함과 수정 기록을 검토하세요. 동일 문제의 추가 자동 수정은 차단되며 운영자 도움이 필요합니다."
-        db.execute("""UPDATE verification_attempt SET status=%s,results=%s,log=%s,exit_code=%s,finished_at=now() WHERE id=%s""",
-                   ("passed" if passed else "failed", Jsonb(results), evidence["log"].replace("\x00", "\\0"), evidence["exit_code"], row["work_id"]))
-        db.execute("""UPDATE verification_session SET status=%s,error=%s,help=%s,
-            finished_at=CASE WHEN %s IN ('passed','held') THEN now() ELSE NULL END WHERE id=%s""",
-            (status, error, help_text, status, session_id))
-        return {"status": status, "results": results}
+        return finish_in_database(db, session_id, token, evidence)
 
+
+def finish_in_database(db, session_id, token, evidence, *, execution_defect=None, execution_exhausted=False):
+    row, source = claimed(db, session_id, token, "running")
+    if (set(evidence) != {"attempt_id", "generation_id", "files_sha256", "plan_sha256", "exit_code", "log", "observations"}
+            or evidence["attempt_id"] != str(row["work_id"]) or evidence["generation_id"] != str(source["id"])
+            or evidence["files_sha256"] != source["files_sha256"] or evidence["plan_sha256"] != row["plan_sha256"]
+            or not row["plan"] or type(evidence["exit_code"]) is not int or not 0 <= evidence["exit_code"] <= 255
+            or not isinstance(evidence["log"], str) or len(evidence["log"].encode()) > 1048576):
+        raise ValueError("Execution evidence does not match the claimed code and test versions")
+    verification_plan.validate(row["plan"], source["document"])
+    results = verification_plan.evaluate(row["plan"], evidence["observations"])
+    passed = evidence["exit_code"] == 0 and all(item["passed"] for item in results)
+    source_scenarios = verification_plan.scenarios(source["document"])
+    for case, result in zip(row["plan"]["cases"], results):
+        if row["plan"]["schema_version"] == 3:
+            result["check_ids"] = [check["id"] for check in source_scenarios[case["id"]]["http_checks"]]
+        if result["passed"]:
+            db.execute("UPDATE verification_issue SET resolved=true WHERE document_id=%s AND scenario_id=%s",
+                       (source["document_id"], case["id"]))
+            continue
+        report = {"schema_version": 1, "scenario_id": case["id"], **source_scenarios[case["id"]],
+                  "document_id": str(source["document_id"]), "document_version": source["document_version"],
+                  "generation_id": str(source["id"]), "files_sha256": source["files_sha256"],
+                  "test_version": row["plan_sha256"], "attempt_id": str(row["work_id"]),
+                  "reproduction": verification_plan.materialize_case(case, sampled=row["plan"]["schema_version"] >= 2)["steps"],
+                  "actual": result["responses"], "exit_code": evidence["exit_code"], "execution_log_attempt_id": str(row["work_id"])}
+        result["defect"] = report
+        db.execute("""INSERT INTO verification_issue(document_id,scenario_id,report) VALUES (%s,%s,%s)
+            ON CONFLICT(document_id,scenario_id) DO UPDATE SET report=excluded.report,resolved=false""",
+            (source["document_id"], case["id"], Jsonb(report)))
+    if execution_defect:
+        results.append({'id':'execution','passed':False,'responses':[], 'defect':execution_defect})
+        passed = False
+    failed_ids = [item['id'] for item in results if not item['passed']]
+    exhausted = db.execute("""SELECT 1 FROM verification_issue WHERE document_id=%s AND scenario_id=ANY(%s)
+        AND attempts>=3""", (source["document_id"], failed_ids)).fetchone()
+    exhausted = exhausted or execution_exhausted
+    status = "passed" if passed else "held" if exhausted or not failed_ids else "repair_queued"
+    error = None if passed or status == "repair_queued" else "repair_limit" if exhausted else "runner_failed"
+    help_text = None if status != "held" else "결함과 수정 기록을 검토하세요. 동일 문제의 추가 자동 수정은 차단되며 운영자 도움이 필요합니다."
+    db.execute("""UPDATE verification_attempt SET status=%s,results=%s,log=%s,exit_code=%s,finished_at=now() WHERE id=%s""",
+               ("passed" if passed else "failed", Jsonb(results), evidence["log"].replace("\x00", "\\0"),
+                execution_defect["exit_code"] if execution_defect else evidence["exit_code"], row["work_id"]))
+    db.execute("""UPDATE verification_session SET status=%s,error=%s,help=%s,
+        finished_at=CASE WHEN %s IN ('passed','held') THEN now() ELSE NULL END WHERE id=%s""",
+        (status, error, help_text, status, session_id))
+    return {"status": status, "results": results}
 
 def repair(session_id, token):
     with interview.connection() as db, db.transaction():
@@ -354,6 +365,15 @@ def main():
         try:
             if action == "prepare":
                 result = prepare(session_id, token)
+            elif action == 'execution-input':
+                from dev_agent import execution_feedback
+                result = execution_feedback.begin(session_id, token)
+            elif action == 'execution-result':
+                from dev_agent import execution_feedback
+                raw = sys.stdin.buffer.read(3_000_001)
+                if len(raw)>3_000_000:
+                    raise ValueError('Execution evidence is too large')
+                result = execution_feedback.finish(session_id,token,json.loads(raw))
             elif action == "repair":
                 result = repair(session_id, token)
             elif action == "finish":
