@@ -6,7 +6,7 @@
 
 ## 운영자 최초 설치
 
-관리기는 신뢰하는 Linux Docker 호스트의 사용자 서비스다. 기존 실행/검증 호스트 실행기와 같은 권한 경계이며 Python 표준 라이브러리와 호스트 Docker/SSH만 사용한다. 백엔드와 생성 앱에는 Docker 소켓·SSH 키를 전달하지 않는다.
+관리기는 신뢰하는 Linux Docker 호스트에서 운영자 계정으로 실행하는 상시 서비스다. 기존 실행/검증 호스트 실행기와 같은 권한 경계이며 Python 표준 라이브러리와 호스트 Docker/SSH만 사용한다. 백엔드와 생성 앱에는 Docker 소켓·SSH 키를 전달하지 않는다.
 
 1. `infra/model-manager/config.example.json`을 저장소 밖의 비공개 파일로 복사한다. 모델별 고정 Compose/환경 파일의 절대 경로, worker SSH 대상과 승인된 Compose SHA256을 지정한다. 각 파일은 기존 운영 설정을 사용하고 가중치 캐시는 보존한다.
 2. 32자 이상의 임의 토큰을 비밀 파일에 생성하고 config 파일을 mode 600으로 제한한다. 운영 예시는 Tailscale 등 신뢰하는 사설 IP에 바인딩하며 공개 인터넷에는 노출하지 않는다.
@@ -22,6 +22,16 @@ journalctl --user -u dev-agent-model-manager.service --since '10 minutes ago'
 설치기는 사용자 서비스의 자동 시작과 SSH 로그아웃 후 실행을 위한 linger를 설정한다. 이 운영 권한이 거부되면 우회하지 않고 승인/관리자 조치를 요청한다. 운영 clone·배포 버전은 [8080 운영 반영](spark-github.md#8080-운영-반영과-완료-보고)을 따른다. 관리기 소스가 변경되면 서비스도 다시 시작한다.
 
 중단은 `systemctl --user disable --now dev-agent-model-manager.service`로 수행한다. 운영 `.env`의 관리기 설정을 제거하고 backend를 재생성하면 기존 직접 연결 모드가 된다. 이는 자동 외부 대체가 아니며 모델 프로세스나 캐시를 삭제하지 않는다.
+
+### Docker 그룹이 반영되지 않은 사용자 서비스
+
+SSH 로그인 계정에 Docker 그룹이 있어도 기존 사용자 서비스 관리자의 supplementary groups에는 반영되지 않을 수 있다. 실제 DGX에서는 `systemd-run --user --wait --pipe --collect --property=NoNewPrivileges=true /usr/bin/docker version`이 권한 거부됐고 기존 사용자 관리자에 Docker GID가 없었다. `id`의 계정 그룹만으로 서비스 권한을 판정하지 않는다.
+
+이 경우 운영자 승인과 관리자 인증을 거쳐 [전용 시스템 서비스 예시](../../infra/model-manager/system-service.example)를 저장소 밖에 구성할 수 있다. `User`·`Group`은 기존 운영자, `SupplementaryGroups`는 그 계정에 이미 부여된 Docker 그룹으로 설정한다. 실제 실행 UID는 운영자이며 root 프로세스로 모델 관리기를 실행하지 않는다. 비공개 token은 unit에 넣지 않고 config 파일에 유지한다. `NoNewPrivileges`·Docker socket 권한·SSH 검증을 약화해 우회하지 않는다.
+
+unit의 실제 계정·그룹·절대 경로를 채운 뒤 설치 전에 `systemd-analyze verify /absolute/private/dev-agent-model-manager.service`로 검증한다. 승인된 관리자가 해당 unit 하나만 `/etc/systemd/system/dev-agent-model-manager.service`에 등록하고 `systemctl enable --now dev-agent-model-manager.service`로 활성화한다. 이 방식에서는 `systemctl status`·`is-enabled`·`journalctl -u`를 사용하며 `--user`를 붙이지 않는다. 사용자 linger에 의존하지 않으므로 이 작업에서만 추가한 실패 사용자 unit/linger는 원래 상태로 정리한다.
+
+2026-11-12 운영은 사용자 승인 후 이 방식으로 등록했다. 실행 UID 1000·기존 Docker GID 988, active/enabled, SSH 종료 후 동작, 관리기의 인증 연결과 공개 `/api/model-runtime`의 automatic 모드를 확인했다. 2026-11-17 재확인에서도 재시작 횟수 0으로 실행 중이었다. 운영자가 최초 한 번 설치하는 단계이며 웹 사용자의 매 작업에는 관리자 인증이나 모델 교체가 필요하지 않다. 전체 호스트 재부팅은 별도 확인 사항이다.
 
 ## 경계와 실패 처리
 
