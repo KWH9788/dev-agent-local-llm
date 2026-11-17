@@ -101,6 +101,8 @@ def initialize(connect):
         db.execute("CREATE INDEX IF NOT EXISTS execution_run_generation ON execution_run (generation_id, created_at)")
         from dev_agent.verification import initialize as initialize_verification
         initialize_verification(db)
+        from dev_agent.delivery import initialize as initialize_delivery
+        initialize_delivery(db)
         db.execute("""UPDATE code_generation SET status='failed', error='interrupted', finished_at=now()
             WHERE status='pending'""")
 

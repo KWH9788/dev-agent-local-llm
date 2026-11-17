@@ -42,7 +42,7 @@ def main():
                 return 0
             if app.returncode:
                 return app.returncode
-            for name in ('execution', 'verification'):
+            for name in ('execution', 'verification', 'preview'):
                 children.append(subprocess.Popen(
                     ['bash', f'scripts/{name}-worker.sh', str(workspace / name)],
                     start_new_session=True))

@@ -80,14 +80,14 @@ else:
     row = request(path)
     expected = "repair_queued" if phase == "failed" else "queued" if phase == "repaired" else "passed"
     assert row["status"] == expected, row
-    assert row["current"] and not row["requirements_fulfilled"]
+    assert row["current"] and row["requirements_fulfilled"] == (phase == "delivered")
     assert row["plan"]["schema_version"] == 3 and row["plan"]["contract_sha256"]
     assert "token" not in row and "lease_until" not in row
-    if phase in ("failed", "passed", "read"):
+    if phase in ("failed", "passed", "read", "delivered"):
         failures = [item for item in row["attempts"][0]["results"] if not item["passed"]]
         assert {item["id"] for item in failures} == {"REQ-001:2", "REQ-001:3"}, failures
         assert failures[0]["defect"]["actual"][0]["content_type"].startswith("text/html")
-    if phase in ("passed", "read"):
+    if phase in ("passed", "read", "delivered"):
         assert len(row["attempts"]) == 2 and len(row["repairs"]) == 1
         assert row["attempts"][0]["plan_sha256"] == row["attempts"][1]["plan_sha256"]
         assert row["attempts"][0]["generation_id"] != row["attempts"][1]["generation_id"]

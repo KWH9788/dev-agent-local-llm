@@ -141,7 +141,8 @@ def detail(project_id: int, generation_id: UUID, session_id: UUID):
             result["current"] = True
         except (HTTPException, ValueError):
             result["current"] = False
-        result["requirements_fulfilled"] = False  # Operator confirmation is day 6, never synthesized here.
+        from dev_agent.delivery import review as delivery_review
+        result["requirements_fulfilled"] = delivery_review(project_id, row["current_generation_id"])["approved"]
         return result
 
 

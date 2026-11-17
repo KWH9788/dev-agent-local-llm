@@ -6,6 +6,7 @@ export COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-interview-test}"
 export POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-local-test-only}"
 export BIND_ADDRESS=127.0.0.1
 export HTTP_PORT="${HTTP_PORT:-18082}"
+export PREVIEW_PORT="${PREVIEW_PORT:-18089}"
 export CODE_MODEL_URL=http://127.0.0.1:19092/v1
 export CODE_MODEL_ALLOWED_IP=127.0.0.1
 mode=offline
@@ -35,6 +36,7 @@ docker run --rm -v "$PWD:/source:ro" python:3.12-slim-bookworm@sha256:34386ef0cb
 "${compose[@]}" exec -T backend python -m unittest discover -s tests -p test_generation.py -v
 "${compose[@]}" exec -T backend python -m unittest discover -s tests -p test_execution.py -v
 "${compose[@]}" exec -T backend python -m unittest discover -s tests -p test_verification.py -v
+"${compose[@]}" exec -T backend python -m unittest discover -s tests -p test_delivery.py -v
 "${compose[@]}" exec -T backend python tests/interview_http_probe.py http://frontend write "$mode"
 "${compose[@]}" exec -T backend python tests/requirements_http_probe.py http://frontend write "$mode"
 "${compose[@]}" exec -T backend python tests/generation_http_probe.py http://frontend write
@@ -66,6 +68,9 @@ for runtime in python-3.12-stdlib node-22-stdlib; do
   "${compose[@]}" exec -T backend python tests/verification_http_probe.py http://frontend seed "$runtime" > "$scratch/verification-$runtime.json"
   wait_probe "${compose[@]}" exec -T backend python tests/verification_http_probe.py http://frontend passed < "$scratch/verification-$runtime.json"
 done
+for runtime in python-3.12-stdlib node-22-stdlib; do
+  python3 tests/e2e/delivery_docker.py "$scratch/verification-$runtime.json"
+done
 kill -TERM "$session_pid"
 wait "$session_pid"
 session_pid=
@@ -78,7 +83,7 @@ for runtime in python-3.12-stdlib node-22-stdlib; do
   "${compose[@]}" exec -T backend python tests/execution_http_probe.py http://frontend read "$runtime" < "$scratch/$runtime.json"
 done
 for runtime in python-3.12-stdlib node-22-stdlib; do
-  "${compose[@]}" exec -T backend python tests/verification_http_probe.py http://frontend read < "$scratch/verification-$runtime.json"
+  "${compose[@]}" exec -T backend python tests/verification_http_probe.py http://frontend delivered < "$scratch/verification-$runtime.json"
 done
 rm -rf "$scratch"
 echo "PASS: requirement drafts, interview storage, model boundaries, concurrency, HTTP and recreation ($mode)"
