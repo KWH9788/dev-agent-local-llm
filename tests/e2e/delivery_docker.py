@@ -36,7 +36,10 @@ def wait_until(check):
 root=f"/api/projects/{fixture['project_id']}/generations/{fixture['generation_id']}"
 verification=request(root+'/verifications/'+fixture['session_id'])
 generation=verification['current_generation_id']
-path=f"/api/projects/{fixture['project_id']}/generations/{generation}/delivery"
+current=f"/api/projects/{fixture['project_id']}/generations/{generation}"
+run=request(current+'/runs',{'request_id':str(uuid4())})
+wait_until(lambda: request(current+'/runs/'+run['id'])['status']=='completed')
+path=current+'/delivery'
 try:
     request(path+'/bundle',raw=True)
 except urllib.error.HTTPError as error:

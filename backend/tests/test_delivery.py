@@ -8,7 +8,7 @@ from unittest.mock import patch
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
-from dev_agent import delivery, generation, interview, verification, verification_model
+from dev_agent import delivery, execution, generation, interview, verification, verification_model
 from dev_agent.main import connect
 import test_verification
 from verification_fixture import PLAN
@@ -33,6 +33,9 @@ class DeliveryTests(unittest.TestCase):
         self.fixture.reserve()
         token,manifest=self.fixture.prepare()
         verification.finish(self.fixture.session_id,token,self.fixture.evidence(token,manifest))
+        run=execution.reserve(self.project,self.generation,execution.RunInput(request_id=uuid4()))
+        claim=execution.claim(run['id'])
+        execution.update(run['id'],UUID(claim['execution']['token']),'tests','Synthetic build, startup and test evidence',0)
 
     def preview(self):
         request=delivery.Request(request_id=uuid4())
@@ -78,6 +81,7 @@ class DeliveryTests(unittest.TestCase):
         self.assertEqual(saved,delivery.approve(self.project,self.generation,data))
         interview.initialize(connect)
         self.assertTrue(delivery.review(self.project,self.generation)['approved'])
+        self.assertTrue(verification.detail(self.project,self.generation,self.fixture.session_id)['requirements_fulfilled'])
         result=delivery.bundle(self.project,self.generation)
         with zipfile.ZipFile(io.BytesIO(result.body)) as archive:
             expected=generation.get_generation(self.project,self.generation)

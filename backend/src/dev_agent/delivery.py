@@ -58,6 +58,10 @@ def recover(db):
 
 
 def passed_verification(db, source):
+    run = db.execute("SELECT * FROM execution_run WHERE generation_id=%s ORDER BY created_at DESC,id DESC LIMIT 1",
+                     (source['id'],)).fetchone()
+    if not run or run['status'] != 'completed' or run['exit_code'] != 0 or run['stage'] != 'tests':
+        raise HTTPException(409, '현재 코드의 빌드·기동·생성 테스트 실행이 통과해야 합니다.')
     session = db.execute("""SELECT * FROM verification_session WHERE current_generation_id=%s
         ORDER BY created_at DESC,id DESC LIMIT 1""", (source['id'],)).fetchone()
     if not session or session['status'] != 'passed' or session['error']:
@@ -182,6 +186,8 @@ def bundle(project_id: int, generation_id: UUID):
             evidence = verification.detail(project_id,generation_id,state['verification_id'])
             # Public evidence only, never worker tokens or private environment settings.
             evidence.pop('token',None)
+            run = db.execute('SELECT * FROM execution_run WHERE generation_id=%s ORDER BY created_at DESC,id DESC LIMIT 1', (generation_id,)).fetchone()
+            evidence['execution'] = execution.public(run)
             output = io.BytesIO()
             with zipfile.ZipFile(output,'w',zipfile.ZIP_DEFLATED) as archive:
                 for name,text in source['files'].items():

@@ -46,6 +46,8 @@ FastAPI 상태 API, React 상태 화면, PostgreSQL의 최소 실행 기반을 �
 
 [기능 완성 우선 로드맵](docs/planning/one-week-roadmap.md)에 현재 구현 상태, 역할 배정 없는 일차별 구현·확인 목록, 완료 조건과 후속 범위를 기록합니다. 실제 검증 증거가 생기면 해당 항목과 작업 기록을 연결합니다.
 
+다음 작업은 [새 1주 계획](docs/planning/next-week-roadmap.md)의 잔여 장애 정리와 UI·저장·API·복합 앱 평가 순서로 진행합니다.
+
 ## 인터뷰 결정사항
 
 구현 작업은 [AGENTS.md](AGENTS.md)를 진입점으로 시작합니다. [핵심 설계 결정](docs/planning/core-decisions.md)에 문서 기반 에이전트 협업 원칙, 변경 권한, 구현 시 확인할 검사 기준을 기록합니다. 핵심 원칙 변경은 사용자 확인이 필요하며 세부 구현은 자율적으로 선택합니다.

@@ -83,7 +83,7 @@ for runtime in python-3.12-stdlib node-22-stdlib; do
   "${compose[@]}" exec -T backend python tests/execution_http_probe.py http://frontend read "$runtime" < "$scratch/$runtime.json"
 done
 for runtime in python-3.12-stdlib node-22-stdlib; do
-  "${compose[@]}" exec -T backend python tests/verification_http_probe.py http://frontend read < "$scratch/verification-$runtime.json"
+  "${compose[@]}" exec -T backend python tests/verification_http_probe.py http://frontend delivered < "$scratch/verification-$runtime.json"
 done
 rm -rf "$scratch"
 echo "PASS: requirement drafts, interview storage, model boundaries, concurrency, HTTP and recreation ($mode)"
