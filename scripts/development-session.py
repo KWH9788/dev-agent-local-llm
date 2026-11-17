@@ -11,6 +11,10 @@ def main():
     root = Path(__file__).resolve().parent.parent
     os.chdir(root)
     os.umask(0o077)
+    # Compose files live below the checkout; all child workers need the root settings.
+    environment_file = root / ".env"
+    if environment_file.is_file() and "COMPOSE_ENV_FILES" not in os.environ:
+        os.environ["COMPOSE_ENV_FILES"] = str(environment_file)
     workspace = root / 'workspace'
     workspace.mkdir(exist_ok=True)
     with (workspace / '.development-session.lock').open('a') as lock:

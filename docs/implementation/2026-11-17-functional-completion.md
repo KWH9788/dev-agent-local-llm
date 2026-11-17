@@ -16,7 +16,9 @@ DEV-001에 따라 온라인 운영 준비를 현재 완료 조건에서 제외�
 
 - 고정 Python 이미지의 Docker 검사 `python /source/tests/e2e/development_session.py`: 종료 0. 통합 시작·중복 세션 거부·Compose 실패·작업자 실패·종료 후 작업자 제거·데이터 서비스 보존을 확인했다.
 - 문서 구조 검사, `git diff --check`, 셸·Python 구문 검사: 종료 0.
-- 실제 Docker Compose의 Python·Node 앱 예약 및 독립 검사→수정→재검사는 필수 interview-runtime CI에 연결했다. 현재 결과 확인 전이며 통과로 기록하지 않는다.
+- 실제 Docker Compose의 Python·Node 앱 예약 및 독립 검사→수정→재검사는 필수 interview-runtime CI에 연결했다. PR #33의 필수 검사 6개가 성공했고 두 런타임의 자동 처리와 재기동 후 결과 보존을 확인했다.
+
+- 실제 8080 반영은 80a9bcc이며 브라우저·API·DB·기존 데이터 보존 검사를 통과했다. 개발 세션은 Compose가 루트 .env를 찾지 못해 시작에 실패했다. 루트 설정 파일 경로를 COMPOSE_ENV_FILES로 지정해 모든 자식 작업자에게 전달하도록 보완한다. 비밀값은 읽거나 로그에 출력하지 않는다.
 
 ## 미완료 및 열린 질문
 
