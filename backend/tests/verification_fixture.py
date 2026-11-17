@@ -52,10 +52,37 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     HTTPServer(("127.0.0.1", 8080), Handler).serve_forever()
 '''
-FILES = {"app.py": APP, "test_app.py": "import unittest\n", "README.md": "합성 HTTP 검사 앱"}
+PYTHON_TEST = """import http.client, json, socket, subprocess, sys, time, unittest
+class Contract(unittest.TestCase):
+    def test_approved_responses(self):
+        process = subprocess.Popen([sys.executable, 'app.py'])
+        try:
+            for attempt in range(80):
+                try:
+                    with socket.create_connection(('127.0.0.1',8080), timeout=.2): break
+                except OSError: time.sleep(.1)
+            else: self.fail('app did not start')
+            for method, headers, body, status, expected in (
+                ('GET', {'X-API-Key':'demo-key'}, None, 200, {'notes':[]}),
+                ('GET', {}, None, 401, {}),
+                ('POST', {'X-API-Key':'demo-key','Content-Type':'application/json'}, {'title':''}, 400, {}),
+                ('POST', {'X-API-Key':'demo-key','Content-Type':'application/json'}, {'title':'x'*101}, 400, {})):
+                client=http.client.HTTPConnection('127.0.0.1',8080,timeout=3)
+                client.request(method,'/notes',body=json.dumps(body) if body is not None else None,headers=headers)
+                response=client.getresponse()
+                self.assertEqual(response.status,status)
+                self.assertTrue(response.getheader('Content-Type','').startswith('application/json'))
+                self.assertEqual(json.loads(response.read()),expected)
+                client.close()
+        finally:
+            process.terminate()
+            process.wait(timeout=3)
+"""
+FILES = {"app.py": APP, "test_app.py": PYTHON_TEST, "README.md": "합성 HTTP 검사 앱"}
 IMPLEMENTATION = {"runtime": "python-3.12-stdlib", "reason": "승인된 메모 HTTP API를 표준 라이브러리로 구현"}
 FIXED_FILES = {**FILES, "app.py": APP.replace("self.send_error(401)", "self.send_json(401, {})").replace("self.send_error(400)", "self.send_json(400, {})")}
 NODE_APP = '''import http from 'node:http';
+import {fileURLToPath} from 'node:url';
 const server = http.createServer((request, response) => {
   if (request.method === 'POST' && request.headers['x-api-key'] === 'demo-key') {
     let data = '';
@@ -72,9 +99,36 @@ const server = http.createServer((request, response) => {
   response.writeHead(status, {'Content-Type': status === 200 ? 'application/json' : 'text/html'});
   response.end(status === 200 ? JSON.stringify({notes: []}) : '<html>error</html>');
 });
-server.listen(8080, '127.0.0.1');
+if (process.argv[1] === fileURLToPath(import.meta.url)) server.listen(8080, '127.0.0.1');
 '''
-NODE_FILES = {"app.mjs": NODE_APP, "test_app.mjs": "export {};", "README.md": "합성 Node HTTP 검사 앱"}
+NODE_TEST = """import test from 'node:test';
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+test('approved HTTP responses', {timeout:12000}, async () => {
+  const child=spawn(process.execPath,['app.mjs']);
+  try {
+    let ready=false;
+    for(let i=0;i<60;i++) {
+      try { await fetch('http://127.0.0.1:8080/notes',{signal:AbortSignal.timeout(500)}); ready=true; break; }
+      catch { await new Promise(resolve=>setTimeout(resolve,100)); }
+    }
+    assert.ok(ready);
+    for(const [method,headers,body,status,expected] of [
+      ['GET',{'X-API-Key':'demo-key'},undefined,200,{notes:[]}],
+      ['GET',{},undefined,401,{}],
+      ['POST',{'X-API-Key':'demo-key','Content-Type':'application/json'},{title:''},400,{}],
+      ['POST',{'X-API-Key':'demo-key','Content-Type':'application/json'},{title:'x'.repeat(101)},400,{}]
+    ]) {
+      const response=await fetch('http://127.0.0.1:8080/notes',{method,headers,body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(2000)});
+      assert.equal(response.status,status);
+      assert.ok(response.headers.get('content-type').startsWith('application/json'));
+      assert.deepEqual(await response.json(),expected);
+    }
+  } finally { const exited=once(child,'exit'); child.kill('SIGKILL'); await exited; }
+});
+"""
+NODE_FILES = {"app.mjs": NODE_APP, "test_app.mjs": NODE_TEST, "README.md": "합성 Node HTTP 검사 앱"}
 NODE_FIXED = {**NODE_FILES, "app.mjs": NODE_APP.replace("status === 200 ? 'application/json' : 'text/html'", "'application/json'").replace("'text/html'", "'application/json'").replace("'<html>error</html>'", "'{}'")}
 NODE_IMPLEMENTATION = {"runtime": "node-22-stdlib", "reason": "승인된 메모 HTTP API를 Node 표준 라이브러리로 구현"}
 

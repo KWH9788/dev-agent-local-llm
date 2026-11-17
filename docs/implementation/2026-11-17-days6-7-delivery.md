@@ -19,6 +19,7 @@ PURPOSE-001·DEV-001에 따라 별도 관리자 없이 직접 앱 확인과 결�
 - 실제 Python/Node 임시 미리보기·HTTP·최종 확인·ZIP·재기동 보존은 필수 CI에 연결해 확인 중이다.
 - 지정 모델의 기존 자연어 101자 회귀 실기는 코드 생성 뒤 검사 계획에서 `REQ-001:2: approved 101-character request and expected status are missing`으로 실패했다. 누락을 통과로 바꾸거나 재시도를 반복하지 않았다. 기존 개발 회귀 자료이며 독립/블라인드 평가로 주장하지 않는다. 고객 데이터 쓰기는 없었으며 DGX `/home/data/dev-agent-deployments/day5-live-regression.TMKqKv/model.log`에 보존했다.
 - 로컬 전용 DB의 실제 제한 컨테이너 미리보기에서 HTTP 200 JSON 응답과 브라우저 opaque-origin 사전 요청 HTTP 204를 확인했다. 브라우저 동작 전체 검증으로 확대하지 않는다.
+- 최초 통합 CI는 기존 HTTP 비교 자료에 생성 테스트가 없고 Node import 시 서버가 실행돼 최종 승인 전 실행 단계에서 실패했다. 판정 기준은 유지하고 내부 비교 자료에 실제 HTTP 테스트와 import 시작 조건을 추가했다. 실제 제한 컨테이너에서 Python/Node 각각 정상 앱은 빌드·기동·테스트 통과, 원래 응답 결함 앱은 테스트 실패를 확인했다(모든 기대 판별 일치).
 - 다음 1주 계획은 UI·브라우저 독립 검사·저장·외부 API·복합 기능의 실행 능력 확장을 중심으로 작성했다.
 
 ## 미완료 및 열린 질문

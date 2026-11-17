@@ -38,7 +38,11 @@ verification=request(root+'/verifications/'+fixture['session_id'])
 generation=verification['current_generation_id']
 current=f"/api/projects/{fixture['project_id']}/generations/{generation}"
 run=request(current+'/runs',{'request_id':str(uuid4())})
-wait_until(lambda: request(current+'/runs/'+run['id'])['status']=='completed')
+def execution_complete():
+    state=request(current+'/runs/'+run['id'])
+    assert state['status']!='failed', state
+    return state['status']=='completed'
+wait_until(execution_complete)
 path=current+'/delivery'
 try:
     request(path+'/bundle',raw=True)
