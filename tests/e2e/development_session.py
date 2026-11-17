@@ -19,7 +19,7 @@ with tempfile.TemporaryDirectory() as scratch:
     docker = binary / 'docker'
     docker.write_text('#!/bin/sh\n[ "$COMPOSE_ENV_FILES" = "$TEST_ROOT/.env" ] || exit 9\necho "$@" >> "$TEST_ROOT/docker.log"\nexit "${DOCKER_EXIT:-0}"\n')
     docker.chmod(0o755)
-    for name in ('execution', 'verification'):
+    for name in ('execution', 'verification', 'preview'):
         (scripts / f'{name}-worker.sh').write_text(
             f'#!/bin/sh\necho $$ > "$TEST_ROOT/{name}.pid"\n'
             '[ "$COMPOSE_ENV_FILES" = "$TEST_ROOT/.env" ] || exit 9\n'
@@ -34,19 +34,19 @@ with tempfile.TemporaryDirectory() as scratch:
     with (root / 'output.log').open('w+') as log:
         process = subprocess.Popen(command, env=env, stdout=log, stderr=log)
         try:
-            wait_until(lambda: all((root / f'{name}.pid').exists() for name in ('execution', 'verification')))
+            wait_until(lambda: all((root / f'{name}.pid').exists() for name in ('execution', 'verification', 'preview')))
             duplicate = subprocess.run(command, env=env, capture_output=True, timeout=10)
             assert duplicate.returncode != 0 and b'already running' in duplicate.stderr
             assert len((root / 'docker.log').read_text().splitlines()) == 1
             process.send_signal(signal.SIGTERM)
             assert process.wait(timeout=30) == 0
-            for name in ('execution', 'verification'):
+            for name in ('execution', 'verification', 'preview'):
                 pid = int((root / f'{name}.pid').read_text())
                 assert not Path(f'/proc/{pid}').exists(), 'Worker survived session termination'
             assert 'down' not in (root / 'docker.log').read_text()
             failed = subprocess.run(command, env={**env, 'DOCKER_EXIT':'7'}, capture_output=True, timeout=10)
             assert failed.returncode == 7
-            for name in ('execution', 'verification'):
+            for name in ('execution', 'verification', 'preview'):
                 (root / f'{name}.pid').unlink()
             process = subprocess.Popen(command, env=env, stdout=log, stderr=log)
             wait_until(lambda: (root / 'verification.pid').exists())

@@ -1,0 +1,177 @@
+"""Trusted development-only preview gateway; generated code has no host network or credentials."""
+import base64
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import ipaddress
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import threading
+import time
+from uuid import UUID
+
+ROOT=Path(__file__).resolve().parent.parent
+PYTHON='python:3.12-slim-bookworm@sha256:34386ef0cb081344d7ec1c103ba398e6e9f64e9ab3a1509accc92a4e24a07258'
+NODE='node:22-bookworm-slim@sha256:c3de60bf2f9dd0ac6370e6117950ff62d6e339527e7472301c9c78a017978392'
+COMPOSE=['docker','compose','-f',str(ROOT/'infra/compose/compose.yaml')]
+stop=threading.Event()
+
+
+def run(command, data=None, timeout=20):
+    result=subprocess.run(command,input=json.dumps(data).encode() if data is not None else None,
+                          stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=timeout,check=True)
+    return result.stdout.decode()
+
+
+def cli(action, identifier=None, token=None, data=None):
+    args=[action]+([str(identifier)] if identifier else [])+([str(token)] if token else [])
+    return json.loads(run(COMPOSE+['exec','-T','backend','python','-m','dev_agent.delivery']+args,data or {}))
+
+
+def settings():
+    values={}
+    path=ROOT/'.env'
+    if path.exists():
+        for line in path.read_text().splitlines():
+            key,sep,value=line.partition('=')
+            if sep and key in ('BIND_ADDRESS','PREVIEW_PORT'):
+                values[key]=value.strip().strip('\"\'')
+    bind=os.environ.get('BIND_ADDRESS',values.get('BIND_ADDRESS','127.0.0.1'))
+    ipaddress.ip_address(bind)
+    port=int(os.environ.get('PREVIEW_PORT',values.get('PREVIEW_PORT','8089')))
+    if not 1024<=port<=65535:
+        raise ValueError('Invalid PREVIEW_PORT')
+    return bind,port
+
+
+def serve(identifier, output, bind, port):
+    artifact=cli('claim',identifier)
+    if not artifact:
+        return
+    token=artifact['preview']['token']
+    app=observer=None
+    server=None
+    active=threading.Event()
+    slots=threading.BoundedSemaphore(4)
+    restricted=['--read-only','--cap-drop','ALL','--security-opt','no-new-privileges',
+                '--pids-limit','64','--memory','256m','--memory-swap','256m','--cpus','1',
+                '--user',f'{os.getuid()}:{os.getgid()}',
+                '--tmpfs','/tmp:rw,nosuid,nodev,noexec,size=32m']
+    try:
+        output.mkdir(parents=True,exist_ok=False)
+        (output/'generation.json').write_text(json.dumps(artifact,default=str))
+        # The extractor checks every filename and SHA256 without running customer code.
+        runtime=run(['docker','run','--rm','-i','--network','none',*restricted,
+            '-v',f'{ROOT}/scripts/extract-generated.py:/extract.py:ro',
+            '-v',f'{ROOT}/backend/src/dev_agent/artifacts.py:/artifacts.py:ro',
+            '--entrypoint','python',PYTHON,'/extract.py','--runtime'],artifact).strip()
+        run(['docker','run','--rm','-i','--network','none',*restricted,
+            '-v',f'{ROOT}/scripts/extract-generated.py:/extract.py:ro',
+            '-v',f'{ROOT}/backend/src/dev_agent/artifacts.py:/artifacts.py:ro',
+            '-v',f'{output}:/output','--entrypoint','python',PYTHON,'/extract.py'],artifact)
+        image,executable,name=(PYTHON,'python','app.py') if runtime=='python-3.12-stdlib' else (NODE,'node','app.mjs')
+        run(['docker','image','inspect',image])
+        app=run(['docker','create','--network','none',*restricted,'-e','PYTHONDONTWRITEBYTECODE=1',
+                 '-v',f'{output/name}:/app/{name}:ro','--workdir','/app','--entrypoint',executable,image,name]).strip()
+        run(['docker','start',app])
+        observer=run(['docker','run','-d','--network',f'container:{app}',*restricted,
+                      '-v',f'{ROOT}/scripts/preview-request.py:/request.py:ro',
+                      '--entrypoint','python',PYTHON,'-c','import time; time.sleep(1900)']).strip()
+
+        def request(method,path,body=b'',headers=None):
+            return json.loads(run(['docker','exec','-i',observer,'python','/request.py'],
+                                  {'method':method,'path':path,'body':base64.b64encode(body).decode(),
+                                   'headers':headers or {}},timeout=8))
+
+        for attempt in range(20):
+            if stop.is_set():
+                return
+            cli('heartbeat',identifier,token)
+            try:
+                request('GET','/')
+                break
+            except (subprocess.SubprocessError,ValueError):
+                time.sleep(1)
+        else:
+            raise RuntimeError('Preview app did not start on loopback port 8080')
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_request(self):
+                if not active.is_set() or not slots.acquire(blocking=False):
+                    self.send_error(503)
+                    return
+                try:
+                    path=self.path
+                    length=int(self.headers.get('Content-Length','0'))
+                    if (not path.startswith('/') or path.startswith('//') or len(path)>2000
+                            or not 0<=length<=65536 or self.headers.get('Transfer-Encoding')):
+                        self.send_error(400)
+                        return
+                    value=request(self.command,path,self.rfile.read(length),dict(self.headers))
+                    raw=base64.b64decode(value['body'])
+                    if any(c in value['content_type'] for c in ('\r','\n')):
+                        raise ValueError('Invalid content type')
+                    self.send_response(value['status'])
+                    self.send_header('Content-Type',value['content_type'])
+                    self.send_header('Content-Length',str(len(raw)))
+                    self.send_header('Cache-Control','no-store')
+                    self.send_header('X-Content-Type-Options','nosniff')
+                    # Separate origin and opaque document: customer scripts cannot access the development app.
+                    self.send_header('Content-Security-Policy',"sandbox allow-scripts allow-forms; default-src 'none'; script-src 'unsafe-inline' 'self'; style-src 'unsafe-inline' 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'")
+                    self.end_headers()
+                    if self.command!='HEAD':
+                        self.wfile.write(raw)
+                    cli('observed',identifier,token)
+                except (OSError,ValueError,subprocess.SubprocessError):
+                    self.send_error(502,'Preview request failed')
+                finally:
+                    slots.release()
+            do_GET=do_POST=do_PUT=do_PATCH=do_DELETE=do_HEAD=do_OPTIONS=do_request
+            def log_message(self,*args):
+                pass
+
+        server=ThreadingHTTPServer((bind,port),Handler)
+        server.daemon_threads=True
+        active.set()
+        thread=threading.Thread(target=server.serve_forever,daemon=True)
+        thread.start()
+        cli('ready',identifier,token,{'port':port})
+        while not stop.wait(2):
+            if not cli('heartbeat',identifier,token):
+                break
+            if run(['docker','inspect','--format','{{.State.Running}}',app]).strip()!='true':
+                raise RuntimeError('Preview app exited')
+    except (OSError,ValueError,RuntimeError,subprocess.SubprocessError) as error:
+        cli('failed',identifier,token,{'error':str(error)[:1000]})
+    finally:
+        active.clear()
+        if server:
+            server.shutdown()
+            server.server_close()
+        for container in (observer,app):
+            if container:
+                subprocess.run(['docker','rm','-f',container],capture_output=True,timeout=15)
+        cli('failed',identifier,token,{'error':'preview_session_stopped'})
+
+
+def main():
+    os.chdir(ROOT)
+    os.umask(0o077)
+    bind,port=settings()
+    output=Path(sys.argv[1]).resolve()
+    output.mkdir(parents=True,exist_ok=True)
+    signal.signal(signal.SIGTERM,lambda *_:stop.set())
+    signal.signal(signal.SIGINT,lambda *_:stop.set())
+    while not stop.is_set():
+        identifier=cli('next')
+        if identifier:
+            UUID(identifier)
+            serve(identifier,output/identifier,bind,port)
+        else:
+            stop.wait(2)
+
+
+if __name__=='__main__':
+    main()
