@@ -64,6 +64,18 @@ class CodeGenerationTests(unittest.TestCase):
         self.assertEqual(stored["document_version"], self.document["version"])
         client.assert_called_once_with(stored["document"])
 
+    def test_ui_assets_are_stored_and_hashed_with_the_generation(self):
+        import hashlib
+        from test_ui_assets import AssetTests
+        self.approve()
+        generation.start(self.project,self.data,BackgroundTasks())
+        files=AssetTests().files()
+        with patch.object(code_model,'generate_artifact',return_value=(files,None)):
+            generation.generate_in_background(self.request_id)
+        stored=generation.get_generation(self.project,self.request_id)
+        self.assertEqual(stored['files'],files)
+        self.assertEqual(stored['files_sha256'],{name:hashlib.sha256(value.encode()).hexdigest() for name,value in files.items()})
+
     def test_new_conversation_invalidates_earlier_approval(self):
         self.approve()
         with patch.object(model, "generate", return_value="확인했습니다"):

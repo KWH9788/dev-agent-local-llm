@@ -52,7 +52,7 @@ export default function CodeGeneration({ projectId, document, available, disable
   }
   return <div className="approval-action">
     <h3>코드 생성</h3>
-    <p className="muted">승인 문서에 따라 Python 또는 Node 표준 라이브러리 환경을 선택해 앱과 테스트를 생성합니다. 현재 실행 환경은 메모리 내 저장을 지원합니다.</p>
+    <p className="muted">승인 문서에 따라 Python 또는 Node 표준 라이브러리 환경으로 앱·테스트와 HTML·CSS·JS 화면을 생성합니다. 현재는 메모리 내 상태를 지원합니다.</p>
     {!available && <p className="muted">현재 개발 기준이 아닌 문서의 결과는 이전 생성 기록입니다.</p>}
     <button type="button" disabled={!available || disabled || pending || sending} onClick={start}>
       {pending || sending ? '코드 생성 중…' : '승인 문서로 코드 생성'}
@@ -62,6 +62,7 @@ export default function CodeGeneration({ projectId, document, available, disable
       <p>문서 v{row.document_version} · {row.status === 'pending' ? '생성 중' : row.status === 'completed' ? '생성됨' : `생성 실패: ${failureMessages[row.error] ?? '오류를 확인하세요.'}`}</p>
       {row.status === 'completed' && <>
         <p>기술 선택 · {row.implementation?.runtime ?? '기존 Python 생성본'}</p>
+        {row.implementation?.interface && <p>앱 형식 · {row.implementation.interface === 'http-api' ? 'HTTP API' : '웹 화면 (HTML·CSS·JS)'}</p>}
         <p>{row.implementation?.reason ?? '기술 선택 이유가 기록되기 전의 생성본입니다.'}</p>
         <button type="button" className="secondary" onClick={() => download(row.id)}>생성 파일 다운로드</button>
         <ExecutionRuns projectId={projectId} generation={row} available={available} disabled={disabled || pending || sending} />

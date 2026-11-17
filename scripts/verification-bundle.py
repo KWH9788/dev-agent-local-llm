@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 from uuid import UUID
 
-from artifacts import validate
+from artifacts import application_files, validate
 from verification_plan import digest, materialize_case, validate as validate_plan
 
 manifest = json.load(sys.stdin)
@@ -25,8 +25,10 @@ action = sys.argv[1]
 if action == "runtime":
     print(runtime)
 elif action == "extract":
-    name = "app.py" if runtime == "python-3.12-stdlib" else "app.mjs"
-    (Path("/output") / name).write_text(generation["files"][name], encoding="utf-8")
+    for name,text in application_files(generation['files'],runtime).items():
+        path=Path('/output/application')/name
+        path.parent.mkdir(parents=True,exist_ok=True)
+        path.write_text(text,encoding='utf-8')
 elif action == "count":
     print(len(plan["cases"]))
 elif action == "case":

@@ -4,7 +4,7 @@ import json
 import sys
 from pathlib import Path
 from uuid import UUID, uuid4
-from artifacts import RUNTIMES, validate
+from artifacts import RUNTIMES, application_files, validate
 
 result = json.load(sys.stdin)
 files = result.get("files")
@@ -24,7 +24,8 @@ if (not ids or len(ids) != len(requirements) or any(not isinstance(item, str) or
 hashes = {name: hashlib.sha256(text.encode("utf-8")).hexdigest() for name, text in files.items()}
 if result.get("files_sha256") != hashes:
     raise SystemExit("File content does not match the recorded hashes")
-if len(sys.argv) > 1:
+application_only = len(sys.argv)>1 and sys.argv[1]=='--application'
+if len(sys.argv) > 1 and not application_only:
     if sys.argv[1] == "--runtime":
         print(runtime)
     elif sys.argv[1] == "--token":
@@ -32,12 +33,16 @@ if len(sys.argv) > 1:
     else:
         raise SystemExit("Unknown artifact query")
     raise SystemExit(0)
-output = Path("/output")
-for name, text in files.items():
+output = Path('/output/application') if application_only else Path('/output')
+output.mkdir(parents=True,exist_ok=True)
+for name, text in (application_files(files,runtime) if application_only else files).items():
     content = text.encode("utf-8")
     path = output / name
+    path.parent.mkdir(parents=True,exist_ok=True)
     path.write_bytes(content)
     path.chmod(0o600)
+if application_only:
+    raise SystemExit(0)
 metadata = {"check_id": str(uuid4()), "generation_id": result["id"], "project_id": result["project_id"],
             "document_id": result["document_id"], "document_version": result["document_version"],
             "requirement_ids": ids,

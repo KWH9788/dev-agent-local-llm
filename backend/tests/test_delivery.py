@@ -121,3 +121,27 @@ class DeliveryTests(unittest.TestCase):
             db.execute("UPDATE app_preview SET heartbeat=now()-interval '1 minute' WHERE id=%s",(preview['id'],))
         self.assertEqual(delivery.review(self.project,self.generation)['previews'][0]['status'],'failed')
         self.assertIsNone(delivery.worker('ready',preview['id'],token,{'port':18089}))
+
+    def test_assets_are_in_zip_and_changes_invalidate_verification_and_confirmation(self):
+        import hashlib
+        from psycopg.types.json import Jsonb
+        source=generation.get_generation(self.project,self.generation)
+        files={**source['files'],'static/index.html':'<h1>Asset</h1>','static/main.css':'body{color:green}'}
+        hashes=lambda:{name:hashlib.sha256(value.encode()).hexdigest() for name,value in files.items()}
+        with interview.connection() as db:
+            db.execute('UPDATE code_generation SET files=%s,files_sha256=%s WHERE id=%s',
+                       (Jsonb(files),Jsonb(hashes()),self.generation))
+        self.verified()
+        preview,token=self.preview()
+        delivery.worker('observed',preview['id'],token)
+        delivery.approve(self.project,self.generation,self.approval(preview))
+        with zipfile.ZipFile(io.BytesIO(delivery.bundle(self.project,self.generation).body)) as archive:
+            self.assertEqual(archive.read('app/static/main.css').decode(),files['static/main.css'])
+            self.assertEqual(json.loads(archive.read('manifest.json'))['files_sha256'],hashes())
+        files['static/main.css']='body{color:red}'
+        with interview.connection() as db:
+            db.execute('UPDATE code_generation SET files=%s WHERE id=%s',(Jsonb(files),self.generation))
+        self.denied(lambda:delivery.bundle(self.project,self.generation))
+        with interview.connection() as db:
+            db.execute('UPDATE code_generation SET files_sha256=%s WHERE id=%s',(Jsonb(hashes()),self.generation))
+        self.denied(lambda:delivery.bundle(self.project,self.generation))

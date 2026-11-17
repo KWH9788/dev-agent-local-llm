@@ -1,5 +1,8 @@
 """Supported generated application formats and fixed execution commands."""
 
+import re
+from pathlib import PurePosixPath
+
 RUNTIMES = {
     "python-3.12-stdlib": {
         "files": {"app.py", "test_app.py", "README.md"},
@@ -19,15 +22,43 @@ RUNTIMES = {
 def validate(files, implementation):
     runtime = "python-3.12-stdlib"
     if implementation is not None:
-        if (not isinstance(implementation, dict) or set(implementation) != {"runtime", "reason"}
+        if (not isinstance(implementation, dict) or set(implementation) not in ({"runtime", "reason"},{'runtime','reason','interface'})
                 or not isinstance(implementation["reason"], str)
                 or not 1 <= len(implementation["reason"].strip()) <= 4000):
             raise ValueError("Invalid implementation decision")
+        if 'interface' in implementation and implementation['interface'] not in ('browser-ui','browser-static','http-api'):
+            raise ValueError('Unsupported application interface')
         runtime = implementation["runtime"]
     if not isinstance(runtime, str) or runtime not in RUNTIMES:
         raise ValueError("Unsupported runtime")
-    if (not isinstance(files, dict) or set(files) != RUNTIMES[runtime]["files"]
+    if (not isinstance(files, dict) or not RUNTIMES[runtime]["files"].issubset(files)
+            or len(files) > 23
             or any(not isinstance(value, str) or not value.strip() or len(value) > 50000
-                   for value in files.values())):
+                   for value in files.values())
+            or sum(len(value.encode('utf-8')) for value in files.values()) > 500000):
         raise ValueError("Invalid generated files")
+    for name in set(files) - RUNTIMES[runtime]['files']:
+        if not static_path(name):
+            raise ValueError('Only HTML, CSS and JS files below static/ are supported')
+        if any(str(parent) in files for parent in PurePosixPath(name).parents):
+            raise ValueError('A generated file cannot also be a directory')
+    if implementation and implementation.get('interface') in ('browser-ui','browser-static') and 'static/index.html' not in files:
+        raise ValueError('A browser UI requires static/index.html')
+    if implementation and implementation.get('interface')=='browser-static' and runtime!='python-3.12-stdlib':
+        raise ValueError('The provided static host uses Python 3.12')
     return runtime
+
+
+def static_path(name):
+    if not isinstance(name,str) or len(name)>200:
+        return False
+    path=PurePosixPath(name)
+    return (len(path.parts)>=2 and path.parts[0]=='static' and str(path)==name
+            and path.suffix in ('.html','.css','.js')
+            and all(re.fullmatch(r'[A-Za-z0-9_-][A-Za-z0-9_.-]*',part) and part not in ('.','..')
+                    for part in path.parts[1:]))
+
+
+def application_files(files, runtime):
+    entry='app.py' if runtime=='python-3.12-stdlib' else 'app.mjs'
+    return {name:value for name,value in files.items() if name==entry or static_path(name)}
