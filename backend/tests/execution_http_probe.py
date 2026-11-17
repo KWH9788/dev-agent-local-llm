@@ -57,7 +57,8 @@ test('memory bounded',()=>assert.ok(Number(readFileSync('/sys/fs/cgroup/memory.m
     payload = {"request_id": str(uuid4())}
     row = request(path, payload)
     assert row["status"] == "queued" and "token" not in row
-    assert request(path, payload) == row
+    replay = request(path, payload)
+    assert replay["id"] == row["id"] and replay["generation_id"] == row["generation_id"]
     print(json.dumps({"path": path, "run_id": row["id"]}))
 else:
     fixture = json.load(sys.stdin)

@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api, jsonRequest } from './api.js';
 import { newRequestId } from './request-id.js';
 
-const stages = { queued: '실행기 연결 대기', preparing: '실행 준비', build: '빌드 검사', startup: '앱 기동 검사', tests: '생성 테스트 실행' };
+const stages = { queued: '실행 대기', preparing: '실행 준비', build: '빌드 검사', startup: '앱 기동 검사', tests: '생성 테스트 실행' };
 const errors = { cancelled: '예약을 취소했습니다.', worker_timeout: '실행기 응답 시간이 초과됐습니다.', stale_generation: '현재 승인본과 다른 생성 파일입니다.' };
 
 export default function ExecutionRuns({ projectId, generation, available, disabled }) {
@@ -62,7 +62,7 @@ export default function ExecutionRuns({ projectId, generation, available, disabl
       <p role="status">{detail.status === 'completed' ? '생성 테스트 통과' : detail.status === 'failed' ? '실행 실패' : stages[detail.stage]}
         {detail.exit_code !== null && ` · 종료 코드 ${detail.exit_code}`}</p>
       {detail.error && <p className="failure">{errors[detail.error] ?? detail.error}</p>}
-      {detail.status === 'queued' && <><p>운영자의 실행기 연결을 기다리고 있습니다.</p>
+      {detail.status === 'queued' && <><p>실행을 기다리고 있습니다. 개발 세션이 실행 중이면 자동으로 진행됩니다.</p>
         <button type="button" disabled={busy} onClick={cancel}>예약 취소</button></>}
       <details><summary>최신 빌드·실행 로그</summary><pre className="execution-log">{detail.log || '실행 로그 대기 중'}</pre></details>
     </>}
@@ -70,6 +70,6 @@ export default function ExecutionRuns({ projectId, generation, available, disabl
       {new Date(row.created_at).toLocaleString()} · {row.status} · {row.exit_code ?? '실행 전'}
       <button type="button" className="secondary" onClick={() => download(row.id)}>로그 다운로드</button>
     </p>)}</details>}
-    <p className="muted">생성 테스트 결과의 요구사항별 검토와 운영자 앱 확인이 필요합니다.</p>
+    <p className="muted">생성 테스트 결과의 요구사항별 검토와 직접 앱 확인이 필요합니다.</p>
   </section>;
 }

@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api, jsonRequest } from './api.js';
 import { newRequestId } from './request-id.js';
 
-const labels = { queued: '독립 검사 대기', running: '독립 검사 중', repair_queued: '자동 수정 대기', repairing: '코드 수정 중', passed: '자동 검사 통과 · 운영자 확인 필요', held: '보류 · 운영자 도움 필요' };
+const labels = { queued: '독립 검사 대기', running: '독립 검사 중', repair_queued: '자동 수정 대기', repairing: '코드 수정 중', passed: '자동 검사 통과 · 직접 확인 필요', held: '보류 · 확인 필요' };
 
 export default function VerificationRuns({ projectId, generation, available, disabled }) {
   const base = `/api/projects/${projectId}/generations/${generation.id}/verifications`;
@@ -57,7 +57,7 @@ export default function VerificationRuns({ projectId, generation, available, dis
       {record.help && <p className="failure">{record.help}</p>}
       {record.error && <p className="failure">{record.error}</p>}
       {['queued', 'repair_queued'].includes(record.status) && <>
-        <p>운영자의 검증 실행기 연결을 기다립니다.</p><button type="button" disabled={busy} onClick={cancel}>예약 취소</button>
+        <p>검증을 기다리고 있습니다. 개발 세션이 실행 중이면 자동으로 진행됩니다.</p><button type="button" disabled={busy} onClick={cancel}>예약 취소</button>
       </>}
       {record.attempts.map(attempt => <details key={attempt.id}>
         <summary>검사 {new Date(attempt.created_at).toLocaleString()} · {attempt.status}</summary>
@@ -75,6 +75,6 @@ export default function VerificationRuns({ projectId, generation, available, dis
       {record.repairs.map(repair => <p key={repair.id}>수정 {JSON.stringify(repair.issue_counts)} · {repair.status} · 생성본 {repair.generation_id}{repair.error && ` · ${repair.error}`}</p>)}
       <button type="button" className="secondary" onClick={download}>검증·결함·수정 기록 다운로드</button>
     </>}
-    <p className="muted">자동 검사 통과 후에도 운영자의 실제 앱 확인과 납품 승인이 필요합니다.</p>
+    <p className="muted">자동 검사 통과 후에도 직접 앱 확인과 최종 승인이 필요합니다.</p>
   </section>;
 }
