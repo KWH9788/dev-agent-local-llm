@@ -34,6 +34,7 @@ docker run --rm -v "$PWD:/source:ro" python:3.12-slim-bookworm@sha256:34386ef0cb
 "${compose[@]}" exec -T backend python -m unittest discover -s tests -p test_requirements.py -v
 "${compose[@]}" exec -T backend python -m unittest discover -s tests -p test_approval.py -v
 "${compose[@]}" exec -T backend python -m unittest discover -s tests -p test_generation.py -v
+"${compose[@]}" exec -T backend python -m unittest discover -s tests -p test_ui_assets.py -v
 "${compose[@]}" exec -T backend python -m unittest discover -s tests -p test_execution.py -v
 "${compose[@]}" exec -T backend python -m unittest discover -s tests -p test_verification.py -v
 "${compose[@]}" exec -T backend python -m unittest discover -s tests -p test_day1.py -v
@@ -75,6 +76,7 @@ for runtime in python-3.12-stdlib node-22-stdlib; do
 done
 "${compose[@]}" exec -T backend python tests/execution_repair_http_probe.py http://frontend seed python-3.12-stdlib verify > "$scratch/repair-build.json"
 wait_probe "${compose[@]}" exec -T backend python tests/execution_repair_http_probe.py http://frontend read python-3.12-stdlib < "$scratch/repair-build.json"
+docker build -t dev-agent-browser-test:1.56.0 -f infra/tests/browser.Dockerfile .
 for runtime in python-3.12-stdlib node-22-stdlib; do
   python3 tests/e2e/delivery_docker.py "$scratch/verification-$runtime.json"
 done

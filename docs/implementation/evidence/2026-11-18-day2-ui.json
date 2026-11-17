@@ -1,0 +1,290 @@
+{
+  "classification": "Observed developer cases, not blind evaluation or product independent UI verification",
+  "code_model": "Qwen/Qwen3-Coder-30B-A3B-Instruct",
+  "product_ui_verifier": "not implemented; planned day 3",
+  "settings": {
+    "generation_calls": 2,
+    "initial_generation": "invalid artifact; raw response not captured",
+    "accepted_generation": {
+      "model": "Qwen/Qwen3-Coder-30B-A3B-Instruct",
+      "document": {
+        "document_id": "00000000-0000-4000-8000-000000000203",
+        "version": 1,
+        "content": {
+          "purpose": "단일 브라우저 화면의 간단한 개인 설정 패널",
+          "roles": [
+            {
+              "name": "개인 사용자",
+              "permissions": [
+                "로그인 없이 이름 적용·토글·초기화 사용"
+              ]
+            }
+          ],
+          "in_scope": [
+            "화면 주제목 변경",
+            "ON/OFF 버튼",
+            "빈 이름 오류",
+            "초기화"
+          ],
+          "out_of_scope": [
+            "서버 API",
+            "서버 공유 상태",
+            "브라우저 저장",
+            "외부 API",
+            "계정"
+          ],
+          "open_questions": [],
+          "requirements": [
+            {
+              "id": "REQ-001",
+              "title": "개인 설정 화면",
+              "description": "화면 주제목 초깃값은 Untitled다. 텍스트 입력 한 개에 Name 표시가 있고 콜론 같은 시각 구분 표시는 허용한다. Apply 버튼은 앞뒤 공백을 제거한 이름을 화면 주제목에 적용한다. ON/OFF 토글 버튼은 초기 OFF이며 누를 때 ON, 다시 누르면 OFF가 된다. 이름이 비었거나 공백뿐이면 제목과 토글 상태를 바꾸지 않고 Enter a name 안내를 보여준다. Reset 버튼은 주제목 Untitled, 토글 OFF, 빈 입력으로 돌아가고 오류 안내를 지운다. 버튼/제목/오류의 위 영어 문구를 그대로 사용한다. 모든 상태는 이 화면의 메모리만 사용하며 새로 열면 초기 상태다.",
+              "scenarios": [
+                {
+                  "kind": "normal",
+                  "steps": [
+                    "화면 열기",
+                    "토글 버튼 두 번 누르기",
+                    "이름 Hello를 입력하고 Apply 누르기",
+                    "Reset 누르기"
+                  ],
+                  "expected": "처음 주제목 Untitled, 버튼 OFF, 빈 입력이다. 토글은 ON 후 OFF다. 이름 적용 후 주제목 Hello다. Reset 후 Untitled와 OFF, 빈 입력이다."
+                },
+                {
+                  "kind": "exception",
+                  "steps": [
+                    "이름 Hello를 적용하고 토글 ON 만들기",
+                    "빈 입력으로 Apply 누르기",
+                    "공백만 입력하고 Apply 누르기",
+                    "Reset 누르기"
+                  ],
+                  "expected": "각 잘못된 입력은 주제목 Hello와 토글 ON을 유지하고 Enter a name 안내를 보인다. Reset은 초기 상태로 돌아가고 오류를 지운다."
+                },
+                {
+                  "kind": "permission",
+                  "steps": [
+                    "로그인 없이 화면 열기",
+                    "토글과 Apply 버튼 사용하기"
+                  ],
+                  "expected": "계정·비밀키·권한 설정 없이 화면의 모든 기능을 사용할 수 있다."
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "files": {
+        "README.md": "# 개인 설정 패널\n\n## 설명\n브라우저에서 실행되는 간단한 개인 설정 패널입니다.\n\n## 기능\n- 화면 주제목 변경\n- ON/OFF 토글 버튼\n- 이름 적용 및 초기화\n- 빈 이름 오류 처리\n\n## 실행 방법\n```bash\npython app.py\n```\n그리고 브라우저에서 `http://127.0.0.1:8080`로 접속합니다.\n\n## 테스트 방법\n```bash\npython -m unittest test_app\n```\n\n## 제한 사항\n- 서버 API, 저장소, 외부 서비스는 사용하지 않습니다.\n- 상태는 브라우저 메모리만 사용됩니다.\n- 브라우저에서만 동작합니다.\n",
+        "static/index.html": "<!DOCTYPE html>\n<html lang='en'>\n<head>\n  <meta charset='UTF-8'>\n  <title>Personal Settings Panel</title>\n  <link rel='stylesheet' href='main.css'>\n</head>\n<body>\n  <h1 id='title'>Untitled</h1>\n  <div>\n    <label for='nameInput'>Name:</label>\n    <input type='text' id='nameInput' placeholder='Enter your name'>\n  </div>\n  <button id='applyBtn'>Apply</button>\n  <button id='toggleBtn'>OFF</button>\n  <button id='resetBtn'>Reset</button>\n  <p id='error' style='color:red; display:none;'>Enter a name</p>\n  <script src='main.js'></script>\n</body>\n</html>\n",
+        "test_app.py": "import unittest\nimport subprocess\nimport time\nimport urllib.request\nimport threading\nimport sys\nimport os\n\nclass TestApp(unittest.TestCase):\n    def setUp(self):\n        self.port = 8080\n        self.base_url = f'http://127.0.0.1:{self.port}'\n        self.server_process = None\n\n    def start_server(self):\n        self.server_process = subprocess.Popen([sys.executable, 'app.py'])\n        # 서버가 시작될 때까지 대기\n        time.sleep(1)\n\n    def stop_server(self):\n        if self.server_process:\n            self.server_process.terminate()\n            self.server_process.wait()\n\n    def test_static_files_served(self):\n        self.start_server()\n        try:\n            response = urllib.request.urlopen(f'{self.base_url}/')\n            self.assertEqual(response.getcode(), 200)\n            response = urllib.request.urlopen(f'{self.base_url}/static/main.css')\n            self.assertEqual(response.getcode(), 200)\n            response = urllib.request.urlopen(f'{self.base_url}/static/main.js')\n            self.assertEqual(response.getcode(), 200)\n        finally:\n            self.stop_server()\n\nif __name__ == '__main__':\n    unittest.main()\n",
+        "static/main.css": "body {\n  font-family: Arial, sans-serif;\n  padding: 20px;\n}\nh1 {\n  color: #333;\n}\nlabel {\n  display: inline-block;\n  width: 60px;\n}\ninput[type='text'] {\n  margin-bottom: 10px;\n}\nbutton {\n  margin-right: 10px;\n  margin-bottom: 10px;\n}\n#error {\n  color: red;\n}\n",
+        "static/main.js": "document.addEventListener('DOMContentLoaded', () => {\n  const titleElement = document.getElementById('title');\n  const nameInput = document.getElementById('nameInput');\n  const applyBtn = document.getElementById('applyBtn');\n  const toggleBtn = document.getElementById('toggleBtn');\n  const resetBtn = document.getElementById('resetBtn');\n  const errorElement = document.getElementById('error');\n\n  let isOn = false;\n  let originalTitle = 'Untitled';\n\n  function updateToggleText() {\n    toggleBtn.textContent = isOn ? 'ON' : 'OFF';\n  }\n\n  function showError(message) {\n    errorElement.textContent = message;\n    errorElement.style.display = 'block';\n  }\n\n  function hideError() {\n    errorElement.style.display = 'none';\n  }\n\n  applyBtn.addEventListener('click', () => {\n    const input = nameInput.value.trim();\n    if (input === '') {\n      showError('Enter a name');\n      return;\n    }\n    titleElement.textContent = input;\n    hideError();\n  });\n\n  toggleBtn.addEventListener('click', () => {\n    isOn = !isOn;\n    updateToggleText();\n  });\n\n  resetBtn.addEventListener('click', () => {\n    titleElement.textContent = originalTitle;\n    isOn = false;\n    updateToggleText();\n    nameInput.value = '';\n    hideError();\n  });\n\n  // 초기 상태 설정\n  updateToggleText();\n});\n",
+        "app.py": "\"\"\"Standard-library host for generated browser-only assets; no application business logic.\"\"\"\nfrom http.server import BaseHTTPRequestHandler, ThreadingHTTPServer\nfrom pathlib import Path\nfrom urllib.parse import unquote, urlsplit\n\n\nclass Handler(BaseHTTPRequestHandler):\n    def serve_asset(self):\n        path=unquote(urlsplit(self.path).path)\n        if any(ord(char)<32 for char in path):\n            self.send_error(404)\n            return\n        relative='index.html' if path=='/' else path[len('/static/'):] if path.startswith('/static/') else path.lstrip('/')\n        root=Path('static').resolve()\n        candidate=(root/relative).resolve()\n        types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8',\n               '.js':'text/javascript; charset=utf-8'}\n        if (not relative or '\\\\' in relative or any(part in ('.','..') or part.startswith('.') for part in relative.split('/'))\n                or not candidate.is_relative_to(root) or not candidate.is_file() or candidate.suffix not in types):\n            self.send_error(404)\n            return\n        data=candidate.read_bytes()\n        self.send_response(200)\n        self.send_header('Content-Type',types[candidate.suffix])\n        self.send_header('Content-Length',str(len(data)))\n        self.send_header('Cache-Control','no-store')\n        self.end_headers()\n        if self.command!='HEAD':self.wfile.write(data)\n\n    do_GET=do_HEAD=serve_asset\n\n    def log_message(self,*args):pass\n\n\ndef run_server():\n    with ThreadingHTTPServer(('127.0.0.1',8080),Handler) as server:\n        server.serve_forever()\n\n\nif __name__=='__main__':run_server()\n"
+      },
+      "implementation": {
+        "runtime": "python-3.12-stdlib",
+        "interface": "browser-static",
+        "reason": "요구사항은 브라우저 화면만 필요하며, 서버 API나 공유 상태가 없고, 화면 상태는 브라우저 메모리만 사용한다. Python 3.12 표준 라이브러리는 정적 파일 호스팅과 간단한 HTML/CSS/JS 처리에 적합하다."
+      },
+      "elapsed_seconds": 32.47,
+      "files_sha256": {
+        "README.md": "f5e8f5a5c3f2c37687b79feb03d3cae312317ca74d0720573e1688f75a54c696",
+        "static/index.html": "51dd11dafe5f5b246790bc515a2706c058d3b99548f8bca0e4b34f45122a3de0",
+        "test_app.py": "2e6bbea4c22803b09ee27291e7c586cd86f18d7ca9708d8261a3581c2a78767f",
+        "static/main.css": "8f857cfbeb8f87a58856e5bf7a8893b3ab90b17e530fa74c609947fd6ed0240d",
+        "static/main.js": "1eab94bbfe6884fcbd935f237f7a8295e5f3e6c709ee34456e6d486c0b3797da",
+        "app.py": "6c6323b5b72c1d3368a25e3413e95db870e9acabd46c820064ed21969d50885e"
+      }
+    },
+    "execution": [
+      {
+        "stage": "build",
+        "exit_code": 0,
+        "log": "PASS: Python source compiles and app imports\n"
+      },
+      {
+        "stage": "startup",
+        "exit_code": 0,
+        "log": "PASS: application started on 127.0.0.1:8080\n"
+      },
+      {
+        "stage": "tests",
+        "exit_code": 0,
+        "log": "test_static_files_served (test_app.TestApp.test_static_files_served) ... ok\n\n----------------------------------------------------------------------\nRan 1 test in 1.032s\n\nOK\n"
+      }
+    ],
+    "browser": {
+      "passed": true,
+      "checks": [
+        "screen",
+        "initial state",
+        "toggle on",
+        "toggle off",
+        "apply name",
+        "invalid name ''",
+        "invalid name '   '",
+        "reset"
+      ],
+      "errors": []
+    }
+  },
+  "counter": {
+    "verdict": "held in developer assessment; not requirements-fulfilled",
+    "last_static_candidate": {
+      "model": "Qwen/Qwen3-Coder-30B-A3B-Instruct",
+      "document": {
+        "document_id": "00000000-0000-4000-8000-000000000202",
+        "version": 1,
+        "content": {
+          "purpose": "브라우저에서 입력한 증가량으로 숫자를 누적하고 초기화하는 단일 사용자 앱",
+          "roles": [
+            {
+              "name": "개인 사용자",
+              "permissions": [
+                "로그인 없이 화면 조회와 모든 버튼 사용"
+              ]
+            }
+          ],
+          "in_scope": [
+            "화면의 현재 값 표시",
+            "증가량 입력과 더하기",
+            "초기화",
+            "잘못된 증가량 안내"
+          ],
+          "out_of_scope": [
+            "서버 저장",
+            "브라우저 저장",
+            "외부 API",
+            "계정",
+            "여러 화면"
+          ],
+          "open_questions": [],
+          "requirements": [
+            {
+              "id": "REQ-001",
+              "title": "숫자 누적 화면",
+              "description": "브라우저에서 실제 사용할 수 있는 화면이다. 접근 가능한 이름 현재 값을 가진 출력 영역은 초기 숫자 0을 표시한다. 증가량 입력의 이름은 증가량이며 기본값은 1이다. 더하기 버튼은 입력된 1부터 9까지의 정수만 현재 값에 더한다. 초기화 버튼은 현재 값 0, 증가량 1로 되돌리고 오류를 지운다. 증가량이 비었거나 0 또는 10 이상이면 현재 값을 바꾸지 않고 역할 alert 영역에 1~9 정수를 입력하세요 라고 표시한다. 로그인은 없으며 모든 사용자가 같은 기능을 사용할 수 있다.",
+              "scenarios": [
+                {
+                  "kind": "normal",
+                  "steps": [
+                    "화면 열기",
+                    "증가량 2를 입력하고 더하기를 두 번 누르기",
+                    "초기화 누르기"
+                  ],
+                  "expected": "처음 현재 값은 0, 증가량 1이다. 두 번 더한 현재 값은 4다. 초기화 후 현재 값은 0이고 증가량은 1이다."
+                },
+                {
+                  "kind": "exception",
+                  "steps": [
+                    "증가량 0으로 더하기 누르기",
+                    "증가량을 비우고 더하기 누르기",
+                    "초기화 누르기"
+                  ],
+                  "expected": "각 잘못된 입력은 현재 값 0을 유지하고 alert에 1~9 정수를 입력하세요를 표시한다. 초기화하면 오류가 사라진다."
+                },
+                {
+                  "kind": "permission",
+                  "steps": [
+                    "로그인 없이 화면 열기",
+                    "증가량 기본값으로 더하기 누르기"
+                  ],
+                  "expected": "별도 로그인이나 권한 설정 없이 더하기가 가능하고 현재 값이 1이 된다."
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "files": {
+        "README.md": "# Number Accumulator App\n\nThis is a single-user browser application that allows users to accumulate numbers by adding a specified increment.\n\n## Features\n- Display current value (initially 0)\n- Input increment value (default is 1)\n- Add increment to current value (only accepts integers from 1 to 9)\n- Reset current value and increment to initial state (0 and 1 respectively)\n- Error handling for invalid inputs\n\n## How to Run\n1. Run the Python server with `python app.py`\n2. Open your browser at `http://127.0.0.1:8080`\n\n## Testing\nRun tests with `python -m unittest test_app`\n\n## Limitations\n- No server-side storage or persistence\n- No external APIs or services used\n- All state is kept in browser memory\n",
+        "static/index.html": "<!DOCTYPE html>\n<html lang='ko'>\n<head>\n    <meta charset='UTF-8'>\n    <title>숫자 누적기</title>\n    <link rel='stylesheet' href='main.css'>\n</head>\n<body>\n    <div class='container'>\n        <h1>숫자 누적기</h1>\n        <label for='current-value'>현재 값:</label>\n        <output id='current-value' for='current-value' aria-live='polite'>0</output>\n        <br><br>\n        <label for='increment-input'>증가량</label>\n        <input type='number' id='increment-input' value='1' min='1' max='9'>\n        <br><br>\n        <button id='add-button'>더하기</button>\n        <button id='reset-button'>초기화</button>\n        <div id='alert-message' role='alert'></div>\n    </div>\n    <script src='main.js'></script>\n</body>\n</html>\n",
+        "test_app.py": "import unittest\nimport subprocess\nimport time\nimport urllib.request\nimport threading\nimport os\nfrom bs4 import BeautifulSoup\n\nclass TestApp(unittest.TestCase):\n    def setUp(self):\n        self.port = 8080\n        self.base_url = f'http://127.0.0.1:{self.port}'\n        # Start server in background\n        self.server_process = subprocess.Popen(['python', 'app.py', str(self.port)])\n        # Wait for server to start\n        time.sleep(1)\n\n    def tearDown(self):\n        # Kill server process\n        self.server_process.terminate()\n        self.server_process.wait()\n\n    def test_static_files_served(self):\n        # Test that index.html is served correctly\n        response = urllib.request.urlopen(f'{self.base_url}/')\n        self.assertEqual(response.getcode(), 200)\n        self.assertIn('숫자 누적기'.encode('utf-8'), response.read())\n\n        # Test that main.js is served correctly\n        response = urllib.request.urlopen(f'{self.base_url}/static/main.js')\n        self.assertEqual(response.getcode(), 200)\n        self.assertIn('currentValue'.encode('utf-8'), response.read())\n\n        # Test that main.css is served correctly\n        response = urllib.request.urlopen(f'{self.base_url}/static/main.css')\n        self.assertEqual(response.getcode(), 200)\n        self.assertIn('container'.encode('utf-8'), response.read())\n\n    def test_initial_state(self):\n        response = urllib.request.urlopen(f'{self.base_url}/')\n        content = response.read().decode('utf-8')\n        soup = BeautifulSoup(content, 'html.parser')\n        # Check initial value of increment input\n        increment_input = soup.find('input', {'id': 'increment-input'})\n        self.assertEqual(increment_input['value'], '1')\n        # Check that current value is displayed as output element\n        current_value_output = soup.find('output', {'id': 'current-value'})\n        self.assertEqual(current_value_output.text, '0')\n\nif __name__ == '__main__':\n    unittest.main()\n",
+        "static/main.css": "body {\n    font-family: Arial, sans-serif;\n    display: flex;\n    justify-content: center;\n    align-items: center;\n    height: 100vh;\n    margin: 0;\n    background-color: #f5f5f5;\n}\n.container {\n    background-color: white;\n    padding: 20px;\n    border-radius: 8px;\n    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);\n    text-align: center;\n}\ninput[type='number'] {\n    width: 100px;\n    padding: 5px;\n    margin-top: 10px;\n}\nbutton {\n    padding: 10px 15px;\n    margin: 5px;\n    cursor: pointer;\n}\n#alert-message {\n    color: red;\n    margin-top: 10px;\n    role: alert;\n}\n",
+        "static/main.js": "let currentValue = 0;\nconst currentValueElement = document.getElementById('current-value');\nconst incrementInput = document.getElementById('increment-input');\nconst addButton = document.getElementById('add-button');\nconst resetButton = document.getElementById('reset-button');\nconst alertMessage = document.getElementById('alert-message');\n\nfunction updateDisplay() {\n    currentValueElement.textContent = currentValue;\n}\n\nfunction showError(message) {\n    alertMessage.textContent = message;\n}\n\nfunction clearError() {\n    alertMessage.textContent = '';\n}\n\naddButton.addEventListener('click', () => {\n    const inputValue = incrementInput.value;\n    if (inputValue === '') {\n        showError('1~9 정수를 입력하세요');\n        return;\n    }\n    const increment = Number(inputValue);\n    if (!Number.isInteger(increment) || increment < 1 || increment > 9) {\n        showError('1~9 정수를 입력하세요');\n        return;\n    }\n    clearError();\n    currentValue += increment;\n    updateDisplay();\n});\n\nresetButton.addEventListener('click', () => {\n    currentValue = 0;\n    incrementInput.value = 1;\n    clearError();\n    updateDisplay();\n});\n\n// Initialize display\nupdateDisplay();\n",
+        "app.py": "\"\"\"Standard-library host for generated browser-only assets; no application business logic.\"\"\"\nfrom http.server import BaseHTTPRequestHandler, ThreadingHTTPServer\nfrom pathlib import Path\nfrom urllib.parse import unquote, urlsplit\n\n\nclass Handler(BaseHTTPRequestHandler):\n    def serve_asset(self):\n        path=unquote(urlsplit(self.path).path)\n        if any(ord(char)<32 for char in path):\n            self.send_error(404)\n            return\n        relative='index.html' if path=='/' else path[len('/static/'):] if path.startswith('/static/') else path.lstrip('/')\n        root=Path('static').resolve()\n        candidate=(root/relative).resolve()\n        types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8',\n               '.js':'text/javascript; charset=utf-8'}\n        if (not relative or '\\\\' in relative or any(part in ('.','..') or part.startswith('.') for part in relative.split('/'))\n                or not candidate.is_relative_to(root) or not candidate.is_file() or candidate.suffix not in types):\n            self.send_error(404)\n            return\n        data=candidate.read_bytes()\n        self.send_response(200)\n        self.send_header('Content-Type',types[candidate.suffix])\n        self.send_header('Content-Length',str(len(data)))\n        self.send_header('Cache-Control','no-store')\n        self.end_headers()\n        if self.command!='HEAD':self.wfile.write(data)\n\n    do_GET=do_HEAD=serve_asset\n\n    def log_message(self,*args):pass\n\n\ndef run_server():\n    with ThreadingHTTPServer(('127.0.0.1',8080),Handler) as server:\n        server.serve_forever()\n\n\nif __name__=='__main__':run_server()\n"
+      },
+      "implementation": {
+        "runtime": "python-3.12-stdlib",
+        "interface": "browser-static",
+        "reason": "요구사항은 브라우저에서 동작하는 단일 사용자 앱으로, 서버 상태나 API가 필요하지 않다. 화면 기능은 브라우저 메모리만으로도 충분하며, 정적 파일 호스팅으로도 충분하다. 따라서 Python 3.12 표준 라이브러리와 정적 파일 호스팅 방식을 사용하여 구현한다."
+      },
+      "elapsed_seconds": 26.65,
+      "repair_number": 3
+    },
+    "execution": [
+      {
+        "stage": "build",
+        "exit_code": 0,
+        "log": "PASS: Python source compiles and app imports\n"
+      },
+      {
+        "stage": "startup",
+        "exit_code": 0,
+        "log": "PASS: application started on 127.0.0.1:8080\n"
+      },
+      {
+        "stage": "tests",
+        "exit_code": 1,
+        "log": "test_app (unittest.loader._FailedTest.test_app) ... ERROR\n\n======================================================================\nERROR: test_app (unittest.loader._FailedTest.test_app)\n----------------------------------------------------------------------\nImportError: Failed to import test module: test_app\nTraceback (most recent call last):\n  File \"/usr/local/lib/python3.12/unittest/loader.py\", line 396, in _find_test_path\n    module = self._get_module_from_name(name)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.12/unittest/loader.py\", line 339, in _get_module_from_name\n    __import__(name)\n  File \"/work/test_app.py\", line 7, in <module>\n    from bs4 import BeautifulSoup\nModuleNotFoundError: No module named 'bs4'\n\n\n----------------------------------------------------------------------\nRan 1 test in 0.000s\n\nFAILED (errors=1)\n"
+      }
+    ],
+    "browser": {
+      "passed": false,
+      "checks": [
+        {
+          "condition": "screen and assets load",
+          "passed": true
+        },
+        {
+          "condition": "named current value output",
+          "passed": false
+        },
+        {
+          "condition": "named increment input",
+          "passed": true
+        },
+        {
+          "condition": "initial state",
+          "passed": false
+        },
+        {
+          "condition": "two increments of 2 produce 4",
+          "passed": false,
+          "actual": null
+        },
+        {
+          "condition": "reset restores 0 and 1",
+          "passed": false
+        },
+        {
+          "condition": "invalid input '0'",
+          "passed": false
+        },
+        {
+          "condition": "invalid input ''",
+          "passed": false
+        },
+        {
+          "condition": "invalid input '10'",
+          "passed": false
+        },
+        {
+          "condition": "invalid input '1.5'",
+          "passed": false
+        },
+        {
+          "condition": "reset clears error",
+          "passed": true
+        }
+      ],
+      "browser_errors": []
+    },
+    "notes": [
+      "Earlier string/line transport experiments and the server-generating counter also failed.",
+      "One diagnostic repair response was lost to a temporary-file write-permission error; that invocation remains counted.",
+      "Probe v1/v2 conditions differ; no aggregate success rate or blind claim is made.",
+      "UI source was not manually corrected. The static host is a shared runtime component with no business rules."
+    ]
+  }
+}

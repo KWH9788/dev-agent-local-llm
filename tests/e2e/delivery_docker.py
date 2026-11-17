@@ -2,6 +2,7 @@
 import io
 import json
 import os
+import subprocess
 from pathlib import Path
 import sys
 import time
@@ -45,6 +46,11 @@ def execution_complete():
 wait_until(execution_complete)
 path=current+'/delivery'
 try:
+    subprocess.run(['docker','run','--rm','--init','--network','host','--cap-drop','ALL',
+        '--security-opt','no-new-privileges','--shm-size','256m',
+        '-e','PREVIEW_URL='+preview,'-e','DEVELOPMENT_ORIGIN='+base,
+        '-v',str(Path('tests/e2e/ui_preview_browser.py').resolve())+':/probe.py:ro',
+        'dev-agent-browser-test:1.56.0','/probe.py'],check=True,timeout=90)
     request(path+'/bundle',raw=True)
 except urllib.error.HTTPError as error:
     assert error.code==409
@@ -75,7 +81,30 @@ try:
         assert manifest['generation_id']==generation
         assert json.loads(archive.read('verification.json'))['status']=='passed'
         assert all(archive.read('app/'+name) for name in manifest['files_sha256'])
+        assert {'static/index.html','static/styles/main.css','static/js/main.js','static/js/parts/amount.js'}.issubset(manifest['files_sha256'])
     print('PASS: actual isolated preview, explicit synthetic confirmation, exact-code ZIP and unconfirmed denial')
 finally:
     request(path+f'/previews/{identifier}/stop',{})
+    time.sleep(4)
+def endpoint_closed():
+    try:
+        urllib.request.urlopen(preview,timeout=3)
+    except urllib.error.HTTPError:
+        return False
+    except (OSError,urllib.error.URLError):
+        return True
+    return False
+wait_until(endpoint_closed)
+# A new session starts a fresh application and browser state.
+second=str(uuid4())
+request(path+'/previews',{'request_id':second})
+wait_until(lambda: any(row['id']==second and row['status']=='ready' for row in request(path)['previews']))
+try:
+    subprocess.run(['docker','run','--rm','--init','--network','host','--cap-drop','ALL',
+        '--security-opt','no-new-privileges','--shm-size','256m',
+        '-e','PREVIEW_URL='+preview,'-e','DEVELOPMENT_ORIGIN='+base,
+        '-v',str(Path('tests/e2e/ui_preview_browser.py').resolve())+':/probe.py:ro',
+        'dev-agent-browser-test:1.56.0','/probe.py'],check=True,timeout=90)
+finally:
+    request(path+f'/previews/{second}/stop',{})
     time.sleep(4)

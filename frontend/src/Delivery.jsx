@@ -30,7 +30,7 @@ export default function Delivery({ projectId, generation, available, disabled })
   }
   return <section aria-label="직접 확인과 결과물">
     <h4>앱 직접 확인·결과물 받기</h4>
-    <p className="muted">현재 HTTP 앱의 임시 미리보기입니다. 메모리 데이터는 종료 시 사라집니다. 브라우저 로컬 저장·외부 API·WebSocket은 아직 지원하지 않습니다.</p>
+    <p className="muted">생성된 HTML·CSS·JS 화면 또는 HTTP API를 새 탭에서 직접 확인합니다. UI 조작의 독립 자동 검사는 아직 지원하지 않습니다. 브라우저 저장·외부 API·WebSocket은 후속 범위이며 메모리 데이터는 미리보기 종료 시 사라집니다.</p>
     <button type="button" disabled={!available || disabled || busy || !!preview} onClick={() => act('/previews', { request_id: newRequestId() })}>미리보기 시작</button>
     {preview && <>
       <p role="status">{preview.status === 'ready' ? '미리보기 준비됨' : '미리보기 준비 중…'}</p>

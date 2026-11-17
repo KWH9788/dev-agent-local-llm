@@ -70,11 +70,11 @@ def serve(identifier, output, bind, port):
         run(['docker','run','--rm','-i','--network','none',*restricted,
             '-v',f'{ROOT}/scripts/extract-generated.py:/extract.py:ro',
             '-v',f'{ROOT}/backend/src/dev_agent/artifacts.py:/artifacts.py:ro',
-            '-v',f'{output}:/output','--entrypoint','python',PYTHON,'/extract.py'],artifact)
+            '-v',f'{output}:/output','--entrypoint','python',PYTHON,'/extract.py','--application'],artifact)
         image,executable,name=(PYTHON,'python','app.py') if runtime=='python-3.12-stdlib' else (NODE,'node','app.mjs')
         run(['docker','image','inspect',image])
         app=run(['docker','create','--network','none',*restricted,'-e','PYTHONDONTWRITEBYTECODE=1',
-                 '-v',f'{output/name}:/app/{name}:ro','--workdir','/app','--entrypoint',executable,image,name]).strip()
+                 '-v',f'{output}/application:/app:ro','--workdir','/app','--entrypoint',executable,image,name]).strip()
         run(['docker','start',app])
         observer=run(['docker','run','-d','--network',f'container:{app}',*restricted,
                       '-v',f'{ROOT}/scripts/preview-request.py:/request.py:ro',
@@ -99,7 +99,7 @@ def serve(identifier, output, bind, port):
 
         class Handler(BaseHTTPRequestHandler):
             def do_request(self):
-                if not active.is_set() or not slots.acquire(blocking=False):
+                if not active.is_set() or not slots.acquire(timeout=8):
                     self.send_error(503)
                     return
                 try:

@@ -11,6 +11,7 @@ from unittest.mock import patch
 from fastapi import BackgroundTasks
 from dev_agent import code_model, generation, interview, model, requirements
 from verification_fixture import FILES, FIXED_FILES, IMPLEMENTATION, NODE_FILES, NODE_FIXED, NODE_IMPLEMENTATION, PLAN, content, contract_content
+from ui_fixture import attach
 
 base = sys.argv[1].rstrip("/") + "/api/projects"
 phase = sys.argv[2]
@@ -40,7 +41,10 @@ if phase == "serve":
                 assert "수정 담당" in body["messages"][0]["content"]
                 assert payload["defects"] and payload["defects"][0]["actual"]
                 node = payload["implementation"]["runtime"] == "node-22-stdlib"
-                result = {"files": NODE_FIXED if node else FIXED_FILES, "implementation": NODE_IMPLEMENTATION if node else IMPLEMENTATION}
+                files=NODE_FIXED if node else FIXED_FILES
+                if any(name.startswith('static/') for name in payload['files']):
+                    files=attach(files,'node-22-stdlib' if node else 'python-3.12-stdlib')
+                result = {"changes":{name:text.splitlines() for name,text in files.items()}}
             data = json.dumps({"model": code_model.MODEL, "choices": [{"finish_reason": "stop", "message": {"content": json.dumps(result)}}]}).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -60,7 +64,8 @@ elif phase == "seed":
     requirements.approve_draft(project, document["id"], requirements.ApprovalInput(version=1, confirmed=True))
     generation_id = uuid4()
     generation.start(project, generation.GenerateInput(request_id=generation_id, document_id=document["id"], version=1), BackgroundTasks())
-    with patch.object(code_model, "generate_artifact", return_value=(NODE_FILES, NODE_IMPLEMENTATION) if node else (FILES, IMPLEMENTATION)):
+    files=attach(NODE_FILES if node else FILES,'node-22-stdlib' if node else 'python-3.12-stdlib')
+    with patch.object(code_model, "generate_artifact", return_value=(files,NODE_IMPLEMENTATION if node else IMPLEMENTATION)):
         generation.generate_in_background(generation_id)
     path = f"/{project}/generations/{generation_id}/verifications"
     session = uuid4()

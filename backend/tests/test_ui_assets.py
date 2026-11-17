@@ -1,0 +1,114 @@
+"""Asset transport limits and application-only exposure, independent of a model answer."""
+import unittest
+from unittest.mock import patch
+import os
+import threading
+import tempfile
+import urllib.request
+import urllib.error
+from pathlib import Path
+from http.server import ThreadingHTTPServer
+from dev_agent import artifacts,code_model
+from dev_agent.static_host import Handler
+
+
+class AssetTests(unittest.TestCase):
+    def test_delta_repair_preserves_unmodified_files_and_runtime_and_protects_host(self):
+        files=self.files();impl={'runtime':'python-3.12-stdlib','reason':'Existing choice'}
+        with patch.object(code_model,'request_json',return_value={'changes':{'static/styles/main.css':['body{color:red}']}}):
+            result,selected=code_model.repair_artifact({},files,impl,[{'actual':'CSS defect'}])
+        self.assertEqual(selected,impl)
+        for name in files:
+            if name!='static/styles/main.css':self.assertEqual(result[name],files[name])
+        self.assertEqual(files['static/styles/main.css'],'body{color:green}')
+        impl={**impl,'interface':'browser-static'}
+        from dev_agent import model
+        with patch.object(code_model,'request_json',return_value={'changes':{'app.py':['changed host']}}):
+            with self.assertRaises(model.ModelError):code_model.repair_artifact({},files,impl,[])
+    def test_static_interface_injects_only_the_generic_host(self):
+        files=self.files();files.pop('app.py')
+        impl={'runtime':'python-3.12-stdlib','reason':'Browser-only state','interface':'browser-static'}
+        normalized,selected=code_model.validate_artifact({'files':files,'implementation':impl})
+        self.assertEqual(normalized['app.py'],Path(code_model.__file__).with_name('static_host.py').read_text())
+        self.assertEqual(selected,impl)
+        self.assertEqual(normalized['static/index.html'],files['static/index.html'])
+
+    def test_generic_host_maps_assets_and_rejects_other_paths(self):
+        previous=os.getcwd()
+        with tempfile.TemporaryDirectory() as folder:
+            os.chdir(folder)
+            Path('static/js').mkdir(parents=True)
+            Path('static/index.html').write_text('<h1>Static host</h1>')
+            Path('static/js/main.js').write_text('export const ready=true;')
+            Path('private.py').write_text('private source')
+            server=ThreadingHTTPServer(('127.0.0.1',0),Handler)
+            thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+            base=f'http://127.0.0.1:{server.server_address[1]}'
+            try:
+                with urllib.request.urlopen(base+'/') as response:
+                    self.assertEqual(response.read(),b'<h1>Static host</h1>')
+                    self.assertTrue(response.headers['Content-Type'].startswith('text/html'))
+                with urllib.request.urlopen(base+'/static/js/main.js') as response:
+                    self.assertEqual(response.read(),b'export const ready=true;')
+                    self.assertTrue(response.headers['Content-Type'].startswith('text/javascript'))
+                with urllib.request.urlopen(base+'/js/main.js') as response:
+                    self.assertEqual(response.read(),b'export const ready=true;')
+                with urllib.request.urlopen(urllib.request.Request(base+'/',method='HEAD')) as response:
+                    self.assertEqual(response.read(),b'')
+                for path in ('/private.py','/static/../private.py','/static/%2e%2e/private.py','/static/%00.js','/missing'):
+                    with self.assertRaises(urllib.error.HTTPError) as caught:urllib.request.urlopen(base+path)
+                    self.assertEqual(caught.exception.code,404)
+            finally:
+                server.shutdown();server.server_close();thread.join();os.chdir(previous)
+    def test_source_line_transport_preserves_whitespace_and_legacy_text(self):
+        lines=['def value():','    return "한글"','','# end']
+        self.assertEqual(code_model.source_text(lines),'def value():\n    return "한글"\n\n# end\n')
+        self.assertEqual(code_model.source_text('const a=1;\n'),'const a=1;\n')
+        for bad in ([],[1],['a\nb'],None):
+            with self.assertRaises(ValueError):code_model.source_text(bad)
+        files=self.files()
+        normalized,_=code_model.validate_artifact({'files':{key:value.splitlines() for key,value in files.items()}})
+        self.assertEqual(set(normalized),set(files))
+
+    def test_ui_choice_requires_an_entry_and_unknown_interface_is_rejected(self):
+        files=self.files();impl={'runtime':'python-3.12-stdlib','reason':'UI','interface':'browser-ui'}
+        artifacts.validate(files,impl)
+        del files['static/index.html']
+        with self.assertRaises(ValueError):artifacts.validate(files,impl)
+        with self.assertRaises(ValueError):artifacts.validate(self.files(),{**impl,'interface':'unknown'})
+    def files(self):
+        return {'app.py':'pass','test_app.py':'pass','README.md':'guide',
+                'static/index.html':'<h1>Screen</h1>','static/js/module.js':'export const value=1;',
+                'static/styles/main.css':'body{color:green}'}
+
+    def test_legacy_and_nested_assets_for_both_runtimes(self):
+        files=self.files()
+        self.assertEqual(artifacts.validate(files,None),'python-3.12-stdlib')
+        node={key:value for key,value in files.items() if key not in ('app.py','test_app.py')}
+        node.update({'app.mjs':'export {};','test_app.mjs':'export {};'})
+        self.assertEqual(artifacts.validate(node,{'runtime':'node-22-stdlib','reason':'JS'}),'node-22-stdlib')
+        self.assertEqual(artifacts.validate({key:value for key,value in files.items() if not key.startswith('static/')},None),'python-3.12-stdlib')
+
+    def test_invalid_and_ambiguous_paths_are_rejected(self):
+        for path in ('../escape.js','/static/a.js','static/../app.py','static//a.js','static/./a.js',
+                     'static/.env.js','static/a\\b.js','static/%2e%2e/a.js','static/app.py',
+                     'static/app.svg','static/a.js?query','static/a\n.js',2):
+            with self.subTest(path=path),self.assertRaises(ValueError):
+                artifacts.validate({**self.files(),path:'bad'},None)
+        with self.assertRaises(ValueError):
+            artifacts.validate({**self.files(),'static/js/module.js/child.css':'bad'},None)
+
+    def test_count_per_file_and_total_utf8_limits(self):
+        for files in ({**self.files(),**{f'static/{i}.js':'x' for i in range(21)}},
+                      {**self.files(),'static/large.js':'a'*50001},
+                      {**self.files(),**{f'static/{i}.js':'가'*50000 for i in range(4)}},
+                      {**self.files(),'static/blank.css':' '}):
+            with self.assertRaises(ValueError):artifacts.validate(files,None)
+
+    def test_application_excludes_tests_and_private_metadata(self):
+        files=self.files()
+        self.assertEqual(set(artifacts.application_files(files,'python-3.12-stdlib')),
+                         {'app.py','static/index.html','static/js/module.js','static/styles/main.css'})
+
+
+if __name__=='__main__':unittest.main()

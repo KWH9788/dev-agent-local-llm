@@ -74,7 +74,7 @@ FastAPI 상태 API, React 상태 화면, PostgreSQL의 최소 실행 기반을 �
 
 상세 기준과 남은 확인 사항은 [인터뷰 결정 기록](docs/planning/interview-decisions.md)을 참고하세요.
 
-현재 생성본을 임시 미리보기로 직접 확인하고, 독립 검사와 시나리오별 직접 확인·최종 승인 후 앱·안내·검사 이력을 ZIP으로 받을 수 있습니다. [직접 확인·결과물](docs/operations/delivery.md)을 참고하세요. HTTP 중심 지원이며 화면·브라우저 저장·외부 API의 일반적인 검증 확대는 후속 범위입니다.
+현재 생성본의 HTML·CSS·JS 화면 또는 HTTP API를 임시 미리보기로 직접 확인할 수 있습니다. 독립 검사와 시나리오별 직접 확인·최종 승인 후 앱·안내·검사 이력을 ZIP으로 받습니다. [직접 확인·결과물](docs/operations/delivery.md)을 참고하세요. 독립 검사는 HTTP 중심이며 UI 조작 자동 검사·브라우저 저장·외부 API의 검증 확대는 후속 범위입니다.
 
 ## 남은 확인 사항
 

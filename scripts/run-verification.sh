@@ -47,7 +47,7 @@ for ((index=0; index<count; index++)); do
   (( SECONDS - begin < 120 )) || { echo 'Independent verification exceeded 120 seconds' >&2; exit 124; }
   "${bundle[@]}" case "$index" < "$manifest" > "$output/input.json"
   app=$(docker create --network none "${restricted[@]}" -e PYTHONDONTWRITEBYTECODE=1 \
-    --mount "type=bind,src=$output/$name,dst=/app/$name,readonly" --workdir /app \
+    --mount "type=bind,src=$output/application,dst=/app,readonly" --workdir /app \
     --entrypoint "$executable" "$image" "$name")
   docker start "$app" >/dev/null
   # A sidecar can only reach this app's loopback namespace. It cannot see its files or processes.
