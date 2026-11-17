@@ -26,11 +26,15 @@ if action=='seed':
     identifier=uuid4();generation.start(project,generation.GenerateInput(request_id=identifier,document_id=document['id'],version=1),BackgroundTasks())
     with patch.object(code_model,'generate_artifact',return_value=(files,impl)):generation.generate_in_background(identifier)
     root=f'/api/projects/{project}/generations/{identifier}'
-    run=request(root+'/runs',{'request_id':str(uuid4())})
-    print(json.dumps({'root':root,'run_id':run['id'],'original_sha256':{name:hashlib.sha256(text.encode()).hexdigest() for name,text in files.items()}}))
+    direct_verification=len(sys.argv)>4 and sys.argv[4]=='verify'
+    row=request(root+('/verifications' if direct_verification else '/runs'),{'request_id':str(uuid4())})
+    print(json.dumps({'root':root,'direct_verification':direct_verification,
+        'run_id':None if direct_verification else row['id'],
+        'original_sha256':{name:hashlib.sha256(text.encode()).hexdigest() for name,text in files.items()}}))
 else:
     fixture=json.load(sys.stdin);root=fixture['root']
-    run=request(root+'/runs/'+fixture['run_id'])
+    run=(request(root+'/runs')['runs'][0] if fixture['direct_verification']
+         else request(root+'/runs/'+fixture['run_id']))
     assert run['status']=='failed' and run['stage'] in ('build','tests') and run['exit_code']==1,run
     history=request(root+'/verifications')['verifications'];assert history
     record=request(root+'/verifications/'+history[0]['id'])
@@ -41,4 +45,7 @@ else:
     assert record['attempts'][-1]['status']=='passed'
     assert all(item['passed'] for item in record['attempts'][-1]['results'])
     assert record['attempts'][-1]['files_sha256']!=fixture['original_sha256']
+    if fixture['direct_verification']:
+        assert record['attempts'][0]['status']=='failed'
+        assert record['attempts'][0]['plan_sha256']==record['attempts'][-1]['plan_sha256']
     print('PASS: automatic execution failure -> actual-log repair -> new files -> build/tests and HTTP verification',runtime)

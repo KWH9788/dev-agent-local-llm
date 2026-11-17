@@ -19,6 +19,20 @@ def covered(case, scenario):
 
 
 class CoverageTests(unittest.TestCase):
+    def test_text_samples_compile_explicit_nested_locations_and_reject_bad_references(self):
+        proposal={'steps':[{'body':{'rows':[{'a/b~c':''}],'other':''}}],
+                  'text_samples':[{'length':7,'request_index':1,'json_pointer':'/rows/0/a~1b~0c'},
+                                  {'length':23,'request_index':1,'json_pointer':'/other'}]}
+        compiled=verification_model.place_text_samples(proposal,[7,23])
+        concrete=verification_plan.materialize_body(compiled['steps'][0]['body'])
+        self.assertEqual(len(concrete['rows'][0]['a/b~c']),7)
+        self.assertEqual(len(concrete['other']),23)
+        self.assertEqual(proposal['steps'][0]['body']['other'],'')
+        for update in ({'request_index':2},{'json_pointer':'/missing'},{'json_pointer':'/rows/0'},
+                       {'json_pointer':'/rows/0/a~2b'},{'length':8}):
+            bad=copy.deepcopy(proposal);bad['text_samples'][0].update(update)
+            with self.assertRaises(ValueError):verification_model.place_text_samples(bad,[7,23])
+
     def document(self):
         value={'content':content()};value['content']['requirements'][0]['id']='REQ-001'
         return value

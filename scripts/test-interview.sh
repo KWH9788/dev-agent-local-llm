@@ -73,6 +73,8 @@ for runtime in python-3.12-stdlib node-22-stdlib; do
   "${compose[@]}" exec -T backend python tests/execution_repair_http_probe.py http://frontend seed "$runtime" > "$scratch/repair-$runtime.json"
   wait_probe "${compose[@]}" exec -T backend python tests/execution_repair_http_probe.py http://frontend read "$runtime" < "$scratch/repair-$runtime.json"
 done
+"${compose[@]}" exec -T backend python tests/execution_repair_http_probe.py http://frontend seed python-3.12-stdlib verify > "$scratch/repair-build.json"
+wait_probe "${compose[@]}" exec -T backend python tests/execution_repair_http_probe.py http://frontend read python-3.12-stdlib < "$scratch/repair-build.json"
 for runtime in python-3.12-stdlib node-22-stdlib; do
   python3 tests/e2e/delivery_docker.py "$scratch/verification-$runtime.json"
 done
