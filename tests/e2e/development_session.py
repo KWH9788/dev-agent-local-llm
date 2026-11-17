@@ -13,14 +13,16 @@ with tempfile.TemporaryDirectory() as scratch:
     scripts = root / 'scripts'
     scripts.mkdir()
     shutil.copyfile(source, scripts / source.name)
+    (root / '.env').write_text('POSTGRES_PASSWORD=synthetic-only\n')
     binary = root / 'bin'
     binary.mkdir()
     docker = binary / 'docker'
-    docker.write_text('#!/bin/sh\necho "$@" >> "$TEST_ROOT/docker.log"\nexit "${DOCKER_EXIT:-0}"\n')
+    docker.write_text('#!/bin/sh\n[ "$COMPOSE_ENV_FILES" = "$TEST_ROOT/.env" ] || exit 9\necho "$@" >> "$TEST_ROOT/docker.log"\nexit "${DOCKER_EXIT:-0}"\n')
     docker.chmod(0o755)
     for name in ('execution', 'verification'):
         (scripts / f'{name}-worker.sh').write_text(
             f'#!/bin/sh\necho $$ > "$TEST_ROOT/{name}.pid"\n'
+            '[ "$COMPOSE_ENV_FILES" = "$TEST_ROOT/.env" ] || exit 9\n'
             'trap "exit 0" TERM INT\nwhile true; do sleep 0.1; done\n')
     env = {**os.environ, 'PATH': str(binary) + ':' + os.environ['PATH'], 'TEST_ROOT': str(root)}
     command = ['python3', str(scripts / source.name)]
