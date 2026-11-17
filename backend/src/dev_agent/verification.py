@@ -224,7 +224,7 @@ def claim(session_id):
                     db.execute("""INSERT INTO verification_attempt(id,session_id,generation_id,files_sha256)
                         VALUES (%s,%s,%s,%s)""", (work_id, session_id, source["id"], Jsonb(source["files_sha256"])))
                 db.execute("""UPDATE verification_session SET status=%s,token=%s,work_id=%s,
-                    lease_until=clock_timestamp()+interval '15 minutes' WHERE id=%s""",
+                    lease_until=clock_timestamp()+interval '20 minutes' WHERE id=%s""",
                     ("running" if action == "verify" else "repairing", token, work_id, session_id))
                 return {"action": action, "token": str(token)}
         finally:

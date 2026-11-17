@@ -56,7 +56,7 @@ def begin(session_id, token):
         # Every verification run checks the actual current files, including repaired generated tests.
         run_id=uuid4()
         db.execute('''INSERT INTO execution_run(id,generation_id,status,stage,token,lease_until)
-            VALUES (%s,%s,'running','preparing',%s,clock_timestamp()+interval '5 minutes')''',
+            VALUES (%s,%s,'running','preparing',%s,clock_timestamp()+interval '8 minutes')''',
             (run_id,source['id'],token))
         return dict(source,execution={'id':str(run_id),'token':str(token)})
 
