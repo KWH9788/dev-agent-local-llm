@@ -85,7 +85,7 @@ else:
     assert "token" not in row and "lease_until" not in row
     if phase in ("failed", "passed", "read", "delivered"):
         failures = [item for item in row["attempts"][0]["results"] if not item["passed"]]
-        assert {item["id"] for item in failures} == {"REQ-001:2", "REQ-001:3"}, failures
+        assert {item["id"] for item in failures} == {"REQ-001:2", "REQ-001:3", "execution"}, failures
         assert failures[0]["defect"]["actual"][0]["content_type"].startswith("text/html")
     if phase in ("passed", "read", "delivered"):
         assert len(row["attempts"]) == 2 and len(row["repairs"]) == 1
@@ -94,5 +94,5 @@ else:
         assert all(item["passed"] for item in row["attempts"][1]["results"])
         for item in row["attempts"][1]["results"]:
             assert len(item["check_ids"]) == len(item["responses"])
-        assert row["repairs"][0]["issue_counts"] == {"REQ-001:2": 1, "REQ-001:3": 1}
+        assert row["repairs"][0]["issue_counts"] == {"REQ-001:2": 1, "REQ-001:3": 1, "execution": 1}
     print(f"PASS independent verification HTTP: {phase}, exact code/test versions and saved evidence")

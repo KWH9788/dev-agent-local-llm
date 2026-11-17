@@ -31,7 +31,34 @@ if [[ "$action" == repair ]]; then
   timeout --kill-after=10s 660s "${cli[@]}" repair "$session" "$token" > "$output/repair.json"
 else
   timeout --kill-after=10s 660s "${cli[@]}" prepare "$session" "$token" > "$output/manifest.json"
-  timeout --kill-after=10s 180s bash scripts/run-verification.sh "$output/manifest.json" "$output/runner" > "$output/observations.json"
-  timeout 15s "${compose[@]}" exec -T backend python -m dev_agent.verification finish "$session" "$token" < "$output/observations.json" > "$output/result.json"
+  timeout 15s "${cli[@]}" execution-input "$session" "$token" > "$output/generation.json"
+  set +e
+  timeout --kill-after=10s 240s bash scripts/run-generated.sh "$output/generation.json" "$output/execution" > "$output/execution.log" 2>&1
+  execution_code=$?
+  set -e
+  # A broken build/startup cannot serve HTTP. Preserve that failure before trying an observer.
+  execution_stage=$(cat "$output/execution/stage.txt" 2>/dev/null || true)
+  if [[ $execution_code == 0 || ( $execution_code == 1 && $execution_stage == tests ) ]]; then
+    if ! timeout --kill-after=10s 180s bash scripts/run-verification.sh "$output/manifest.json" "$output/runner" > "$output/observations.json"; then
+      rm -f "$output/observations.json"
+      # A genuine build/test failure still needs repair if the observer could not run.
+      [[ $execution_code != 0 ]] || exit 1
+    fi
+  fi
+  python3 - "$output" "$execution_code" <<'PYEXEC'
+import json,sys
+from pathlib import Path
+root=Path(sys.argv[1]); source=json.loads((root/'generation.json').read_text())
+stage=(root/'execution/stage.txt').read_text().strip() if (root/'execution/stage.txt').exists() else 'preparing'
+log=(root/'execution.log').read_bytes()[:1048576].decode('utf-8',errors='ignore')
+data={'run_id':source['execution']['id'],'stage':stage,'exit_code':int(sys.argv[2]),'log':log}
+if (root/'observations.json').exists():
+    data['observations']=json.loads((root/'observations.json').read_text())
+(root/'execution-feedback.json').write_text(json.dumps(data))
+PYEXEC
+  timeout 15s "${compose[@]}" exec -T backend python -m dev_agent.verification execution-result "$session" "$token" < "$output/execution-feedback.json" > "$output/execution-result.json"
+  if [[ $execution_code == 0 ]]; then
+    timeout 15s "${compose[@]}" exec -T backend python -m dev_agent.verification finish "$session" "$token" < "$output/observations.json" > "$output/result.json"
+  fi
 fi
 finished=1

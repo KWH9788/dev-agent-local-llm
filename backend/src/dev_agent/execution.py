@@ -146,6 +146,9 @@ def update(run_id, token, stage, log, exit_code=None):
             lease_until=clock_timestamp()+interval '5 minutes',
             finished_at=CASE WHEN %s='running' THEN NULL ELSE clock_timestamp() END
             WHERE id=%s RETURNING *""", (stage, log, exit_code, status, status, run_id)).fetchone()
+        if exit_code == 1:
+            from dev_agent.execution_feedback import queue_failure
+            queue_failure(db,saved)
         return public(saved)
 
 

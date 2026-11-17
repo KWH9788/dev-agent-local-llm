@@ -36,6 +36,7 @@ docker run --rm -v "$PWD:/source:ro" python:3.12-slim-bookworm@sha256:34386ef0cb
 "${compose[@]}" exec -T backend python -m unittest discover -s tests -p test_generation.py -v
 "${compose[@]}" exec -T backend python -m unittest discover -s tests -p test_execution.py -v
 "${compose[@]}" exec -T backend python -m unittest discover -s tests -p test_verification.py -v
+"${compose[@]}" exec -T backend python -m unittest discover -s tests -p test_day1.py -v
 "${compose[@]}" exec -T backend python -m unittest discover -s tests -p test_delivery.py -v
 "${compose[@]}" exec -T backend python tests/interview_http_probe.py http://frontend write "$mode"
 "${compose[@]}" exec -T backend python tests/requirements_http_probe.py http://frontend write "$mode"
@@ -51,7 +52,7 @@ done
 grep -q 'Development session ready:' "$scratch/development.log" || { cat "$scratch/development.log"; exit 1; }
 wait_probe() {
   cat > "$scratch/probe-input.json"
-  for attempt in $(seq 1 120); do
+  for attempt in $(seq 1 240); do
     kill -0 "$session_pid" || { cat "$scratch/development.log"; return 1; }
     if "$@" < "$scratch/probe-input.json" > "$scratch/probe.log" 2>&1; then return 0; fi
     sleep 2
@@ -68,6 +69,12 @@ for runtime in python-3.12-stdlib node-22-stdlib; do
   "${compose[@]}" exec -T backend python tests/verification_http_probe.py http://frontend seed "$runtime" > "$scratch/verification-$runtime.json"
   wait_probe "${compose[@]}" exec -T backend python tests/verification_http_probe.py http://frontend passed < "$scratch/verification-$runtime.json"
 done
+for runtime in python-3.12-stdlib node-22-stdlib; do
+  "${compose[@]}" exec -T backend python tests/execution_repair_http_probe.py http://frontend seed "$runtime" > "$scratch/repair-$runtime.json"
+  wait_probe "${compose[@]}" exec -T backend python tests/execution_repair_http_probe.py http://frontend read "$runtime" < "$scratch/repair-$runtime.json"
+done
+"${compose[@]}" exec -T backend python tests/execution_repair_http_probe.py http://frontend seed python-3.12-stdlib verify > "$scratch/repair-build.json"
+wait_probe "${compose[@]}" exec -T backend python tests/execution_repair_http_probe.py http://frontend read python-3.12-stdlib < "$scratch/repair-build.json"
 for runtime in python-3.12-stdlib node-22-stdlib; do
   python3 tests/e2e/delivery_docker.py "$scratch/verification-$runtime.json"
 done

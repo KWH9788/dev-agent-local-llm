@@ -70,6 +70,6 @@ export default function ExecutionRuns({ projectId, generation, available, disabl
       {new Date(row.created_at).toLocaleString()} · {row.status} · {row.exit_code ?? '실행 전'}
       <button type="button" className="secondary" onClick={() => download(row.id)}>로그 다운로드</button>
     </p>)}</details>}
-    <p className="muted">생성 테스트 결과의 요구사항별 검토와 직접 앱 확인이 필요합니다.</p>
+    <p className="muted">빌드·기동·생성 테스트 실패는 실제 로그를 바탕으로 자동 수정·재검사를 예약합니다. 같은 실행 문제의 수정은 최대 3회이며 시간 초과·실행기 장애는 보류합니다. 결과의 요구사항별 검토와 직접 앱 확인이 필요합니다.</p>
   </section>;
 }
