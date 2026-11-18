@@ -14,7 +14,7 @@ from dev_agent import code_model,generation,interview,model,requirements
 data=json.load(sys.stdin)
 label=sys.argv[1]
 root=Path('/tmp/day3-live')/(label+'-'+uuid4().hex[:8]);root.mkdir(parents=True)
-content=copy.deepcopy(data['quiz'] if label=='quiz' else data['settings']['accepted_generation']['document']['content'])
+content=copy.deepcopy(data['settings']['accepted_generation']['document']['content'] if label=='settings' else data[label])
 for item in content['requirements']:item.pop('id',None)
 project=interview.create_project(interview.ProjectInput(request_id=uuid4(),title='Day3 live '+label+' developer evidence'))['id']
 with patch.object(model,'generate',return_value='개발용 실기. 고정한 자연어 브리프를 문서로 등록한다.'):
@@ -42,7 +42,7 @@ created=generation.get_generation(project,identifier)
 (root/(label+'-generation.json')).write_text(json.dumps(created,default=str,ensure_ascii=False))
 fixture={'project_id':project,'generation_id':str(identifier),'document_id':str(doc['id']),
          'status':created['status'],'error':created['error'],'evidence_directory':str(root),
-         'classification':'developer experiment; known settings app reused, quiz app uses real inference'}
+         'classification':'developer experiment; known settings source reused' if label=='settings' else 'developer experiment; fresh app uses real inference'}
 if created['status']=='completed':
     req=urllib.request.Request(f'http://frontend/api/projects/{project}/generations/{identifier}/verifications',
         data=json.dumps({'request_id':str(uuid4())}).encode(),headers={'Content-Type':'application/json'})

@@ -29,7 +29,8 @@ with sync_playwright() as p:
         expect(value).to_have_text('0')
         expect(page.get_by_label('Amount',exact=True)).to_have_value('1')
         expect(page.get_by_role('alert')).to_be_empty()
-        page.reload()
+        response=page.reload()
+        assert response.status==200,{'status':response.status,'body':page.content()[:2000],'page_errors':errors}
         expect(value).to_have_text('0')
         private=page.request.get(base+'/sandbox-check').json()
         assert not any(private.values()),private

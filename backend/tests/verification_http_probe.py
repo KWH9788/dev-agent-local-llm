@@ -42,7 +42,8 @@ if phase == "serve":
             elif '독립 UI 검사 계획의 내용 검토자' in body['messages'][0]['content']:
                 assert set(payload)=={'document','scenario_id','scenario','case','ui_interface'}
                 assert payload['ui_interface']['controls']
-                result={'issues':[]}
+                from browser_fixture import PLAN as UI_PLAN,review
+                result=review(next(case for case in UI_PLAN['cases'] if case['id']==payload['scenario_id']))
             elif "독립 검증 에이전트" in body["messages"][0]["content"]:
                 assert set(payload) == {"document", "scenario_id", "scenario", "boundary_samples"}
                 assert "files" not in payload["document"]

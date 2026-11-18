@@ -4,6 +4,8 @@ WORKDIR /app
 COPY requirements.lock .
 RUN pip install --no-cache-dir -r requirements.lock
 COPY --chown=10001:10001 src ./src
+# Trusted host-UID bundle runners import these modules; host source may be private (0700).
+RUN chmod -R a+rX /app/src
 COPY --chown=10001:10001 tests ./tests
 ARG APP_REVISION=unknown
 ENV APP_REVISION=$APP_REVISION

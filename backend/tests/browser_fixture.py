@@ -59,7 +59,7 @@ def proposal(case):
         steps=[copy.deepcopy(case['steps'][i-1]) for i in entry['step_indices']]
         assert steps[-1]['op'] in ('expect','http')
         blocks.append({'source_step':entry['source_step'],'rationale':entry['rationale'],
-                       'operations':steps[:-1],'observations':[steps[-1]]})
+                       'steps':steps})
     value={'id':case['id'],'procedures':blocks}
     if 'access' in case:value['access']=case['access']
     return value
@@ -70,3 +70,9 @@ def files(broken=False):
     if broken:assets['static/js/main.js']=assets['static/js/main.js'].replace('value.textContent=Number(value.textContent)+Number(amount.value);','value.textContent=Number(value.textContent);')
     return code_model.validate_artifact({'implementation':IMPLEMENTATION,'files':{**assets,'README.md':'Synthetic UI fixture',
         'test_app.py':'import unittest\nclass AssetTest(unittest.TestCase):\n def test_source(self):\n  from pathlib import Path\n  self.assertTrue(Path("static/index.html").is_file())\n'}})[0]
+
+
+def review(case,status='covered',reason='Synthetic independent review of the frozen interpreter plan'):
+    return {'procedures':[{'source_step':block['source_step'],'status':status,
+        'checked_steps':[i for i,step in enumerate(block['steps'],1) if step['op'] in ('expect','http')],
+        'reason':reason} for block in proposal(case)['procedures']]}

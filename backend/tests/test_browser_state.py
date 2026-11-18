@@ -8,7 +8,7 @@ from fastapi import BackgroundTasks
 
 from dev_agent import code_model,delivery,execution_feedback,generation,interview,model,requirements,verification
 from dev_agent.main import connect
-from browser_fixture import PLAN,IMPLEMENTATION,content,files,proposal
+from browser_fixture import PLAN,IMPLEMENTATION,content,files,proposal,review
 from test_browser import observations
 
 
@@ -27,6 +27,33 @@ def seed(broken=True):
 
 
 class BrowserStateTests(unittest.TestCase):
+    def test_unresolved_browser_target_is_held_without_repairing_a_possibly_correct_app(self):
+        token,manifest=self.prepare()
+        proof=self.evidence(manifest)
+        proof['observations']['cases'][0]['responses'][0].update(actual=None,count=0,box=None,error='Expected target was not found')
+        outcome=verification.finish(self.session,token,proof)
+        self.assertEqual(outcome['status'],'held')
+        detail=verification.detail(self.project,self.generation,self.session)
+        self.assertEqual(detail['error'],'observation_incomplete')
+        self.assertFalse(detail['attempts'][0]['results'][0]['passed'])
+        self.assertFalse(detail['repairs'])
+        with self.assertRaises(ValueError):verification.claim(self.session)
+
+    def test_held_verification_releases_only_its_own_interrupted_execution(self):
+        token,manifest=self.prepare()
+        run=execution_feedback.begin(self.session,token)
+        verification.hold(self.session,token,'observer infrastructure failed')
+        unrelated=uuid4()
+        with interview.connection() as db:
+            db.execute("INSERT INTO execution_run(id,generation_id,status,token) VALUES (%s,%s,'running',%s)",
+                       (unrelated,self.generation,uuid4()))
+            verification.recover(db)
+        with interview.connection() as db:
+            rows={str(r['id']):r for r in db.execute('SELECT id,status,error FROM execution_run')}
+        self.assertEqual(rows[run['execution']['id']]['status'],'failed')
+        self.assertEqual(rows[run['execution']['id']]['error'],'verification_interrupted')
+        self.assertEqual(rows[str(unrelated)]['status'],'running')
+
     def setUp(self):
         interview.initialize(connect)
         with connect() as db:db.execute('TRUNCATE execution_run,generated_check,code_generation,requirement_approval,requirement_draft,interview_turn,interview_project RESTART IDENTITY CASCADE')
@@ -154,7 +181,7 @@ class BrowserStateTests(unittest.TestCase):
 
     def test_model_plan_and_review_trace_survive_a_held_proposal(self):
         token=UUID(verification.claim(self.session)['token'])
-        answers=[proposal(PLAN['cases'][0]),{'issues':['Missing approved post-action outcome']}]*2
+        answers=[proposal(PLAN['cases'][0]),review(PLAN['cases'][0],'missing','Missing approved post-action outcome')]*2
         with patch.object(code_model,'request_json',side_effect=answers):
             with self.assertRaises(model.ModelError):verification.prepare(self.session,token)
         verification.hold(self.session,token,'invalid plan')
@@ -163,14 +190,14 @@ class BrowserStateTests(unittest.TestCase):
         self.assertIsNone(detail['plan'])
         trace=detail['attempts'][0]['planning_trace']
         self.assertEqual([e['stage'] for e in trace],['proposal','review','proposal','review'])
-        self.assertEqual(trace[-1]['payload']['issues'],['Missing approved post-action outcome'])
+        self.assertEqual(trace[-1]['payload']['procedures'][0]['reason'],'Missing approved post-action outcome')
         self.assertFalse(detail['repairs'])
         self.assertNotIn(str(token),json.dumps(trace))
 
     def test_accepted_model_plan_keeps_proposal_review_audit_without_code_context(self):
         token=UUID(verification.claim(self.session)['token'])
         answers=[]
-        for case in PLAN['cases']:answers += [proposal(case),{'issues':[]}]
+        for case in PLAN['cases']:answers += [proposal(case),review(case)]
         with patch.object(code_model,'request_json',side_effect=answers):manifest=verification.prepare(self.session,token)
         self.assertEqual(manifest['plan'],PLAN)
         trace=verification.detail(self.project,self.generation,self.session)['attempts'][0]['planning_trace']

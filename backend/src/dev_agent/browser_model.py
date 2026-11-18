@@ -28,9 +28,9 @@ fill의 value는 문자열 또는 {"$sample_text":승인된 글자수}다. 길�
 click만 하고 기능을 확인했다고 하지 않는다. 초기 상태·각 조작 뒤 결과·오류 뒤 상태 보존·초기화를
 승인된 steps와 expected에서 빠짐없이 expect로 확인한다. 정상 상태가 기대값의 근거는 아니다.
 한 절차 안에 여러 입력·결과 조건이 있으면 모두 별도로 실행·관측한다.
-procedures는 승인 steps마다 source_step(1부터), operations, observations, rationale 블록을 작성한다.
-operations는 순서대로 실행할 조작/관측이며 observations는 해당 승인 절차 끝에서 확인할 expect/http다.
-observations에는 실제 기대 관측이 최소1개 필요하다. 중간 조작 직후의 관측도 operations에 넣을 수 있다.
+procedures는 승인 steps마다 source_step(1부터), steps, rationale 블록을 작성한다.
+각 steps는 실제 실행 순서의 조작과 기대 검사이며 마지막 항목은 반드시 expect/http다.
+각 조작 뒤 필요한 expect를 같은 순서에 배치한다. 별도 관측 배열이나 중복 항목을 만들 필요는 없다.
 절차 사이의 상태는 유지된다. 실행기는 블록을 순서대로 펼치고 실제 실행 순번은 시스템이 계산한다.
 번호만 되풀이하지 말고 각 절차의 모든 조건을 실제 입력·조작·관측으로 작성한다.
 권한 시나리오에만 access를 public 또는 restricted로 넣는다. public은 승인상 로그인/키 없는
@@ -39,7 +39,7 @@ restricted는 UI 숨김만으로 대체하지 않고 http의 직접 API 요청�
 http request 형식은 method,path,headers,body,expected(status,content_type,format,body)다.
 HTTP 주소는 고정 loopback이고 /로 시작하는 path만 사용한다. 계정·키·응답을 임의로 만들지 않는다.
 필요한 기술 정보가 부족하거나 현재 형식으로 검사할 수 없으면 {"error":"부족한 정보와 영향"}을 반환한다.
-한 case의 모든 procedures 안 operations와 observations의 항목 수 합계는 최대40개다.
+한 case의 모든 procedures 안 steps의 항목 수 합계는 최대40개다.
 각 블록마다40개가 아니라 case 전체40개이며 중복 관측을 피하되 승인 조건을 생략하지 않는다.
 전체 조작/관측 최대300개다. 판정을 선언하지 말고 JSON만 출력한다.
 previous_proposal이 있으면 지적한 오류만 승인 기준에 맞춰 보완한다.
@@ -53,17 +53,20 @@ REVIEW='''당신은 독립 UI 검사 계획의 내용 검토자다. 승인 docum
 permission의 public/restricted가 승인된 역할·권한과 맞는지 확인한다. 제한된 API는 직접 거부 검사가
 필요하고 공개 UI는 인증 없이 실제 사용해야 한다. 승인을 낮춰 public으로 분류하면 문제다.
 {$sample_text:정수}는 실행기가 정확한 길이 문자열로 만든다. 표본 필드·길이·기대 결과를 대조한다.
-문제가 없을 때만 {"issues":[]}를 반환하고 나머지는 구체적 issues 문자열 목록으로 반환한다.
-issues는 승인 조건의 실제 누락·잘못된 기대값·실행 불가·권한 위반에만 사용한다.
-각 문제는 위반된 승인 문구, 문제되는 조작 순번, 실제 모순/누락을 설명한다.
-case.procedures는 승인 절차 source_step별 블록이다. operations 뒤 observations를 실행한 다음
-다음 블록으로 이어진다. 블록 사이의 상태 변화와 시점을 구분하며 다른 블록의 값을 섞지 않는다.
+승인 절차마다 source_step, status, checked_steps, reason으로 판정한다.
+status는 모든 승인 조건을 검사하면 covered, 조건 누락은 missing, 틀린 값/실행 불가/권한 위반은
+contradictory다. checked_steps는 해당 절차의 실제 steps 순번(1부터)이며 기대 검사를 참조한다.
+reason에 실제 대상·값·순서와 승인 조건의 일치/누락/모순을 설명한다. 번호 반복만으로 covered라 하지 않는다.
+긍정적인 설명은 covered로 분류한다. 수정이 필요한 실제 문제만 missing/contradictory로 분류한다.
+case.procedures는 승인 절차 source_step별 블록이며 각 steps는 실제 실행 순서의 조작과 기대 검사다.
+앞 expect 후에 다음 조작과 expect로 이어진다. 각 expect의 target/property/value가 해당 시점의
+승인 조건을 검사하는지 대조한다. 블록 사이의 상태 변화와 시점을 구분하며 다른 블록의 값을 섞지 않는다.
 true/false만 보고 앱 상태를 단정하지 말고 실제 target·property·value를 함께 해석한다.
 문제를 인용할 때는 source_step과 그 블록의 조작/관측을 구체적으로 대조한다.
 가독성·취향·스타일을 추가 승인 기준으로 만들지 않는다. 한도 내 단순 중복 관측은 그 자체로 문제가 아니다.
 서로 다른 요소를 role/label/text로 각각 찾는 것은 합법적이다. 선택자 방식의 일관성을 요구하지 않는다.
 같은 대상의 다른 시점 상태를 별도 관측하고 조작 뒤 기대 상태를 확인하는 것은 정상 실행 순서다.
-실제로 빠진 승인 조건이 없는데 개선 조언을 만들려고 issues를 채우지 않는다.
+실제로 빠진 승인 조건이 없는데 개선 조언을 만들려고 부정 판정하지 않는다.
 이 단계에서는 아직 앱을 실행해 이 case를 관측하지 않았다. expect.value는 실제 관측값이 아니라
 실행 후 대조할 기대값이다. '실제로 다른 값이 나왔다'는 실행 결과를 만들어내지 않는다.
 제안에 쓰인 입력·조작·기대값을 승인 규칙에 따라 순서대로 해석한다. 가상 앱 결함 때문에
@@ -124,19 +127,19 @@ def generate(document,audit=None,ui_interface=None):
     definitions['Expect']={'anyOf':variants}
     error={'type':'object','properties':{'error':{'type':'string','minLength':1}},
            'required':['error'],'additionalProperties':False}
-    review_schema={'type':'object','properties':{'issues':{'type':'array','maxItems':30,
-        'items':{'type':'string','minLength':1,'maxLength':2000}}},'required':['issues'],'additionalProperties':False}
     try:
         for identifier,scenario in verification_plan.scenarios(document).items():
+            focused_document=copy.deepcopy(document)
+            requirement=next(item for item in focused_document['content']['requirements'] if item['id']==scenario['requirement_id'])
+            requirement['scenarios']=[{key:value for key,value in scenario.items() if key!='requirement_id'}]
+            focused_document['content']['requirements']=[requirement]
             entries=[]
             for i in range(1,len(scenario['steps'])+1):
                 entries.append({'type':'object','properties':{
                     'source_step':{'type':'integer','const':i},
                     'rationale':{'type':'string','minLength':1,'maxLength':2000},
-                    'operations':{'type':'array','maxItems':39,'items':schema['properties']['steps']['items']},
-                    'observations':{'type':'array','minItems':1,'maxItems':40,
-                        'items':{'anyOf':[{'$ref':'#/$defs/Expect'},{'$ref':'#/$defs/Http'}]}}},
-                    'required':['source_step','rationale','operations','observations'],'additionalProperties':False})
+                    'steps':{'type':'array','minItems':1,'maxItems':40,'items':schema['properties']['steps']['items']}},
+                    'required':['source_step','rationale','steps'],'additionalProperties':False})
             focused={'type':'object','properties':{'id':{'type':'string','const':identifier},
                 'procedures':{'type':'array','minItems':len(entries),'maxItems':len(entries),
                               'prefixItems':entries,'items':False}},'required':['id','procedures'],'additionalProperties':False}
@@ -146,7 +149,7 @@ def generate(document,audit=None,ui_interface=None):
             output={'$defs':definitions,'anyOf':[focused,error]}
             feedback=None
             for attempt in range(2):
-                answer=request('proposal',PROMPT,{'document':document,'scenario_id':identifier,
+                answer=request('proposal',PROMPT,{'document':focused_document,'scenario_id':identifier,
                     'scenario':scenario,'previous_proposal':feedback},output)
                 if set(answer)=={'error'} and isinstance(answer['error'],str):
                     raise model.ModelError('unsupported_browser_verification: '+answer['error'][:2000])
@@ -154,12 +157,9 @@ def generate(document,audit=None,ui_interface=None):
                     case=compile_case(answer,identifier,scenario)
                     partial={'content':{'requirements':[{'id':scenario['requirement_id'],'scenarios':[scenario]}]}}
                     browser_plan.validate({'schema_version':5,'cases':[{**case,'id':scenario['requirement_id']+':1'}]},partial)
-                    review=request('review',REVIEW,{'document':document,'scenario_id':identifier,
-                        'scenario':scenario,'case':answer},review_schema)
-                    if (set(review)!={'issues'} or not isinstance(review['issues'],list) or len(review['issues'])>30
-                            or any(not isinstance(i,str) or not i.strip() or len(i)>2000 for i in review['issues'])):
-                        raise ValueError('Invalid browser content review')
-                    if review['issues']:raise ValueError('Content review: '+json.dumps(review['issues'],ensure_ascii=False))
+                    review=request('review',REVIEW,{'document':focused_document,'scenario_id':identifier,
+                        'scenario':scenario,'case':answer},review_schema(answer))
+                    validate_review(review,answer)
                 except ValueError as error:
                     if attempt==1:raise
                     feedback={'case':answer,'error':str(error)[:4000]}
@@ -169,6 +169,38 @@ def generate(document,audit=None,ui_interface=None):
         return browser_plan.validate({'schema_version':5,'cases':cases},document)
     except ValueError as error:
         raise model.ModelError('invalid_browser_plan: '+str(error)[:2000]) from None
+
+
+def review_schema(proposal):
+    entries=[]
+    for block in proposal['procedures']:
+        entries.append({'type':'object','properties':{
+            'source_step':{'type':'integer','const':block['source_step']},
+            'status':{'type':'string','enum':['covered','missing','contradictory']},
+            'checked_steps':{'type':'array','maxItems':40,'items':{'type':'integer',
+                'enum':[i for i,s in enumerate(block['steps'],1) if s['op'] in ('expect','http')]}},
+            'reason':{'type':'string','minLength':1,'maxLength':2000}},
+            'required':['source_step','status','checked_steps','reason'],'additionalProperties':False})
+    return {'type':'object','properties':{'procedures':{'type':'array','minItems':len(entries),'maxItems':len(entries),
+        'prefixItems':entries,'items':False}},'required':['procedures'],'additionalProperties':False}
+
+
+def validate_review(review,proposal):
+    if set(review)!={'procedures'} or not isinstance(review['procedures'],list) or len(review['procedures'])!=len(proposal['procedures']):
+        raise ValueError('Every approved procedure needs a content review')
+    problems=[]
+    for row,block in zip(review['procedures'],proposal['procedures']):
+        if (not isinstance(row,dict) or set(row)!={'source_step','status','checked_steps','reason'}
+                or type(row['source_step']) is not int or row['source_step']!=block['source_step']
+                or row['status'] not in ('covered','missing','contradictory')
+                or not isinstance(row['reason'],str) or not row['reason'].strip() or len(row['reason'])>2000
+                or not isinstance(row['checked_steps'],list) or len(row['checked_steps'])>40
+                or any(type(i) is not int or not 1<=i<=len(block['steps']) for i in row['checked_steps'])):
+            raise ValueError('Invalid procedure review or nonexistent evidence reference')
+        if row['status']!='covered':problems.append(row)
+        elif not any(block['steps'][i-1]['op'] in ('expect','http') for i in row['checked_steps']):
+            raise ValueError('Covered review must cite actual expected observations, not only IDs or actions')
+    if problems:raise ValueError('Content review: '+json.dumps(problems,ensure_ascii=False))
 
 
 def compile_case(proposal,identifier,scenario):
@@ -181,14 +213,14 @@ def compile_case(proposal,identifier,scenario):
         raise ValueError('Every approved procedure needs an operation/observation block')
     steps=[];coverage=[]
     for index,block in enumerate(blocks,1):
-        if (not isinstance(block,dict) or set(block)!={'source_step','rationale','operations','observations'}
+        if (not isinstance(block,dict) or set(block)!={'source_step','rationale','steps'}
                 or type(block['source_step']) is not int or block['source_step']!=index
                 or not isinstance(block['rationale'],str) or not block['rationale'].strip()
-                or not isinstance(block['operations'],list) or not isinstance(block['observations'],list)
-                or not block['observations'] or any(not isinstance(s,dict) or s.get('op') not in ('expect','http') for s in block['observations'])):
+                or not isinstance(block['steps'],list) or not block['steps']
+                or not isinstance(block['steps'][-1],dict) or block['steps'][-1].get('op') not in ('expect','http')):
             raise ValueError('Each ordered procedure needs actual observations and a rationale')
         start=len(steps)+1
-        steps.extend(block['operations']+block['observations'])
+        steps.extend(block['steps'])
         coverage.append({'source_step':index,'step_indices':list(range(start,len(steps)+1)), 'rationale':block['rationale']})
     case={'id':identifier,'steps':steps,'coverage':coverage}
     if 'access' in proposal:case['access']=proposal['access']

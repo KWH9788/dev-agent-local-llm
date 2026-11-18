@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from dev_agent import browser_interface,browser_model,browser_plan,code_model,model,verification_plan
-from browser_fixture import PLAN,IMPLEMENTATION,document,proposal
+from browser_fixture import PLAN,IMPLEMENTATION,document,proposal,review
 
 PNG=base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZlS8AAAAASUVORK5CYII=')
 
@@ -18,6 +18,18 @@ def observations(plan=PLAN):
 
 
 class BrowserPlanTests(unittest.TestCase):
+    def test_structured_review_requires_every_procedure_and_real_assertion_references(self):
+        case=PLAN['cases'][0];source=proposal(case)
+        browser_model.validate_review(review(case),source)
+        for mutate in (lambda r:r['procedures'].pop(),
+                       lambda r:r['procedures'][0].update(checked_steps=[]),
+                       lambda r:r['procedures'][0].update(checked_steps=[999]),
+                       lambda r:r['procedures'][1].update(checked_steps=[1]),
+                       lambda r:r['procedures'][0].update(status='missing',reason='No problem'),
+                       lambda r:r['procedures'][0].update(status='contradictory')):
+            bad=review(case);mutate(bad)
+            with self.assertRaises(ValueError):browser_model.validate_review(bad,source)
+
     def test_interface_snapshot_is_version_bound_and_not_an_expected_result(self):
         snapshot={'schema_version':1,'generation_id':'generation','files_sha256':{'app.py':'sha'},
             'controls':[{'role':'textbox','tag':'input','input_type':'text','aria_label':'','label':'Entry:','visible_text':''}],
@@ -32,12 +44,13 @@ class BrowserPlanTests(unittest.TestCase):
         invalid=copy.deepcopy(snapshot);invalid['controls'][0]['value']='must not cross boundary'
         with self.assertRaises(ValueError):browser_interface.validate(invalid,{'id':'generation','files_sha256':{'app.py':'sha'}})
         answers=[]
-        for case in PLAN['cases']:answers += [proposal(case),{'issues':[]}]
+        for case in PLAN['cases']:answers += [proposal(case),review(case)]
         with patch.object(code_model,'request_json',side_effect=answers) as client:
             self.assertEqual(browser_model.generate(document(),ui_interface=context),PLAN)
         for call in client.call_args_list:
             self.assertEqual(call.args[1]['ui_interface'],context)
-            self.assertEqual(call.args[1]['document'],document())
+            self.assertEqual(call.args[1]['document']['content']['requirements'][0]['scenarios'],
+                [{k:v for k,v in call.args[1]['scenario'].items() if k!='requirement_id'}])
             self.assertNotIn('files',call.args[1])
 
     def test_standard_role_schema_and_name_prohibited_roles(self):
@@ -110,12 +123,16 @@ class BrowserPlanTests(unittest.TestCase):
 
     def test_generated_case_and_review_use_approval_only_and_keep_feedback(self):
         answers=[]
-        for case in PLAN['cases']:answers += [proposal(case),{'issues':[]}]
+        for case in PLAN['cases']:answers += [proposal(case),review(case)]
         with patch.object(code_model,'request_json',side_effect=answers) as client:
             self.assertEqual(browser_model.generate(document()),PLAN)
         for call in client.call_args_list:
-            self.assertEqual(call.args[1]['document'],document())
+            self.assertEqual(call.args[1]['document']['content']['requirements'][0]['scenarios'],
+                [{k:v for k,v in call.args[1]['scenario'].items() if k!='requirement_id'}])
             self.assertNotIn('files',call.args[1]);self.assertNotIn('implementation',call.args[1])
+        reviewed=client.call_args_list[1].args[1]['case']['procedures']
+        self.assertEqual([s for block in reviewed for s in block['steps']],PLAN['cases'][0]['steps'])
+        self.assertNotIn('observations',reviewed[0])
         ordinary=client.call_args_list[0].kwargs['schema']
         restricted=client.call_args_list[4].kwargs['schema']
         self.assertNotIn('access',ordinary['anyOf'][0]['properties'])
@@ -124,7 +141,7 @@ class BrowserPlanTests(unittest.TestCase):
         checked=next(s for s in ordinary['$defs']['Expect']['anyOf'] if s['properties']['property']['enum']==['checked'])
         self.assertEqual(checked['properties']['value']['type'],'boolean')
         self.assertEqual(checked['properties']['target'],{'$ref':'#/$defs/CheckableTarget'})
-        rejected=[proposal(PLAN['cases'][0]),{'issues':['The approved reset state is not covered']}]*2
+        rejected=[proposal(PLAN['cases'][0]),review(PLAN['cases'][0],'missing','The approved reset state is not covered')]*2
         with patch.object(code_model,'request_json',side_effect=rejected) as client:
             with self.assertRaises(model.ModelError):browser_model.generate(document())
             self.assertIsNotNone(client.call_args_list[2].args[1]['previous_proposal'])
@@ -134,13 +151,13 @@ class BrowserPlanTests(unittest.TestCase):
     def test_procedure_compiler_preserves_obligations_without_model_selected_ordinals(self):
         case=PLAN['cases'][0];scenario=verification_plan.scenarios(document())[case['id']]
         self.assertEqual(browser_model.compile_case(proposal(case),case['id'],scenario),case)
-        wrong=proposal(case);wrong['procedures'][1]['observations'][0]['value']='999'
+        wrong=proposal(case);wrong['procedures'][1]['steps'][-1]['value']='999'
         compiled=browser_model.compile_case(wrong,case['id'],scenario)
         self.assertEqual(compiled['steps'][6]['value'],'999')
         for change in (lambda p:p['procedures'].pop(),
                        lambda p:p['procedures'][0].update(source_step=99),
-                       lambda p:p['procedures'][0].update(observations=[]),
-                       lambda p:p['procedures'][0].update(observations=[{'op':'click'}])):
+                       lambda p:p['procedures'][0].update(steps=[]),
+                       lambda p:p['procedures'][0].update(steps=[{'op':'click'}])):
             bad=proposal(case);change(bad)
             with self.assertRaises(ValueError):browser_model.compile_case(bad,case['id'],scenario)
 
