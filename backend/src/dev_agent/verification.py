@@ -295,7 +295,7 @@ def finish_in_database(db, session_id, token, evidence, *, execution_defect=None
         raise ValueError("Execution evidence does not match the claimed code and test versions")
     verification_plan.validate(row["plan"], source["document"],source['implementation'])
     results = verification_plan.evaluate(row["plan"], evidence["observations"])
-    incomplete = row['plan']['schema_version']==5 and any(
+    incomplete = row['plan']['schema_version'] in (5,6) and any(
         not result['passed'] and any(response['error'] and
             (step['op'] not in ('expect','http') or (step['op']=='expect' and response['count']!=1))
             for step,response in zip(case['steps'],result['responses']))
@@ -313,9 +313,9 @@ def finish_in_database(db, session_id, token, evidence, *, execution_defect=None
                   "document_id": str(source["document_id"]), "document_version": source["document_version"],
                   "generation_id": str(source["id"]), "files_sha256": source["files_sha256"],
                   "test_version": row["plan_sha256"], "attempt_id": str(row["work_id"]),
-                  "reproduction": case['steps'] if row['plan']['schema_version']==5 else verification_plan.materialize_case(case, sampled=row["plan"]["schema_version"] >= 2)["steps"],
+                  "reproduction": case['steps'] if row['plan']['schema_version'] in (5,6) else verification_plan.materialize_case(case, sampled=row["plan"]["schema_version"] >= 2)["steps"],
                   "actual": result["responses"], "exit_code": evidence["exit_code"], "execution_log_attempt_id": str(row["work_id"])}
-        if row['plan']['schema_version']==5:
+        if row['plan']['schema_version'] in (5,6):
             report['console_errors']=result['console_errors']
             report['screenshot_sha256']=result['screenshot']['sha256']
         result["defect"] = report

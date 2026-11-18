@@ -56,7 +56,7 @@ try:
     with zipfile.ZipFile(io.BytesIO(request(path+'/bundle',raw=True))) as archive:
         manifest=json.loads(archive.read('manifest.json'));evidence=json.loads(archive.read('verification.json'))
         assert manifest['generation_id']==record['current_generation_id']
-        assert evidence['plan']['schema_version']==5
+        assert evidence['plan']['schema_version']==6
         for attempt in evidence['attempts']:
             for result in attempt['results']:
                 shot=result['screenshot'];assert hashlib.sha256(base64.b64decode(shot['png_base64'])).hexdigest()==shot['sha256']

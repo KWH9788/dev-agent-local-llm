@@ -25,7 +25,7 @@ action = sys.argv[1]
 if action == "runtime":
     print(runtime)
 elif action == 'interface':
-    print('browser' if plan['schema_version']==5 else 'http')
+    print('browser' if plan['schema_version'] in (5,6) else 'http')
 elif action == "extract":
     for name,text in application_files(generation['files'],runtime).items():
         path=Path('/output/application')/name
@@ -35,7 +35,7 @@ elif action == "count":
     print(len(plan["cases"]))
 elif action == "case":
     case=plan['cases'][int(sys.argv[2])]
-    if plan['schema_version']==5:
+    if plan['schema_version'] in (5,6):
         from dev_agent.browser_plan import concrete
         case=concrete(case)
     else:case=materialize_case(case,sampled=plan['schema_version']>=2)

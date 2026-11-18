@@ -46,7 +46,7 @@ else
   # A broken build/startup cannot serve HTTP. Preserve that failure before trying an observer.
   execution_stage=$(cat "$output/execution/stage.txt" 2>/dev/null || true)
   observer_limit=180
-  if [[ $(python3 -c 'import json,sys; print(json.load(sys.stdin)["plan"]["schema_version"])' < "$output/manifest.json") == 5 ]]; then
+  if [[ $(python3 -c 'import json,sys; print(json.load(sys.stdin)["plan"]["schema_version"])' < "$output/manifest.json") =~ ^[56]$ ]]; then
     observer_limit=420
   fi
   if [[ $execution_code == 0 || ( $execution_code == 1 && $execution_stage == tests ) ]]; then

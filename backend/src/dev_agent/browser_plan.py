@@ -28,6 +28,7 @@ class ButtonTarget(Strict):
     by: Literal['role']
     value: Literal['button']
     name: str = Field(min_length=1,max_length=500)
+    bind: Literal['initial'] | None = None
 
 
 class CheckableTarget(Strict):
@@ -142,7 +143,7 @@ class Case(Strict):
 
 
 class Plan(Strict):
-    schema_version: Literal[5]
+    schema_version: Literal[5,6]
     cases: list[Case] = Field(min_length=1,max_length=200)
 
 
@@ -152,6 +153,7 @@ def case_dict(payload):
     for step in value['steps']:
         if 'target' in step and step['target'].get('name') is None:step['target'].pop('name',None)
         if 'target' in step and step['target'].get('checked') is None:step['target'].pop('checked',None)
+        if 'target' in step and step['target'].get('bind') is None:step['target'].pop('bind',None)
     return value
 
 
@@ -173,6 +175,13 @@ def validate(payload,document):
     if sum(len(c['steps']) for c in plan['cases'])>300 or len(json.dumps(plan))>200000:
         raise ValueError('Browser plan exceeds the execution limit')
     for case in plan['cases']:
+        if plan['schema_version']==5 and any(s.get('target',{}).get('bind') for s in case['steps']):
+            raise ValueError('Initial button binding requires browser plan version 6')
+        if plan['schema_version']==6:
+            for step in case['steps']:
+                if (step['op']=='expect' and step['property']=='text' and step['target']['by']=='text'
+                        and ' '.join(step['target']['value'].split())!=' '.join(step['value'].split())):
+                    raise ValueError('Exact text target must match expected text; use role/label or initial button binding for changing text')
         scenario=source[case['id']]
         coverage=case['coverage']
         if [c['source_step'] for c in coverage]!=list(range(1,len(scenario['steps'])+1)):

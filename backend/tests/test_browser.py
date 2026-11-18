@@ -18,9 +18,74 @@ def observations(plan=PLAN):
 
 
 class BrowserPlanTests(unittest.TestCase):
+    def test_throughout_observation_requires_initial_and_every_action_interval(self):
+        observed={'op':'expect','target':{'by':'role','value':'button','name':'Continue'},'property':'enabled','value':True}
+        action={'op':'click','target':observed['target']}
+        source={'procedures':[{'source_step':1,'steps':[copy.deepcopy(observed),action,copy.deepcopy(observed)]},
+                              {'source_step':2,'steps':[action,copy.deepcopy(observed)]}]}
+        condition={'condition_index':1,'observations':[{'source_step':1,'step_index':1}]}
+        browser_model.validate_throughout(condition,source)
+        source['procedures'][0]['steps'][2]['target']['bind']=None
+        browser_model.validate_throughout(condition,source)
+        for block,index in ((0,0),(0,2),(1,1)):
+            missing=copy.deepcopy(source);missing['procedures'][block]['steps'][index]['value']=False
+            with self.assertRaisesRegex(ValueError,'intervals'):browser_model.validate_throughout(condition,missing)
+        condition['observations']=[{'source_step':1,'step_index':2}]
+        with self.assertRaises(ValueError):browser_model.validate_throughout(condition,source)
+
+    def test_initial_button_schema_uses_interface_facts_and_rejects_unknown_binding(self):
+        context={'controls':[{'role':'button','aria_label':'','label':'','visible_text':name} for name in ('Add','Reset')]}
+        wrong=proposal(PLAN['cases'][0]);wrong['procedures'][1]['steps'][1]['target'].update(name='Not initially present',bind='initial')
+        answers=[wrong]
+        for case in PLAN['cases']:answers += [proposal(case),review(case)]
+        with patch.object(code_model,'request_json',side_effect=answers) as client:
+            self.assertEqual(browser_model.generate(document(),ui_interface=context),PLAN)
+        buttons=client.call_args_list[0].kwargs['schema']['$defs']['ButtonTarget']['anyOf']
+        initial=next(b for b in buttons if b['properties']['bind'].get('const')=='initial')
+        self.assertEqual(initial['properties']['name']['enum'],['Add','Reset'])
+        self.assertIn('not in the executed initial interface',client.call_args_list[1].args[1]['previous_proposal']['error'])
+
+    def test_version6_exact_text_consistency_preserves_label_identity_and_legacy(self):
+        plan=copy.deepcopy(PLAN);step=plan['cases'][0]['steps'][0]
+        step.update(target={'by':'text','value':'Before'},value='After')
+        with self.assertRaisesRegex(ValueError,'Exact text'):browser_plan.validate(plan,document())
+        plan['schema_version']=5
+        self.assertEqual(browser_plan.validate(plan,document()),plan)
+        plan['schema_version']=6;step['target']={'by':'label','value':'Stable output name'}
+        self.assertEqual(browser_plan.validate(plan,document()),plan)
+        step.update(target={'by':'text','value':' Ready '},value='Ready')
+        self.assertEqual(browser_plan.validate(plan,document()),plan)
+
+    def test_recovered_first_scenario_review_continues_to_remaining_scenarios(self):
+        first=PLAN['cases'][0]
+        answers=[proposal(first),review(first,'missing','Synthetic missing condition'),proposal(first),review(first)]
+        for case in PLAN['cases'][1:]:answers += [proposal(case),review(case)]
+        with patch.object(code_model,'request_json',side_effect=answers) as client:
+            self.assertEqual(browser_model.generate(document()),PLAN)
+        self.assertEqual(len(client.call_args_list),8)
+        self.assertIsNotNone(client.call_args_list[2].args[1]['previous_proposal'])
+        self.assertIsNone(client.call_args_list[4].args[1]['previous_proposal'])
+
+    def test_expected_review_preserves_all_approved_text_and_observation_references(self):
+        case=PLAN['cases'][0];source=proposal(case)
+        scenario=verification_plan.scenarios(document())[case['id']]
+        valid=review(case)
+        parts=browser_model.expected_conditions(scenario)
+        self.assertEqual(' '.join(row['approved_text'] for row in parts),scenario['expected'])
+        browser_model.validate_review(valid,source,scenario)
+        for change in (lambda r:r['expected_conditions'].pop(),
+                       lambda r:r['expected_conditions'].reverse(),
+                       lambda r:r['expected_conditions'][0].update(condition_index=999),
+                       lambda r:r['expected_conditions'][0].update(observations=[]),
+                       lambda r:r['expected_conditions'][0].update(observations=[{'source_step':2,'step_index':1}]),
+                       lambda r:r['expected_conditions'][0].update(observations=[{'source_step':999,'step_index':1}]),
+                       lambda r:r['expected_conditions'][0].update(status='missing')):
+            bad=copy.deepcopy(valid);change(bad)
+            with self.assertRaises(ValueError):browser_model.validate_review(bad,source,scenario)
+
     def test_structured_review_requires_every_procedure_and_real_assertion_references(self):
         case=PLAN['cases'][0];source=proposal(case)
-        browser_model.validate_review(review(case),source)
+        browser_model.validate_review(review(case),source,verification_plan.scenarios(document())[case['id']])
         for mutate in (lambda r:r['procedures'].pop(),
                        lambda r:r['procedures'][0].update(checked_steps=[]),
                        lambda r:r['procedures'][0].update(checked_steps=[999]),
@@ -28,7 +93,7 @@ class BrowserPlanTests(unittest.TestCase):
                        lambda r:r['procedures'][0].update(status='missing',reason='No problem'),
                        lambda r:r['procedures'][0].update(status='contradictory')):
             bad=review(case);mutate(bad)
-            with self.assertRaises(ValueError):browser_model.validate_review(bad,source)
+            with self.assertRaises(ValueError):browser_model.validate_review(bad,source,verification_plan.scenarios(document())[case['id']])
 
     def test_interface_snapshot_is_version_bound_and_not_an_expected_result(self):
         snapshot={'schema_version':1,'generation_id':'generation','files_sha256':{'app.py':'sha'},
@@ -48,6 +113,8 @@ class BrowserPlanTests(unittest.TestCase):
         with patch.object(code_model,'request_json',side_effect=answers) as client:
             self.assertEqual(browser_model.generate(document(),ui_interface=context),PLAN)
         for call in client.call_args_list:
+            self.assertEqual(call.args[1]['approved_procedures'],[{'source_step':i,'approved_text':text}
+                for i,text in enumerate(call.args[1]['scenario']['steps'],1)])
             self.assertEqual(call.args[1]['ui_interface'],context)
             self.assertEqual(call.args[1]['document']['content']['requirements'][0]['scenarios'],
                 [{k:v for k,v in call.args[1]['scenario'].items() if k!='requirement_id'}])
@@ -67,6 +134,19 @@ class BrowserPlanTests(unittest.TestCase):
         schema=browser_plan.Case.model_json_schema()
         self.assertIn('searchbox',schema['$defs']['RoleTarget']['properties']['value']['enum'])
         self.assertNotIn('name',schema['$defs']['UnnamedTarget']['properties'])
+
+    def test_initial_binding_is_explicit_button_only_and_versioned(self):
+        plan=copy.deepcopy(PLAN)
+        plan['cases'][0]['steps'][3]['target']['bind']='initial'
+        self.assertEqual(browser_plan.validate(plan,document()),plan)
+        plan['schema_version']=5
+        with self.assertRaisesRegex(ValueError,'version 6'):browser_plan.validate(plan,document())
+        old=copy.deepcopy(PLAN);old['schema_version']=5
+        self.assertEqual(verification_plan.validate(old,document(),IMPLEMENTATION),old)
+        for target in ({'by':'role','value':'textbox','bind':'initial'},
+                       {'by':'role','value':'checkbox','bind':'initial'},
+                       {'by':'text','value':'Heading','bind':'initial'}):
+            with self.assertRaises(ValueError):browser_plan.Expect(op='expect',target=target,property='text',value='text')
 
     def test_interface_and_coverage_are_bound_to_every_approved_step(self):
         self.assertEqual(verification_plan.validate(PLAN,document(),IMPLEMENTATION),PLAN)
@@ -131,7 +211,8 @@ class BrowserPlanTests(unittest.TestCase):
                 [{k:v for k,v in call.args[1]['scenario'].items() if k!='requirement_id'}])
             self.assertNotIn('files',call.args[1]);self.assertNotIn('implementation',call.args[1])
         reviewed=client.call_args_list[1].args[1]['case']['procedures']
-        self.assertEqual([s for block in reviewed for s in block['steps']],PLAN['cases'][0]['steps'])
+        self.assertEqual([{k:v for k,v in s.items() if k!='step_index'} for block in reviewed for s in block['steps']],PLAN['cases'][0]['steps'])
+        for block in reviewed:self.assertEqual([s['step_index'] for s in block['steps']],list(range(1,len(block['steps'])+1)))
         self.assertNotIn('observations',reviewed[0])
         ordinary=client.call_args_list[0].kwargs['schema']
         restricted=client.call_args_list[4].kwargs['schema']
