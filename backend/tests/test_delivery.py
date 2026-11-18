@@ -114,6 +114,11 @@ class DeliveryTests(unittest.TestCase):
     def test_preview_project_boundary_timeout_and_wrong_worker_token(self):
         preview,token=self.preview()
         self.assertIsNone(delivery.worker('observed',preview['id'],uuid4()))
+        self.assertIsNone(delivery.worker('heartbeat',preview['id'],uuid4(),{'observed_requests':3}))
+        self.assertEqual(delivery.review(self.project,self.generation)['previews'][0]['requests'],0)
+        delivery.worker('heartbeat',preview['id'],token,{'observed_requests':3})
+        delivery.worker('heartbeat',preview['id'],token)
+        self.assertEqual(delivery.review(self.project,self.generation)['previews'][0]['requests'],3)
         with self.assertRaises(HTTPException) as caught:
             delivery.stop_preview(self.fixture.other,self.generation,preview['id'])
         self.assertEqual(caught.exception.status_code,404)

@@ -55,6 +55,8 @@ def serve(identifier, output, bind, port):
     server=None
     active=threading.Event()
     slots=threading.BoundedSemaphore(4)
+    observation_lock=threading.Lock()
+    pending_observations=0
     restricted=['--read-only','--cap-drop','ALL','--security-opt','no-new-privileges',
                 '--pids-limit','64','--memory','256m','--memory-swap','256m','--cpus','1',
                 '--user',f'{os.getuid()}:{os.getgid()}',
@@ -99,6 +101,7 @@ def serve(identifier, output, bind, port):
 
         class Handler(BaseHTTPRequestHandler):
             def do_request(self):
+                nonlocal pending_observations
                 if not active.is_set() or not slots.acquire(timeout=8):
                     self.send_error(503)
                     return
@@ -131,7 +134,8 @@ def serve(identifier, output, bind, port):
                     self.end_headers()
                     if self.command!='HEAD':
                         self.wfile.write(raw)
-                    cli('observed',identifier,token)
+                    with observation_lock:
+                        pending_observations += 1
                 except (OSError,ValueError,subprocess.SubprocessError):
                     self.send_error(502,'Preview request failed')
                 finally:
@@ -147,7 +151,9 @@ def serve(identifier, output, bind, port):
         thread.start()
         cli('ready',identifier,token,{'port':port})
         while not stop.wait(2):
-            if not cli('heartbeat',identifier,token):
+            with observation_lock:
+                observed, pending_observations = pending_observations, 0
+            if not cli('heartbeat',identifier,token,{'observed_requests':observed}):
                 break
             if run(['docker','inspect','--format','{{.State.Running}}',app]).strip()!='true':
                 raise RuntimeError('Preview app exited')

@@ -231,7 +231,11 @@ def worker(action, preview_id=None, token=None, data=None):
         if row['token']!=token or row['status'] not in ('starting','ready'):
             return None
         if action == 'heartbeat':
-            db.execute('UPDATE app_preview SET heartbeat=now() WHERE id=%s',(preview_id,))
+            observed = (data or {}).get('observed_requests', 0)
+            if type(observed) is not int or not 0 <= observed <= 2147483647:
+                raise ValueError('Invalid preview observation count')
+            db.execute('UPDATE app_preview SET heartbeat=now(),requests=requests+%s WHERE id=%s',
+                       (observed,preview_id))
         elif action == 'ready':
             port=data['port']
             if type(port) is not int or not 1024<=port<=65535:

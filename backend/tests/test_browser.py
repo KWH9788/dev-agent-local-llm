@@ -36,6 +36,24 @@ class BrowserPlanTests(unittest.TestCase):
         with self.assertRaises(ValueError):browser_model.compile_case(missing,case['id'],scenario)
 
 
+    def test_retry_receives_all_review_findings_after_long_reasons_and_interval_failure(self):
+        case=PLAN['cases'][0]
+        rejected=review(case,'missing','A'*2000)
+        rejected['expected_conditions'][0].update(status='covered',scope='throughout')
+        answers=[proposal(case),rejected]
+        for accepted in PLAN['cases']:
+            answers.extend([proposal(accepted),review(accepted)])
+        with patch.object(code_model,'request_json',side_effect=answers) as client:
+            self.assertEqual(browser_model.generate(document()),PLAN)
+        findings=client.call_args_list[2].args[1]['previous_proposal']['findings']
+        self.assertEqual([r['source_step'] for r in findings if 'source_step' in r],
+                         [b['source_step'] for b in rejected['procedures']])
+        conditions=[r for r in findings if 'condition_index' in r]
+        self.assertEqual([r['condition_index'] for r in conditions],
+                         [r['condition_index'] for r in rejected['expected_conditions']])
+        self.assertIn('intervals',conditions[0]['reason'])
+        self.assertLessEqual(sum(len(r['reason']) for r in findings),4000)
+
     def test_throughout_observation_requires_initial_and_every_action_interval(self):
         observed={'op':'expect','target':{'by':'role','value':'button','name':'Continue'},'property':'enabled','value':True}
         action={'op':'click','target':observed['target']}

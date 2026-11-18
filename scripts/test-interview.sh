@@ -20,7 +20,12 @@ else
 fi
 compose=(docker compose -f infra/compose/compose.yaml)
 session_pid=
+scratch=
 cleanup() {
+  exit_code=$?
+  if [[ "$exit_code" -ne 0 && -n "$scratch" && -f "$scratch/development.log" ]]; then
+    tail -n 80 "$scratch/development.log"
+  fi
   if [[ -n "$session_pid" ]]; then kill -TERM "$session_pid" 2>/dev/null || true; wait "$session_pid" || true; fi
   "${compose[@]}" logs --no-color --tail 50
   "${compose[@]}" down --volumes

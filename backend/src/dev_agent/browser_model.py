@@ -223,6 +223,9 @@ def generate(document,audit=None,ui_interface=None):
                 except ValueError as error:
                     if attempt==1:raise
                     feedback={'case':answer,'error':str(error)[:4000]}
+                    if isinstance(error, ReviewFindings):
+                        feedback['findings']=error.findings
+                        feedback['error']='Address each listed review finding against the approval.'
                     continue
                 cases.append(case)
                 break
@@ -284,6 +287,18 @@ def review_case(proposal):
     return result
 
 
+class ReviewFindings(ValueError):
+    def __init__(self, rows):
+        # Bound the prose, while retaining every approved procedure/condition reference.
+        reason_limit = 4000 // len(rows)
+        self.findings = []
+        for row in rows:
+            reference = 'source_step' if 'source_step' in row else 'condition_index'
+            self.findings.append({reference: row[reference], 'status': row['status'],
+                                  'reason': row['reason'][:reason_limit]})
+        super().__init__('Content review: ' + json.dumps(self.findings, ensure_ascii=False))
+
+
 def validate_review(review,proposal,scenario):
     if set(review)!={'procedures','expected_conditions'} or not isinstance(review['procedures'],list) or len(review['procedures'])!=len(proposal['procedures']):
         raise ValueError('Every approved procedure needs a content review')
@@ -320,8 +335,12 @@ def validate_review(review,proposal,scenario):
                 raise ValueError('Expected conditions must cite actual expected observations')
         if row['status']!='covered':problems.append(row)
         elif not row['observations']:raise ValueError('Covered expected condition requires observation references')
-        elif row['scope']=='throughout':validate_throughout(row,proposal)
-    if problems:raise ValueError('Content review: '+json.dumps(problems,ensure_ascii=False))
+        elif row['scope']=='throughout':
+            try:
+                validate_throughout(row,proposal)
+            except ValueError as error:
+                problems.append({'condition_index':row['condition_index'],'status':'missing','reason':str(error)})
+    if problems:raise ReviewFindings(problems)
 
 
 def validate_throughout(condition,proposal):
