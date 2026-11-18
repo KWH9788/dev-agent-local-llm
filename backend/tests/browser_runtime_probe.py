@@ -13,6 +13,7 @@ from verification_fixture import NODE_FIXED,NODE_IMPLEMENTATION
 
 def manifest(runtime,variant):
     doc=document();plan=copy.deepcopy(PLAN)
+    doc.update(document_id=str(uuid4()),version=1)
     source=files()
     implementation=IMPLEMENTATION
     if runtime=='node-22-stdlib':
@@ -49,7 +50,7 @@ def manifest(runtime,variant):
         selected={'by':'role','value':'radio','checked':True}
         case={'id':'REQ-001:1','steps':[
             {'op':'expect','target':selected,'property':'count','value':0},
-            {'op':'click','target':{'by':'role','value':'radio','name':'Beta'}},
+            {'op':'check','target':{'by':'role','value':'radio','name':'Beta'}},
             {'op':'expect','target':{'by':'role','value':'radio','name':'Beta'},'property':'checked','value':True},
             {'op':'expect','target':selected,'property':'count','value':1},
             {'op':'click','target':{'by':'role','value':'button','name':'Reset'}},
@@ -68,7 +69,8 @@ def manifest(runtime,variant):
     source['static/js/main.js']=js
     plan=verification_plan.validate(plan,doc,implementation)
     return {'generation':{'id':str(uuid4()),'status':'completed','files':source,'implementation':implementation,
-            'document':doc,'files_sha256':{n:hashlib.sha256(t.encode()).hexdigest() for n,t in source.items()}},
+            'document':doc,'document_id':doc['document_id'],'document_version':doc['version'],
+            'files_sha256':{n:hashlib.sha256(t.encode()).hexdigest() for n,t in source.items()}},
         'plan':plan,'plan_sha256':verification_plan.digest(plan),'attempt_id':str(uuid4()),'session_id':str(uuid4())}
 
 

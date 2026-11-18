@@ -30,7 +30,14 @@ trap 'exit 130' INT TERM
 if [[ "$action" == repair ]]; then
   timeout --kill-after=10s 660s "${cli[@]}" repair "$session" "$token" > "$output/repair.json"
 else
-  timeout --kill-after=10s 660s "${cli[@]}" prepare "$session" "$token" > "$output/manifest.json"
+  timeout 15s "${cli[@]}" interface-source "$session" "$token" > "$output/interface-source.json"
+  interface=$(python3 -c 'import json,sys; print((json.load(sys.stdin).get("implementation") or {}).get("interface",""))' < "$output/interface-source.json")
+  if [[ "$interface" == browser-ui || "$interface" == browser-static ]]; then
+    timeout --kill-after=10s 180s bash scripts/run-ui-interface.sh "$output/interface-source.json" "$output/interface" > "$output/interface.json"
+    timeout --kill-after=10s 660s "${compose[@]}" exec -T backend python -m dev_agent.verification prepare-ui "$session" "$token" < "$output/interface.json" > "$output/manifest.json"
+  else
+    timeout --kill-after=10s 660s "${cli[@]}" prepare "$session" "$token" > "$output/manifest.json"
+  fi
   timeout 15s "${cli[@]}" execution-input "$session" "$token" > "$output/generation.json"
   set +e
   timeout --kill-after=10s 240s bash scripts/run-generated.sh "$output/generation.json" "$output/execution" > "$output/execution.log" 2>&1

@@ -63,6 +63,9 @@ export default function VerificationRuns({ projectId, generation, available, dis
       {record.attempts.map(attempt => <details key={attempt.id}>
         <summary>검사 {new Date(attempt.created_at).toLocaleString()} · {attempt.status}</summary>
         <p>생성본 {attempt.generation_id} · 종료 코드 {attempt.exit_code ?? '실행 전'}</p>
+        {attempt.planning_trace?.length > 0 && <details><summary>계획 제안·내용 검토 기록</summary>
+          <pre className="execution-log">{JSON.stringify(attempt.planning_trace, null, 2)}</pre>
+        </details>}
         {attempt.results?.map(result => <details key={result.id}>
           <summary>{result.id} · {result.passed ? '통과' : '실패'}</summary>
           <p>승인된 기대 결과와 재현 조작·요청</p>

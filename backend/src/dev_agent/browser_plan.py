@@ -14,7 +14,7 @@ from dev_agent.verification_plan import Strict, Step as HttpStep, digest, scenar
 class RoleTarget(Strict):
     by: Literal['role']
     # Public role vocabulary of the pinned Playwright get_by_role API.
-    value: Literal['alert','alertdialog','application','article','banner','blockquote','button','cell',
+    value: Literal['alert','alertdialog','application','article','banner','blockquote','cell',
         'columnheader','combobox','complementary','contentinfo','definition','dialog','directory','document',
         'feed','figure','form','grid','gridcell','group','heading','img','link','list','listbox','listitem','log',
         'main','marquee','math','menu','menubar','menuitem','meter','navigation',
@@ -22,6 +22,12 @@ class RoleTarget(Strict):
         'searchbox','separator','slider','spinbutton','status','tab','table','tablist','tabpanel','term',
         'textbox','time','timer','toolbar','tooltip','tree','treegrid','treeitem']
     name: str | None = Field(default=None,min_length=1,max_length=500)
+
+
+class ButtonTarget(Strict):
+    by: Literal['role']
+    value: Literal['button']
+    name: str = Field(min_length=1,max_length=500)
 
 
 class CheckableTarget(Strict):
@@ -43,12 +49,23 @@ class TextTarget(Strict):
     value: str = Field(min_length=1,max_length=500)
 
 
-Target=RoleTarget | CheckableTarget | UnnamedTarget | TextTarget
+Target=RoleTarget | ButtonTarget | CheckableTarget | UnnamedTarget | TextTarget
+INPUT_ROLES={'textbox','spinbutton','searchbox','combobox','listbox'}
+
+
+def compatible(target,roles):
+    return target.by!='role' or target.value in roles
 
 
 class Click(Strict):
     op: Literal['click','check','uncheck']
     target: Target
+
+    @model_validator(mode='after')
+    def control_type(self):
+        if self.op!='click' and not isinstance(self.target,CheckableTarget):
+            raise ValueError('Check/uncheck requires a checkable control, not an ordinary button')
+        return self
 
 
 class TextSample(Strict):
@@ -60,11 +77,21 @@ class Fill(Strict):
     target: Target
     value: str | TextSample
 
+    @model_validator(mode='after')
+    def control_type(self):
+        if not compatible(self.target,INPUT_ROLES-{'listbox'}):raise ValueError('Fill requires a text input control')
+        return self
+
 
 class Select(Strict):
     op: Literal['select']
     target: Target
     value: str = Field(max_length=8192)
+
+    @model_validator(mode='after')
+    def control_type(self):
+        if not compatible(self.target,{'combobox','listbox'}):raise ValueError('Select requires a select control')
+        return self
 
 
 class Press(Strict):
@@ -86,6 +113,10 @@ class Expect(Strict):
             raise ValueError('Expected value must match the observed property type')
         if self.property=='count' and not 0<=self.value<=1000:
             raise ValueError('Count is outside the observation limit')
+        if self.property=='checked' and not isinstance(self.target,CheckableTarget):
+            raise ValueError('Checked is only for checkable controls; ordinary button labels are text, not checked state')
+        if self.property=='value' and not compatible(self.target,INPUT_ROLES):
+            raise ValueError('Value is only for input/select controls; displayed output uses text')
         return self
 
 

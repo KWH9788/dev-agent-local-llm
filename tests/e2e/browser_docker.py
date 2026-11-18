@@ -26,6 +26,18 @@ root.mkdir(parents=True,exist_ok=True)
 for index,(runtime,variant,expected_failures) in enumerate(cases):
     manifest=json.loads(subprocess.check_output(backend+['python','tests/browser_runtime_probe.py',runtime,variant]))
     source=root/f'{index}-manifest.json';source.write_text(json.dumps(manifest))
+    if variant=='fixed':
+        generation=root/f'{index}-generation.json';generation.write_text(json.dumps(manifest['generation']))
+        inventory=subprocess.run(['bash','scripts/run-ui-interface.sh',str(generation),str(root/f'{index}-interface')],
+            capture_output=True,timeout=180)
+        assert inventory.returncode==0,inventory.stderr.decode()[-4000:]
+        snapshot=json.loads(inventory.stdout)
+        assert snapshot['generation_id']==manifest['generation']['id']
+        assert snapshot['files_sha256']==manifest['generation']['files_sha256']
+        assert any(c['role']=='button' and c['visible_text']=='Add' for c in snapshot['controls'])
+        assert all(set(c)=={'role','tag','input_type','aria_label','label','visible_text'} for c in snapshot['controls'])
+        assert any(r['aria_label']=='Value' for r in snapshot['named_regions'])
+        (root/f'{index}-interface.json').write_text(json.dumps(snapshot))
     output=root/f'{index}-observed'
     completed=subprocess.run(['bash','scripts/run-verification.sh',str(source),str(output)],capture_output=True,timeout=420)
     (root/f'{index}-stderr.log').write_bytes(completed.stderr)

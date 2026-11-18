@@ -1,6 +1,7 @@
 """Plan and review browser checks from approval, without implementation source or tests."""
 import copy
 import json
+import time
 
 from dev_agent import browser_plan, code_model, model, verification_plan
 
@@ -12,6 +13,11 @@ target은 by=role/label/text, value=역할 또는 라벨/텍스트다. role에�
 checkbox/radio/switch 역할은 checked 불리언 필터를 지원한다. 그룹의 선택 상태는 이 필터와 count로
 실제 조건에 맞는 전체 대상을 관측할 수 있다. 특정 선택지 수를 추측하거나 검사 조건을 생략하지 않는다.
 role/text/name은 exact 이름으로 찾는다. 같은 대상을 여럿 찾는 조작은 실패하므로 의미가 명확한 대상을 고른다.
+일반 버튼은 승인된 현재 표시 이름을 name에 지정한다. 버튼의 글자 상태는 text/visible로 확인한다.
+동작이 전환된다는 이유만으로 승인된 버튼을 switch/checkbox 역할로 추측하지 않는다.
+승인본이 버튼으로 설명한 조작은 해당 현재 표시 이름의 button 또는 text 대상을 사용한다.
+checked는 checkbox/radio/switch 등 체크 가능한 역할의 상태이며 일반 button에는 사용하지 않는다.
+value는 입력·선택 컨트롤 값이고 제목·안내·출력 숫자의 표시 내용은 text로 확인한다.
 승인본이 접근 가능한 이름만 지정하고 HTML 역할을 지정하지 않았다면 by=label로 찾는다.
 문단·generic 등 이름을 가질 수 없는 구조 역할에는 name을 붙이지 않는다. DOM 태그·역할을 추측하지 않는다.
 op는 click/check/uncheck(target), fill/select/press(target,value), expect(target,property,value),
@@ -48,19 +54,70 @@ permission의 public/restricted가 승인된 역할·권한과 맞는지 확인�
 필요하고 공개 UI는 인증 없이 실제 사용해야 한다. 승인을 낮춰 public으로 분류하면 문제다.
 {$sample_text:정수}는 실행기가 정확한 길이 문자열로 만든다. 표본 필드·길이·기대 결과를 대조한다.
 문제가 없을 때만 {"issues":[]}를 반환하고 나머지는 구체적 issues 문자열 목록으로 반환한다.
+issues는 승인 조건의 실제 누락·잘못된 기대값·실행 불가·권한 위반에만 사용한다.
+각 문제는 위반된 승인 문구, 문제되는 조작 순번, 실제 모순/누락을 설명한다.
+case.procedures는 승인 절차 source_step별 블록이다. operations 뒤 observations를 실행한 다음
+다음 블록으로 이어진다. 블록 사이의 상태 변화와 시점을 구분하며 다른 블록의 값을 섞지 않는다.
+true/false만 보고 앱 상태를 단정하지 말고 실제 target·property·value를 함께 해석한다.
+문제를 인용할 때는 source_step과 그 블록의 조작/관측을 구체적으로 대조한다.
+가독성·취향·스타일을 추가 승인 기준으로 만들지 않는다. 한도 내 단순 중복 관측은 그 자체로 문제가 아니다.
+서로 다른 요소를 role/label/text로 각각 찾는 것은 합법적이다. 선택자 방식의 일관성을 요구하지 않는다.
+같은 대상의 다른 시점 상태를 별도 관측하고 조작 뒤 기대 상태를 확인하는 것은 정상 실행 순서다.
+실제로 빠진 승인 조건이 없는데 개선 조언을 만들려고 issues를 채우지 않는다.
+이 단계에서는 아직 앱을 실행해 이 case를 관측하지 않았다. expect.value는 실제 관측값이 아니라
+실행 후 대조할 기대값이다. '실제로 다른 값이 나왔다'는 실행 결과를 만들어내지 않는다.
+제안에 쓰인 입력·조작·기대값을 승인 규칙에 따라 순서대로 해석한다. 가상 앱 결함 때문에
+기대값과 다른 결과가 나올 수 있다는 추측은 올바른 검사 계획을 거부할 이유가 아니다.
+초기 인터페이스 표지는 조작 이후의 상태를 증명하지 않는다. 입력창의 버튼용 visible_text가 비어
+있는 것은 입력값/출력값을 관측했다는 뜻이 아니다. 해당 필드는 버튼 표시명 전용이다.
+'''
+
+INTERFACE='''
+ui_interface가 있으면 같은 생성본의 격리 화면에서 수집한 기술 인터페이스 표지다.
+역할·라벨·버튼 표시명·이름 있는 영역만 선택자 연결에 사용할 수 있다.
+구현 소스·입력값·출력 본문은 없으며 기대값·업무 규칙의 근거는 오직 승인 document다.
+예를 들어 라벨의 장식 문자를 실제 표지에 맞출 수 있지만 승인된 결과를 관측값으로 바꾸면 안 된다.
+필수 요소가 수집되지 않았다고 승인 조건을 생략하거나 부재를 정상으로 인정하지 않는다.
+현재 버튼 표시명은 초기 연결 정보이며 조작 이후 이름과 상태는 승인 규칙에 따라 검사한다.
 '''
 
 
-def generate(document):
+def generate(document,audit=None,ui_interface=None):
+    protocol=verification_plan.digest([PROMPT,REVIEW,INTERFACE])
+    def request(stage,prompt,payload,schema):
+        begin=time.monotonic()
+        if ui_interface is not None:
+            payload={**payload,'ui_interface':ui_interface}
+            prompt+=INTERFACE
+        answer=code_model.request_json(prompt,payload,schema=schema)
+        if audit:audit({'stage':stage,'scenario_id':payload['scenario_id'],'protocol_sha256':protocol,
+            'elapsed_seconds':round(time.monotonic()-begin,3),'payload':answer})
+        return answer
     cases=[]
     schema=browser_plan.Case.model_json_schema()
     definitions=schema.pop('$defs')
     expected=definitions['Expect']
+    def role_subset(name,roles):
+        value=copy.deepcopy(definitions['RoleTarget'])
+        value['properties']['value']={'type':'string','enum':sorted(roles)}
+        definitions[name]=value
+        return {'anyOf':[{'$ref':'#/$defs/'+name},{'$ref':'#/$defs/TextTarget'}]}
+    input_target=role_subset('InputTarget',browser_plan.INPUT_ROLES)
+    fill_target=role_subset('FillTarget',browser_plan.INPUT_ROLES-{'listbox'})
+    select_target=role_subset('SelectTarget',{'combobox','listbox'})
+    check_target={'$ref':'#/$defs/CheckableTarget'}
+    definitions['Fill']['properties']['target']=fill_target
+    definitions['Select']['properties']['target']=select_target
+    click=definitions['Click'];regular=copy.deepcopy(click);regular['properties']['op']={'const':'click','type':'string'}
+    check=copy.deepcopy(click);check['properties']['op']={'type':'string','enum':['check','uncheck']};check['properties']['target']=check_target
+    definitions['Click']={'anyOf':[regular,check]}
     variants=[]
-    for properties,value_type in ((['text','value'],'string'),(['visible','enabled','checked'],'boolean'),(['count'],'integer')):
+    for properties,value_type,target in ((['text'],'string',None),(['value'],'string',input_target),
+            (['visible','enabled'],'boolean',None),(['checked'],'boolean',check_target),(['count'],'integer',None)):
         variant=copy.deepcopy(expected)
         variant['properties']['property']={'type':'string','enum':properties}
         variant['properties']['value']={'type':value_type}
+        if target:variant['properties']['target']=target
         if value_type=='string':variant['properties']['value']['maxLength']=8192
         if value_type=='integer':variant['properties']['value'].update(minimum=0,maximum=1000)
         variants.append(variant)
@@ -89,16 +146,16 @@ def generate(document):
             output={'$defs':definitions,'anyOf':[focused,error]}
             feedback=None
             for attempt in range(2):
-                answer=code_model.request_json(PROMPT,{'document':document,'scenario_id':identifier,
-                    'scenario':scenario,'previous_proposal':feedback},schema=output)
+                answer=request('proposal',PROMPT,{'document':document,'scenario_id':identifier,
+                    'scenario':scenario,'previous_proposal':feedback},output)
                 if set(answer)=={'error'} and isinstance(answer['error'],str):
                     raise model.ModelError('unsupported_browser_verification: '+answer['error'][:2000])
                 try:
                     case=compile_case(answer,identifier,scenario)
                     partial={'content':{'requirements':[{'id':scenario['requirement_id'],'scenarios':[scenario]}]}}
                     browser_plan.validate({'schema_version':5,'cases':[{**case,'id':scenario['requirement_id']+':1'}]},partial)
-                    review=code_model.request_json(REVIEW,{'document':document,'scenario_id':identifier,
-                        'scenario':scenario,'case':case},schema=review_schema)
+                    review=request('review',REVIEW,{'document':document,'scenario_id':identifier,
+                        'scenario':scenario,'case':answer},review_schema)
                     if (set(review)!={'issues'} or not isinstance(review['issues'],list) or len(review['issues'])>30
                             or any(not isinstance(i,str) or not i.strip() or len(i)>2000 for i in review['issues'])):
                         raise ValueError('Invalid browser content review')

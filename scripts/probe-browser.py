@@ -20,7 +20,7 @@ def target(page,spec):
     return page.get_by_text(spec['value'],exact=True)
 
 
-def read(locator,prop):
+def read(page,locator,spec,prop):
     count=locator.count()
     if prop=='count':return count
     if prop=='visible' and count==0:return False
@@ -30,7 +30,9 @@ def read(locator,prop):
     if prop=='value':return locator.input_value(timeout=500)[:8192]
     if prop=='visible':return locator.is_visible()
     if prop=='enabled':return locator.is_enabled(timeout=500)
-    return locator.is_checked(timeout=500)
+    selected=target(page,{**spec,'checked':True}).count()
+    unselected=target(page,{**spec,'checked':False}).count()
+    return True if selected==1 else False if unselected==1 else None
 
 
 def main():
@@ -62,7 +64,7 @@ def main():
                         if op=='expect':
                             deadline=time.monotonic()+3
                             while True:
-                                row['actual']=read(locator,step['property'])
+                                row['actual']=read(page,locator,step['target'],step['property'])
                                 value=step['value'];actual=row['actual']
                                 if step['property']=='text' and isinstance(actual,str):
                                     value=' '.join(value.split());actual=' '.join(actual.split())

@@ -4,7 +4,7 @@ import hashlib
 import unittest
 from unittest.mock import patch
 
-from dev_agent import browser_model,browser_plan,code_model,model,verification_plan
+from dev_agent import browser_interface,browser_model,browser_plan,code_model,model,verification_plan
 from browser_fixture import PLAN,IMPLEMENTATION,document,proposal
 
 PNG=base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZlS8AAAAASUVORK5CYII=')
@@ -18,12 +18,37 @@ def observations(plan=PLAN):
 
 
 class BrowserPlanTests(unittest.TestCase):
+    def test_interface_snapshot_is_version_bound_and_not_an_expected_result(self):
+        snapshot={'schema_version':1,'generation_id':'generation','files_sha256':{'app.py':'sha'},
+            'controls':[{'role':'textbox','tag':'input','input_type':'text','aria_label':'','label':'Entry:','visible_text':''}],
+            'named_regions':[{'tag':'output','aria_label':'Result','declared_role':''}],
+            'errors':['private diagnostic: observed output'],'truncated':False}
+        bound=browser_interface.validate(snapshot,{'id':'generation','files_sha256':{'app.py':'sha'}})
+        context=browser_interface.model_context(bound)
+        self.assertNotIn('errors',context)
+        self.assertNotIn('files_sha256',context)
+        for wrong in ({'id':'other','files_sha256':{'app.py':'sha'}},{'id':'generation','files_sha256':{'app.py':'changed'}}):
+            with self.assertRaises(ValueError):browser_interface.validate(snapshot,wrong)
+        invalid=copy.deepcopy(snapshot);invalid['controls'][0]['value']='must not cross boundary'
+        with self.assertRaises(ValueError):browser_interface.validate(invalid,{'id':'generation','files_sha256':{'app.py':'sha'}})
+        answers=[]
+        for case in PLAN['cases']:answers += [proposal(case),{'issues':[]}]
+        with patch.object(code_model,'request_json',side_effect=answers) as client:
+            self.assertEqual(browser_model.generate(document(),ui_interface=context),PLAN)
+        for call in client.call_args_list:
+            self.assertEqual(call.args[1]['ui_interface'],context)
+            self.assertEqual(call.args[1]['document'],document())
+            self.assertNotIn('files',call.args[1])
+
     def test_standard_role_schema_and_name_prohibited_roles(self):
         browser_plan.RoleTarget(by='role',value='searchbox',name='Search')
         browser_plan.UnnamedTarget(by='role',value='paragraph')
         browser_plan.TextTarget(by='label',value='Notice area')
         browser_plan.CheckableTarget(by='role',value='radio',checked=True)
         with self.assertRaises(ValueError):browser_plan.RoleTarget(by='role',value='button',checked=True)
+        with self.assertRaises(ValueError):browser_plan.ButtonTarget(by='role',value='button')
+        with self.assertRaises(ValueError):browser_plan.Expect(op='expect',target={'by':'role','value':'button','name':'Action'},property='checked',value=True)
+        with self.assertRaises(ValueError):browser_plan.Fill(op='fill',target={'by':'role','value':'button','name':'Action'},value='text')
         with self.assertRaises(ValueError):browser_plan.RoleTarget(by='role',value='paragraph',name='Notice area')
         with self.assertRaises(ValueError):browser_plan.UnnamedTarget(by='role',value='paragraph',name='Notice area')
         schema=browser_plan.Case.model_json_schema()
@@ -96,7 +121,9 @@ class BrowserPlanTests(unittest.TestCase):
         self.assertNotIn('access',ordinary['anyOf'][0]['properties'])
         self.assertIn('access',restricted['anyOf'][0]['required'])
         self.assertEqual(restricted['anyOf'][0]['properties']['access']['enum'],['public','restricted'])
-        self.assertEqual(ordinary['$defs']['Expect']['anyOf'][1]['properties']['value']['type'],'boolean')
+        checked=next(s for s in ordinary['$defs']['Expect']['anyOf'] if s['properties']['property']['enum']==['checked'])
+        self.assertEqual(checked['properties']['value']['type'],'boolean')
+        self.assertEqual(checked['properties']['target'],{'$ref':'#/$defs/CheckableTarget'})
         rejected=[proposal(PLAN['cases'][0]),{'issues':['The approved reset state is not covered']}]*2
         with patch.object(code_model,'request_json',side_effect=rejected) as client:
             with self.assertRaises(model.ModelError):browser_model.generate(document())

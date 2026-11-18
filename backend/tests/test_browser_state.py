@@ -8,7 +8,7 @@ from fastapi import BackgroundTasks
 
 from dev_agent import code_model,delivery,execution_feedback,generation,interview,model,requirements,verification
 from dev_agent.main import connect
-from browser_fixture import PLAN,IMPLEMENTATION,content,files
+from browser_fixture import PLAN,IMPLEMENTATION,content,files,proposal
 from test_browser import observations
 
 
@@ -44,6 +44,21 @@ class BrowserStateTests(unittest.TestCase):
         with patch.object(verification.verification_model,'generate',return_value=copy.deepcopy(PLAN)):
             manifest=verification.prepare(self.session,token)
         return token,manifest
+
+    def test_claimed_interface_is_hash_bound_before_model_and_saved_in_trace(self):
+        token=UUID(verification.claim(self.session)['token'])
+        source=verification.interface_source(self.session,token)
+        snapshot={'schema_version':1,'generation_id':str(source['id']),'files_sha256':source['files_sha256'],
+                  'controls':[],'named_regions':[],'errors':['app_not_running'],'truncated':False}
+        with patch.object(verification.verification_model,'generate',return_value=copy.deepcopy(PLAN)) as client:
+            wrong={**snapshot,'files_sha256':{}}
+            with self.assertRaises(ValueError):verification.prepare(self.session,token,wrong)
+            client.assert_not_called()
+            verification.prepare(self.session,token,snapshot)
+        self.assertTrue(client.call_args.kwargs['ui_interface']['discovery_errors_present'])
+        self.assertNotIn('errors',client.call_args.kwargs['ui_interface'])
+        trace=verification.detail(self.project,self.generation,self.session)['attempts'][0]['planning_trace']
+        self.assertEqual(trace,[{'stage':'interface','payload':snapshot}])
 
     def evidence(self,manifest,fail=False):
         actual=observations()
@@ -136,6 +151,32 @@ class BrowserStateTests(unittest.TestCase):
             self.assertEqual(evidence['plan']['schema_version'],5)
             self.assertTrue(evidence['attempts'][0]['results'][0]['screenshot']['sha256'])
         delivery.stop_preview(self.project,self.generation,preview['id'])
+
+    def test_model_plan_and_review_trace_survive_a_held_proposal(self):
+        token=UUID(verification.claim(self.session)['token'])
+        answers=[proposal(PLAN['cases'][0]),{'issues':['Missing approved post-action outcome']}]*2
+        with patch.object(code_model,'request_json',side_effect=answers):
+            with self.assertRaises(model.ModelError):verification.prepare(self.session,token)
+        verification.hold(self.session,token,'invalid plan')
+        detail=verification.detail(self.project,self.generation,self.session)
+        self.assertEqual(detail['status'],'held')
+        self.assertIsNone(detail['plan'])
+        trace=detail['attempts'][0]['planning_trace']
+        self.assertEqual([e['stage'] for e in trace],['proposal','review','proposal','review'])
+        self.assertEqual(trace[-1]['payload']['issues'],['Missing approved post-action outcome'])
+        self.assertFalse(detail['repairs'])
+        self.assertNotIn(str(token),json.dumps(trace))
+
+    def test_accepted_model_plan_keeps_proposal_review_audit_without_code_context(self):
+        token=UUID(verification.claim(self.session)['token'])
+        answers=[]
+        for case in PLAN['cases']:answers += [proposal(case),{'issues':[]}]
+        with patch.object(code_model,'request_json',side_effect=answers):manifest=verification.prepare(self.session,token)
+        self.assertEqual(manifest['plan'],PLAN)
+        trace=verification.detail(self.project,self.generation,self.session)['attempts'][0]['planning_trace']
+        self.assertEqual(len(trace),6)
+        self.assertTrue(all(e['elapsed_seconds']>=0 for e in trace))
+        self.assertFalse(any('files' in e['payload'] for e in trace))
 
 
 if __name__=='__main__':unittest.main()

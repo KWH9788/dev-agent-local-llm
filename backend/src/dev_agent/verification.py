@@ -43,6 +43,7 @@ def initialize(db):
         generation_id uuid NOT NULL REFERENCES code_generation(id) ON DELETE CASCADE,
         issue_counts jsonb NOT NULL, status text NOT NULL DEFAULT 'pending', error text,
         created_at timestamptz NOT NULL DEFAULT now(), finished_at timestamptz)""")
+    db.execute("ALTER TABLE verification_attempt ADD COLUMN IF NOT EXISTS planning_trace jsonb NOT NULL DEFAULT '[]'")
 
 
 def recover(db):
@@ -231,13 +232,39 @@ def claim(session_id):
             db.execute("SELECT pg_advisory_unlock(%s)", (interview.LOCK,))
 
 
-def prepare(session_id, token):
+def interface_source(session_id,token):
+    with interview.connection() as db,db.transaction():
+        _,source=claimed(db,session_id,token,'running')
+        return source
+
+
+def prepare(session_id, token, ui_snapshot=None):
     with interview.connection() as db, db.transaction():
         row, source = claimed(db, session_id, token, "running")
         plan = row["plan"]
+    snapshot=None
+    if ui_snapshot is not None:
+        from dev_agent import browser_interface
+        if (source['implementation'] or {}).get('interface') not in ('browser-ui','browser-static'):
+            raise ValueError('Interface discovery is only supported for UI generations')
+        snapshot=browser_interface.validate(ui_snapshot,source)
     if plan is None:
         interface=(source['implementation'] or {}).get('interface')
-        plan = verification_model.generate(source["document"],interface=interface) if interface in ('browser-ui','browser-static') else verification_model.generate(source['document'])
+        def audit(event):
+            payload=json.dumps(event['payload'],ensure_ascii=False)
+            if len(payload.encode())>32768:
+                event={**event,'payload':{'sha256':hashlib.sha256(payload.encode()).hexdigest(),
+                    'truncated':True,'preview':payload[:8000]}}
+            event=json.loads(json.dumps(event,ensure_ascii=False).replace('\\u0000','\\\\0'))
+            with interview.connection() as db,db.transaction():
+                active,_=claimed(db,session_id,token,'running')
+                trace=db.execute('SELECT planning_trace FROM verification_attempt WHERE id=%s FOR UPDATE',(active['work_id'],)).fetchone()['planning_trace']
+                db.execute('UPDATE verification_attempt SET planning_trace=%s WHERE id=%s',
+                           (Jsonb((trace+[event])[-20:]),active['work_id']))
+        if snapshot is not None:
+            audit({'stage':'interface','payload':snapshot})
+        options={'ui_interface':browser_interface.model_context(snapshot)} if snapshot is not None else {}
+        plan = verification_model.generate(source["document"],interface=interface,audit=audit,**options) if interface in ('browser-ui','browser-static') else verification_model.generate(source['document'])
     plan = verification_plan.validate(plan, source["document"],source['implementation'])
     with interview.connection() as db, db.transaction():
         row, source = claimed(db, session_id, token, "running")
@@ -371,6 +398,12 @@ def main():
         try:
             if action == "prepare":
                 result = prepare(session_id, token)
+            elif action == 'interface-source':
+                result = interface_source(session_id,token)
+            elif action == 'prepare-ui':
+                raw=sys.stdin.buffer.read(150_001)
+                if len(raw)>150_000:raise ValueError('Interface snapshot is too large')
+                result=prepare(session_id,token,json.loads(raw))
             elif action == 'execution-input':
                 from dev_agent import execution_feedback
                 result = execution_feedback.begin(session_id, token)
