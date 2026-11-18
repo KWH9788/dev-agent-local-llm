@@ -20,8 +20,12 @@ root=f"/api/projects/{fixture['project_id']}/generations/{fixture['generation_id
 
 def request(path,body=None,raw=False):
     req=urllib.request.Request(base+path,data=json.dumps(body).encode() if body is not None else None,headers={'Content-Type':'application/json'})
-    with urllib.request.urlopen(req,timeout=15) as response:
-        data=response.read();return data if raw else json.loads(data)
+    try:
+        with urllib.request.urlopen(req,timeout=15) as response:
+            data=response.read();return data if raw else json.loads(data)
+    except urllib.error.HTTPError as error:
+        error.add_note(error.read(2000).decode(errors='replace'))
+        raise
 
 
 record=request(root);assert record['status']=='passed'
@@ -40,6 +44,13 @@ try:
     subprocess.run(['docker','run','--rm','--init','--network','host','--cap-drop','ALL','--security-opt','no-new-privileges',
         '--shm-size','256m','-e','PREVIEW_URL='+url,'-v',str(Path('tests/e2e/browser_preview.py').resolve())+':/probe.py:ro',
         'dev-agent-browser:1.56.0','/probe.py'],check=True,timeout=90)
+    for _ in range(30):
+        state=request(path)
+        assert not state['blockers'],state['blockers']
+        if any(p['id']==identifier and p['status']=='ready' and p['requests']>0 for p in state['previews']):break
+        time.sleep(1)
+    else:raise AssertionError({'error':'Actual preview requests were not recorded',
+        'previews':[{key:p.get(key) for key in ('status','requests','error')} for p in state['previews']]})
     request(path+'/approval',{'request_id':str(uuid4()),'preview_id':identifier,'verification_id':record['id'],'confirmed':True,
         'observations':[{'scenario_id':key,'passed':True,'note':'합성 통합 검사: 실제 미리보기 조작 후 최종 확인을 모형으로 제출'} for key in state['scenarios']]})
     with zipfile.ZipFile(io.BytesIO(request(path+'/bundle',raw=True))) as archive:

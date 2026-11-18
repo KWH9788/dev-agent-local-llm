@@ -6,7 +6,7 @@ from unittest.mock import patch
 from uuid import UUID,uuid4
 from fastapi import BackgroundTasks
 
-from dev_agent import code_model,execution_feedback,generation,interview,model,requirements,verification
+from dev_agent import code_model,delivery,execution_feedback,generation,interview,model,requirements,verification
 from dev_agent.main import connect
 from browser_fixture import PLAN,IMPLEMENTATION,content,files
 from test_browser import observations
@@ -66,7 +66,11 @@ class BrowserStateTests(unittest.TestCase):
         token,new=self.prepare()
         self.assertEqual(new['plan_sha256'],manifest['plan_sha256'])
         self.assertNotEqual(new['generation']['id'],manifest['generation']['id'])
+        executed=execution_feedback.begin(self.session,token)
+        execution_feedback.finish(self.session,token,{'run_id':executed['execution']['id'],'stage':'tests','exit_code':0,
+                                                     'log':'Synthetic repaired-code execution evidence'})
         self.assertEqual(verification.finish(self.session,token,self.evidence(new))['status'],'passed')
+        self.assertEqual(delivery.review(self.project,new['generation']['id'])['blockers'],[])
         detail=verification.detail(self.project,self.generation,self.session)
         self.assertFalse(detail['requirements_fulfilled'])
         self.assertTrue(detail['attempts'][1]['results'][0]['screenshot']['png_base64'])
@@ -109,6 +113,29 @@ class BrowserStateTests(unittest.TestCase):
         token=UUID(verification.claim(self.session)['token'])
         with patch.object(code_model,'repair_artifact',return_value=(files(),{**IMPLEMENTATION,'interface':'browser-ui'})):
             with self.assertRaises(ValueError):verification.repair(self.session,token)
+
+    def test_synthetic_ui_confirmation_requires_observed_preview_and_preserves_screen_evidence(self):
+        token,manifest=self.prepare()
+        run=execution_feedback.begin(self.session,token)
+        execution_feedback.finish(self.session,token,{'run_id':run['execution']['id'],'stage':'tests','exit_code':0,
+                                                     'log':'Synthetic successful generated test evidence'})
+        verification.finish(self.session,token,self.evidence(manifest))
+        self.assertEqual(delivery.review(self.project,self.generation)['blockers'],[])
+        preview=delivery.reserve_preview(self.project,self.generation,delivery.Request(request_id=uuid4()))
+        claim=delivery.worker('claim',preview['id']);preview_token=UUID(claim['preview']['token'])
+        delivery.worker('ready',preview['id'],preview_token,{'port':18129})
+        data=delivery.Approval(request_id=uuid4(),preview_id=preview['id'],verification_id=self.session,confirmed=True,
+            observations=[delivery.Observation(scenario_id=c['id'],passed=True,note='Synthetic state transition confirmation') for c in PLAN['cases']])
+        from fastapi import HTTPException
+        with self.assertRaises(HTTPException):delivery.approve(self.project,self.generation,data)
+        delivery.worker('observed',preview['id'],preview_token)
+        delivery.approve(self.project,self.generation,data)
+        import io,zipfile
+        with zipfile.ZipFile(io.BytesIO(delivery.bundle(self.project,self.generation).body)) as archive:
+            evidence=json.loads(archive.read('verification.json'))
+            self.assertEqual(evidence['plan']['schema_version'],5)
+            self.assertTrue(evidence['attempts'][0]['results'][0]['screenshot']['sha256'])
+        delivery.stop_preview(self.project,self.generation,preview['id'])
 
 
 if __name__=='__main__':unittest.main()

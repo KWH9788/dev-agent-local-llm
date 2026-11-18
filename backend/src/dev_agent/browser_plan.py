@@ -14,14 +14,21 @@ from dev_agent.verification_plan import Strict, Step as HttpStep, digest, scenar
 class RoleTarget(Strict):
     by: Literal['role']
     # Public role vocabulary of the pinned Playwright get_by_role API.
-    value: Literal['alert','alertdialog','application','article','banner','blockquote','button','cell','checkbox',
+    value: Literal['alert','alertdialog','application','article','banner','blockquote','button','cell',
         'columnheader','combobox','complementary','contentinfo','definition','dialog','directory','document',
         'feed','figure','form','grid','gridcell','group','heading','img','link','list','listbox','listitem','log',
-        'main','marquee','math','menu','menubar','menuitem','menuitemcheckbox','menuitemradio','meter','navigation',
-        'note','option','progressbar','radio','radiogroup','region','row','rowgroup','rowheader','scrollbar','search',
-        'searchbox','separator','slider','spinbutton','status','switch','tab','table','tablist','tabpanel','term',
+        'main','marquee','math','menu','menubar','menuitem','meter','navigation',
+        'note','option','progressbar','radiogroup','region','row','rowgroup','rowheader','scrollbar','search',
+        'searchbox','separator','slider','spinbutton','status','tab','table','tablist','tabpanel','term',
         'textbox','time','timer','toolbar','tooltip','tree','treegrid','treeitem']
     name: str | None = Field(default=None,min_length=1,max_length=500)
+
+
+class CheckableTarget(Strict):
+    by: Literal['role']
+    value: Literal['checkbox','radio','switch','menuitemcheckbox','menuitemradio']
+    name: str | None = Field(default=None,min_length=1,max_length=500)
+    checked: bool | None = None
 
 
 class UnnamedTarget(Strict):
@@ -36,7 +43,7 @@ class TextTarget(Strict):
     value: str = Field(min_length=1,max_length=500)
 
 
-Target=RoleTarget | UnnamedTarget | TextTarget
+Target=RoleTarget | CheckableTarget | UnnamedTarget | TextTarget
 
 
 class Click(Strict):
@@ -113,6 +120,7 @@ def case_dict(payload):
     if value['access'] is None:value.pop('access')
     for step in value['steps']:
         if 'target' in step and step['target'].get('name') is None:step['target'].pop('name',None)
+        if 'target' in step and step['target'].get('checked') is None:step['target'].pop('checked',None)
     return value
 
 
@@ -201,6 +209,7 @@ def evaluate(plan,evidence):
                     or any(type(v) not in (int,float) or not math.isfinite(v) or abs(v)>1000000 for v in box.values())):
                 raise ValueError('Invalid observed target position')
             match=not actual['error']
+            visible_box=box is not None and box['width']>0 and box['height']>0
             if step['op']=='http':
                 http_plan={'schema_version':1,'cases':[{'id':case['id'],'steps':[step['request']]}]}
                 http_evidence={'cases':[{'id':case['id'],'responses':[actual['actual']]}]}
@@ -211,9 +220,14 @@ def evaluate(plan,evidence):
                     observed=' '.join(observed.split());expected=' '.join(expected.split())
                 match=match and type(observed) is type(expected) and observed==expected
                 match=match and (actual['count']==1 or step['property'] in ('count','visible'))
+                needs_visible=(step['property'] in ('value','enabled','checked')
+                               or (step['property']=='text' and bool(expected))
+                               or (step['property']=='visible' and expected))
+                if needs_visible:
+                    match=match and visible_box
             else:
                 if actual['actual'] is not None:raise ValueError('Actions cannot submit a pass/fail claim')
-                match=match and actual['count']==1
+                match=match and actual['count']==1 and visible_box
             matches.append(match)
         results.append({'id':case['id'],'passed':all(matches) and not errors,'responses':row['responses'],
                         'console_errors':errors,'screenshot':row['screenshot']})

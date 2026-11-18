@@ -9,6 +9,8 @@ PROMPT='''당신은 독립 UI 검증 에이전트다. 입력 document는 승인 
 앱은 시나리오마다 새로 기동하고 인증 정보 없는 새 Chromium 문맥에서 /를 연다.
 승인된 UI 언어·표시명·업무 규칙·기대값을 바꾸거나 추측하지 않는다.
 target은 by=role/label/text, value=역할 또는 라벨/텍스트다. role에는 선택적으로 name을 붙인다.
+checkbox/radio/switch 역할은 checked 불리언 필터를 지원한다. 그룹의 선택 상태는 이 필터와 count로
+실제 조건에 맞는 전체 대상을 관측할 수 있다. 특정 선택지 수를 추측하거나 검사 조건을 생략하지 않는다.
 role/text/name은 exact 이름으로 찾는다. 같은 대상을 여럿 찾는 조작은 실패하므로 의미가 명확한 대상을 고른다.
 승인본이 접근 가능한 이름만 지정하고 HTML 역할을 지정하지 않았다면 by=label로 찾는다.
 문단·generic 등 이름을 가질 수 없는 구조 역할에는 name을 붙이지 않는다. DOM 태그·역할을 추측하지 않는다.
@@ -31,7 +33,9 @@ restricted는 UI 숨김만으로 대체하지 않고 http의 직접 API 요청�
 http request 형식은 method,path,headers,body,expected(status,content_type,format,body)다.
 HTTP 주소는 고정 loopback이고 /로 시작하는 path만 사용한다. 계정·키·응답을 임의로 만들지 않는다.
 필요한 기술 정보가 부족하거나 현재 형식으로 검사할 수 없으면 {"error":"부족한 정보와 영향"}을 반환한다.
-각 case steps 최대40개, 전체 조작/관측 최대300개다. 판정을 선언하지 말고 JSON만 출력한다.
+한 case의 모든 procedures 안 operations와 observations의 항목 수 합계는 최대40개다.
+각 블록마다40개가 아니라 case 전체40개이며 중복 관측을 피하되 승인 조건을 생략하지 않는다.
+전체 조작/관측 최대300개다. 판정을 선언하지 말고 JSON만 출력한다.
 previous_proposal이 있으면 지적한 오류만 승인 기준에 맞춰 보완한다.
 '''
 
@@ -131,4 +135,6 @@ def compile_case(proposal,identifier,scenario):
         coverage.append({'source_step':index,'step_indices':list(range(start,len(steps)+1)), 'rationale':block['rationale']})
     case={'id':identifier,'steps':steps,'coverage':coverage}
     if 'access' in proposal:case['access']=proposal['access']
+    if len(steps)>40:
+        raise ValueError(f'Proposal has {len(steps)} operations+observations; case maximum is 40. Preserve every approved condition, remove redundant operations, or report unsupported.')
     return browser_plan.case_dict(case)

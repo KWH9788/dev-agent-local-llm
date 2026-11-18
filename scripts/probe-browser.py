@@ -14,6 +14,7 @@ def target(page,spec):
     if spec['by']=='role':
         args={'exact':True}
         if 'name' in spec:args['name']=spec['name']
+        if 'checked' in spec:args['checked']=spec['checked']
         return page.get_by_role(spec['value'],**args)
     if spec['by']=='label':return page.get_by_label(spec['value'],exact=True)
     return page.get_by_text(spec['value'],exact=True)
@@ -24,6 +25,7 @@ def read(locator,prop):
     if prop=='count':return count
     if prop=='visible' and count==0:return False
     if count!=1:return None
+    if prop!='visible' and not locator.is_visible():return '' if prop=='text' else None
     if prop=='text':return locator.inner_text(timeout=500)[:8192]
     if prop=='value':return locator.input_value(timeout=500)[:8192]
     if prop=='visible':return locator.is_visible()
@@ -68,13 +70,16 @@ def main():
                                 if time.monotonic()>=deadline:
                                     row['error']='Observation timeout: '+step['property'];break
                                 time.sleep(.1)
-                        elif op=='fill':locator.fill(step['value'])
-                        elif op=='select':locator.select_option(step['value'])
-                        elif op=='press':locator.press(' ' if step['value']=='Space' else step['value'])
-                        else:getattr(locator,op)()
+                        else:
+                            locator.wait_for(state='visible')
+                            row['count']=locator.count();row['box']=locator.bounding_box(timeout=500)
+                            if op=='fill':locator.fill(step['value'])
+                            elif op=='select':locator.select_option(step['value'])
+                            elif op=='press':locator.press(' ' if step['value']=='Space' else step['value'])
+                            else:getattr(locator,op)()
                 except (Error,ValueError) as error:row['error']=str(error)[:1000]
                 finally:
-                    if locator is not None:
+                    if locator is not None and (step['op']=='expect' or row['count'] is None):
                         try:
                             row['count']=locator.count()
                             if row['count']==1 and locator.is_visible():row['box']=locator.bounding_box(timeout=500)

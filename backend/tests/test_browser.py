@@ -12,7 +12,7 @@ PNG=base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42m
 
 def observations(plan=PLAN):
     return {'cases':[{'id':case['id'],'responses':[{'op':s['op'],'actual':s['value'] if s['op']=='expect' else None,
-        'error':'','count':1,'box':None} for s in case['steps']], 'console_errors':[],
+        'error':'','count':1,'box':{'x':0,'y':0,'width':100,'height':20}} for s in case['steps']], 'console_errors':[],
         'screenshot':{'png_base64':base64.b64encode(PNG).decode(),'sha256':hashlib.sha256(PNG).hexdigest()}}
         for case in plan['cases']]}
 
@@ -22,6 +22,8 @@ class BrowserPlanTests(unittest.TestCase):
         browser_plan.RoleTarget(by='role',value='searchbox',name='Search')
         browser_plan.UnnamedTarget(by='role',value='paragraph')
         browser_plan.TextTarget(by='label',value='Notice area')
+        browser_plan.CheckableTarget(by='role',value='radio',checked=True)
+        with self.assertRaises(ValueError):browser_plan.RoleTarget(by='role',value='button',checked=True)
         with self.assertRaises(ValueError):browser_plan.RoleTarget(by='role',value='paragraph',name='Notice area')
         with self.assertRaises(ValueError):browser_plan.UnnamedTarget(by='role',value='paragraph',name='Notice area')
         schema=browser_plan.Case.model_json_schema()
@@ -69,6 +71,10 @@ class BrowserPlanTests(unittest.TestCase):
         self.assertFalse(verification_plan.evaluate(PLAN,bad)[0]['passed'])
         bad=observations();bad['cases'][0]['console_errors']=['Uncaught TypeError']
         self.assertFalse(verification_plan.evaluate(PLAN,bad)[0]['passed'])
+        bad=observations();bad['cases'][0]['responses'][0]['box']=None
+        self.assertFalse(verification_plan.evaluate(PLAN,bad)[0]['passed'])
+        empty=observations();empty['cases'][1]['responses'][-1]['box']=None
+        self.assertTrue(verification_plan.evaluate(PLAN,empty)[1]['passed'])
         bad=observations();bad['cases'][0]['responses'][0]['error']='Observation timeout'
         self.assertFalse(verification_plan.evaluate(PLAN,bad)[0]['passed'])
         for change in (lambda p:p['cases'][0]['responses'].pop(),
