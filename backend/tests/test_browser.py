@@ -18,6 +18,24 @@ def observations(plan=PLAN):
 
 
 class BrowserPlanTests(unittest.TestCase):
+    def test_literal_text_is_authored_once_and_expanded_identically_for_review_and_execution(self):
+        case=PLAN['cases'][0];raw=proposal(case);scenario=verification_plan.scenarios(document())[case['id']]
+        literal={'op':'expect','target':{'by':'text','value':'Ready'},'property':'text'}
+        raw['procedures'][0]['steps'][0]=literal
+        compiled=browser_model.compile_case(raw,case['id'],scenario)
+        self.assertEqual(compiled['steps'][0],{**literal,'value':'Ready'})
+        reviewed=browser_model.review_case(raw)['procedures'][0]['steps'][0]
+        self.assertEqual({k:v for k,v in reviewed.items() if k!='step_index'},compiled['steps'][0])
+        self.assertNotIn('value',literal)
+        wrong=copy.deepcopy(raw);wrong['procedures'][0]['steps'][0]['value']='Different'
+        explicit=browser_model.compile_case(wrong,case['id'],scenario)
+        self.assertEqual(explicit['steps'][0]['value'],'Different')
+        bad_plan=copy.deepcopy(PLAN);bad_plan['cases'][0]=explicit
+        with self.assertRaisesRegex(ValueError,'Exact text'):browser_plan.validate(bad_plan,document())
+        missing=copy.deepcopy(raw);missing['procedures'][0]['steps'][0]['target']['by']='label'
+        with self.assertRaises(ValueError):browser_model.compile_case(missing,case['id'],scenario)
+
+
     def test_throughout_observation_requires_initial_and_every_action_interval(self):
         observed={'op':'expect','target':{'by':'role','value':'button','name':'Continue'},'property':'enabled','value':True}
         action={'op':'click','target':observed['target']}
@@ -219,9 +237,11 @@ class BrowserPlanTests(unittest.TestCase):
         self.assertNotIn('access',ordinary['anyOf'][0]['properties'])
         self.assertIn('access',restricted['anyOf'][0]['required'])
         self.assertEqual(restricted['anyOf'][0]['properties']['access']['enum'],['public','restricted'])
-        checked=next(s for s in ordinary['$defs']['Expect']['anyOf'] if s['properties']['property']['enum']==['checked'])
+        checked=next(s for s in ordinary['$defs']['Expect']['anyOf'] if s['properties']['property'].get('enum')==['checked'])
         self.assertEqual(checked['properties']['value']['type'],'boolean')
         self.assertEqual(checked['properties']['target'],{'$ref':'#/$defs/CheckableTarget'})
+        literal=next(s for s in ordinary['$defs']['Expect']['anyOf'] if s['properties']['target'].get('properties',{}).get('by',{}).get('const')=='text')
+        self.assertNotIn('value',literal['properties']);self.assertNotIn('value',literal['required'])
         rejected=[proposal(PLAN['cases'][0]),review(PLAN['cases'][0],'missing','The approved reset state is not covered')]*2
         with patch.object(code_model,'request_json',side_effect=rejected) as client:
             with self.assertRaises(model.ModelError):browser_model.generate(document())

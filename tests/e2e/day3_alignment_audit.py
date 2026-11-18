@@ -43,7 +43,7 @@ def lamp_checks(case):
   before=steps[:clicks(steps)[0][0]] if seg else steps
   checks['enabled_initially_and_after_every_action']=enabled(before) and all(enabled(part) for _,part in seg)
  return checks
-for folder in sorted(root.glob('alignment-v[1-6]')):
+for folder in sorted([*root.glob('alignment-v[1-6]'),*root.glob('conditions-live-v[12]')]):
  p=folder/'planning-summary.json'
  if not p.exists():continue
  for event in json.loads(p.read_text())['cases']:
@@ -55,6 +55,8 @@ for folder in sorted(root.glob('alignment-v[1-6]')):
   row['reviews']=[{'scenario_id':e['scenario_id'],'conditions':[{'condition_index':r.get('condition_index'),'scope':r.get('scope'),'status':r['status'],'reference_count':len(r['observations'])} for r in e['payload'].get('expected_conditions',[])]} for e in trace if e['stage']=='review']
   if event['outcome']=='accepted_plan':
    m=json.loads((folder/(event['app']+'-manifest.json')).read_text())
+   latest={e['scenario_id']:e['payload'] for e in trace if e['stage']=='proposal'}
+   row['single_literal_assertions']=sum(s.get('op')=='expect' and s.get('property')=='text' and s.get('target',{}).get('by')=='text' and 'value' not in s for p in latest.values() for block in p.get('procedures',[]) for s in block['steps'])
    row['files_sha256']=m['generation']['files_sha256'];row['session_id']=m['session_id'];row['attempt_id']=m['attempt_id'];row['document_id']=m['generation']['document_id'];row['document_version']=m['generation']['document_version'];row['cases']=[]
    for case in m['plan']['cases']:
     flags=(lamp_checks if event['app']=='lamp' else settings_checks)(case)

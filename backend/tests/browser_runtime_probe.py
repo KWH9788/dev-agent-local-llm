@@ -5,8 +5,8 @@ import json
 import sys
 from uuid import uuid4
 
-from dev_agent import verification_plan
-from browser_fixture import PLAN,IMPLEMENTATION,document,files,value
+from dev_agent import browser_model,verification_plan
+from browser_fixture import PLAN,IMPLEMENTATION,document,files,value,proposal
 from ui_fixture import attach
 from verification_fixture import NODE_FIXED,NODE_IMPLEMENTATION
 
@@ -49,6 +49,15 @@ def manifest(runtime,variant):
         if variant=='bound-replaced':js=js.replace("document.querySelector('#add').textContent='Added';",
             "const old=document.querySelector('#add');const replacement=old.cloneNode(true);replacement.onclick=old.onclick;old.replaceWith(replacement);replacement.textContent='Added';")
         if variant=='bound-ambiguous':source['static/index.html']=source['static/index.html'].replace('</body>','<button>Add</button></body>')
+    elif variant=='compiled-literal':
+        for index,case in enumerate(plan['cases']):
+            raw=proposal(case)
+            for block in raw['procedures']:
+                for step in block['steps']:
+                    if step['op']=='expect' and step['property']=='text' and step['target']=={'by':'label','value':'Value'}:
+                        step['target']={'by':'text','value':step.pop('value')}
+            scenario=verification_plan.scenarios(doc)[case['id']]
+            plan['cases'][index]=browser_model.compile_case(raw,case['id'],scenario)
     elif variant=='hidden-output':source['static/styles/main.css']+='\noutput{display:none}'
     elif variant in ('selection-fixed','selection-broken'):
         source['static/index.html']='''<!doctype html><html><body><h1>Choose a signal</h1>

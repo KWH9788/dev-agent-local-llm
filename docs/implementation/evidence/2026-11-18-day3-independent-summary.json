@@ -1,0 +1,86 @@
+{
+  "classification": "Observed developer diagnostics, aggregate counts only; not blind or general capability proof",
+  "baseline_commit": "6307c02e167145a36f74925e09dc0e2048c0e093",
+  "diagnostics": [
+    {
+      "name": "scope_task_separation",
+      "calls": 12,
+      "groups": {
+        "full_review": {
+          "runs": 4,
+          "fully_correct": 3,
+          "decisions": 8,
+          "correct": 7
+        },
+        "focused_with_plan": {
+          "runs": 4,
+          "fully_correct": 4,
+          "decisions": 8,
+          "correct": 8
+        },
+        "focused_without_plan": {
+          "runs": 4,
+          "fully_correct": 4,
+          "decisions": 8,
+          "correct": 8
+        }
+      }
+    },
+    {
+      "name": "grounded_before_scope_full_scenarios",
+      "calls": 12,
+      "temperature": 0,
+      "groups": {
+        "label_first": {
+          "runs": 6,
+          "fully_correct": 2,
+          "decisions": 14,
+          "correct": 8
+        },
+        "evidence_first": {
+          "runs": 6,
+          "fully_correct": 2,
+          "decisions": 14,
+          "correct": 8
+        }
+      }
+    },
+    {
+      "name": "focused_with_plan_full_scenarios",
+      "calls": 6,
+      "groups": {
+        "focused": {
+          "runs": 6,
+          "fully_correct": 2,
+          "decisions": 14,
+          "correct": 9
+        }
+      }
+    }
+  ],
+  "discarded_prototype": {
+    "name": "scope_interpretation_before_proposal",
+    "apps": 2,
+    "planning_held": 2,
+    "deployed": false
+  },
+  "literal_change_live": {
+    "lamp": {
+      "planning": "accepted",
+      "browser_cases_passed": 3,
+      "approval_audit_cases_passed": 1,
+      "single_literal_assertions": 11,
+      "whole_app_verified": false
+    },
+    "settings": {
+      "planning": "held",
+      "browser": "not_run"
+    }
+  },
+  "limits": [
+    "Scope candidates failed the predeclared criterion and were removed from product code",
+    "Exact-text correction does not solve semantic omissions",
+    "Raw requests/responses and detailed audits remain on DGX; aggregate-only evidence here",
+    "All earlier failures retained; no production data used or approval simulated"
+  ]
+}
