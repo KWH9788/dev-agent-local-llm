@@ -52,6 +52,19 @@ def document():
     return result
 
 
+def proposal(case):
+    """Internal model stand-in output, based on an independently written fixed plan."""
+    blocks=[]
+    for entry in case['coverage']:
+        steps=[copy.deepcopy(case['steps'][i-1]) for i in entry['step_indices']]
+        assert steps[-1]['op'] in ('expect','http')
+        blocks.append({'source_step':entry['source_step'],'rationale':entry['rationale'],
+                       'operations':steps[:-1],'observations':[steps[-1]]})
+    value={'id':case['id'],'procedures':blocks}
+    if 'access' in case:value['access']=case['access']
+    return value
+
+
 def files(broken=False):
     assets=copy.deepcopy(STATIC)
     if broken:assets['static/js/main.js']=assets['static/js/main.js'].replace('value.textContent=Number(value.textContent)+Number(amount.value);','value.textContent=Number(value.textContent);')

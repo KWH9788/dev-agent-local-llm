@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from dev_agent import browser_model,browser_plan,code_model,model,verification_plan
-from browser_fixture import PLAN,IMPLEMENTATION,document
+from browser_fixture import PLAN,IMPLEMENTATION,document,proposal
 
 PNG=base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZlS8AAAAASUVORK5CYII=')
 
@@ -79,7 +79,7 @@ class BrowserPlanTests(unittest.TestCase):
 
     def test_generated_case_and_review_use_approval_only_and_keep_feedback(self):
         answers=[]
-        for case in PLAN['cases']:answers += [case,{'issues':[]}]
+        for case in PLAN['cases']:answers += [proposal(case),{'issues':[]}]
         with patch.object(code_model,'request_json',side_effect=answers) as client:
             self.assertEqual(browser_model.generate(document()),PLAN)
         for call in client.call_args_list:
@@ -91,12 +91,25 @@ class BrowserPlanTests(unittest.TestCase):
         self.assertIn('access',restricted['anyOf'][0]['required'])
         self.assertEqual(restricted['anyOf'][0]['properties']['access']['enum'],['public','restricted'])
         self.assertEqual(ordinary['$defs']['Expect']['anyOf'][1]['properties']['value']['type'],'boolean')
-        rejected=[PLAN['cases'][0],{'issues':['The approved reset state is not covered']}]*2
+        rejected=[proposal(PLAN['cases'][0]),{'issues':['The approved reset state is not covered']}]*2
         with patch.object(code_model,'request_json',side_effect=rejected) as client:
             with self.assertRaises(model.ModelError):browser_model.generate(document())
             self.assertIsNotNone(client.call_args_list[2].args[1]['previous_proposal'])
         with patch.object(code_model,'request_json',return_value={'error':'Unsupported device input'}):
             with self.assertRaises(model.ModelError):browser_model.generate(document())
+
+    def test_procedure_compiler_preserves_obligations_without_model_selected_ordinals(self):
+        case=PLAN['cases'][0];scenario=verification_plan.scenarios(document())[case['id']]
+        self.assertEqual(browser_model.compile_case(proposal(case),case['id'],scenario),case)
+        wrong=proposal(case);wrong['procedures'][1]['observations'][0]['value']='999'
+        compiled=browser_model.compile_case(wrong,case['id'],scenario)
+        self.assertEqual(compiled['steps'][6]['value'],'999')
+        for change in (lambda p:p['procedures'].pop(),
+                       lambda p:p['procedures'][0].update(source_step=99),
+                       lambda p:p['procedures'][0].update(observations=[]),
+                       lambda p:p['procedures'][0].update(observations=[{'op':'click'}])):
+            bad=proposal(case);change(bad)
+            with self.assertRaises(ValueError):browser_model.compile_case(bad,case['id'],scenario)
 
     def test_symbolic_text_samples_preserve_plan_and_enforce_approved_lengths(self):
         plan=copy.deepcopy(PLAN);plan['cases'][0]['steps'][2]['value']={'$sample_text':17}

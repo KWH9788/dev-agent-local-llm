@@ -23,7 +23,7 @@ bash scripts/run-queued-verification.sh SESSION_UUID /absolute/path/new-verifica
 
 HTTP 대상은 127.0.0.1:8080으로 고정하며 리다이렉트를 따르지 않는다. 각 시나리오 앞에서 앱을 빈 상태로 기동한다. 사전 준비와 검사 요청은 같은 시나리오의 steps에 순서대로 포함한다. 시나리오당 최대 20개, 전체 최대 200개 시나리오·300개 요청, 응답당 최대 65,536바이트다. 요청별 2초·기동 20초·전체 실행 120초 한도를 사용한다.
 
-앱은 해당 앱 소스 파일만 읽기 전용으로 마운트하며 검증 계획·결과 파일·DB 비밀값·Docker 소켓을 받지 않는다. 검사기는 별도 PID·파일 시스템 공간의 Python 컨테이너에서 앱의 네트워크 없음 네임스페이스의 loopback만 공유한다. 두 컨테이너 모두 비관리자·읽기 전용 루트·권한 제거·256MiB·CPU 1개·64 프로세스·32MiB 임시 공간 제한을 적용한다. 이미지 준비는 신뢰하는 호스트 운영자가 수행한다.
+앱은 앱 소스·정적 자산만 읽기 전용으로 마운트하며 검증 계획·결과 파일·DB 비밀값·Docker 소켓을 받지 않는다. HTTP 검사기는 별도 PID·파일 시스템 공간의 Python 컨테이너에서 앱의 네트워크 없음 네임스페이스의 loopback만 공유한다. 두 컨테이너 모두 비관리자·읽기 전용 루트·권한 제거·256MiB·CPU 1개·64 프로세스·32MiB 임시 공간 제한을 적용한다. 이미지 준비는 신뢰하는 호스트 운영자가 수행한다.
 
 ## 브라우저 계획 형식5
 
@@ -33,7 +33,7 @@ implementation.interface가 browser-static/browser-ui인 생성본은 승인 문
 
 공개 UI 권한은 새 비인증 브라우저에서 실제 기능을 사용한다. 제한된 API 권한은 직접 HTTP 거부를 포함한다. public/restricted 분류는 승인 역할·기대 결과와 내용 검토로 대조하고, 명시된 HTTP 거부를 public으로 우회하지 못한다. 승인된 http_checks가 있으면 요청·기대 응답·순서를 그대로 유지한다. HTTP 계획의 기존 직접 거부 규칙은 바꾸지 않는다.
 
-각 case 앞에서 앱·Chromium 문맥을 새로 만든다. 앱의 파일·PID와 브라우저의 검사 계획·결과는 분리하고 네트워크 없음인 앱의 loopback만 공유한다. 브라우저는 비root·읽기 전용 루트·권한 제거·메모리1GiB·CPU1개·256 프로세스·임시 공간256MiB·공유 메모리256MiB 제한을 사용한다. 모델이 고른 JS·셸·임의 선택자·외부 URL은 실행하지 않는다. 실행기 자체 오류는 보류한다.
+각 case 앞에서 앱·Chromium 문맥을 새로 만든다. 앱의 파일·PID와 브라우저의 검사 계획·결과는 분리하고 네트워크 없음인 앱의 loopback만 공유한다. 브라우저는 비root·읽기 전용 루트·권한 제거·메모리1GiB·CPU1개·256 프로세스·임시 공간256MiB·공유 메모리256MiB 제한을 사용한다. 모델이 고른 JS·셸·CSS 선택자·외부 URL은 실행하지 않는다. 실행기 자체 오류는 보류한다.
 
 고정 Playwright1.56.0·Chromium 이미지는 `infra/browser/Dockerfile`과 잠금 파일을 사용한다. 최초 사용 시 필요한 이미지가 없으면 신뢰 작업자가 준비한다. 이미지 사전 준비는 `docker build -t dev-agent-browser:1.56.0 -f infra/browser/Dockerfile .`다. [공식 Docker 설명](https://playwright.dev/python/docs/docker)과 [역할·라벨 대상](https://playwright.dev/python/docs/locators)을 참고했다.
 

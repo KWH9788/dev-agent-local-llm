@@ -20,8 +20,11 @@ fill의 value는 문자열 또는 {"$sample_text":승인된 글자수}다. 길�
 click만 하고 기능을 확인했다고 하지 않는다. 초기 상태·각 조작 뒤 결과·오류 뒤 상태 보존·초기화를
 승인된 steps와 expected에서 빠짐없이 expect로 확인한다. 정상 상태가 기대값의 근거는 아니다.
 한 절차 안에 여러 입력·결과 조건이 있으면 모두 별도로 실행·관측한다.
-coverage는 승인 steps마다 source_step(1부터), step_indices(실제 조작/관측 순번), rationale을 기록한다.
-각 절차의 step_indices에는 실제 expect 또는 http 관측이 있어야 하며 번호만 되풀이하지 않는다.
+procedures는 승인 steps마다 source_step(1부터), operations, observations, rationale 블록을 작성한다.
+operations는 순서대로 실행할 조작/관측이며 observations는 해당 승인 절차 끝에서 확인할 expect/http다.
+observations에는 실제 기대 관측이 최소1개 필요하다. 중간 조작 직후의 관측도 operations에 넣을 수 있다.
+절차 사이의 상태는 유지된다. 실행기는 블록을 순서대로 펼치고 실제 실행 순번은 시스템이 계산한다.
+번호만 되풀이하지 말고 각 절차의 모든 조건을 실제 입력·조작·관측으로 작성한다.
 권한 시나리오에만 access를 public 또는 restricted로 넣는다. public은 승인상 로그인/키 없는
 사용이 허용된 경우이며 새 비인증 브라우저에서 실제 기능을 조작·관측한다.
 restricted는 UI 숨김만으로 대체하지 않고 http의 직접 API 요청에 승인된 401/403/404 기대값을 포함한다.
@@ -64,19 +67,21 @@ def generate(document):
         'items':{'type':'string','minLength':1,'maxLength':2000}}},'required':['issues'],'additionalProperties':False}
     try:
         for identifier,scenario in verification_plan.scenarios(document).items():
-            focused=copy.deepcopy(schema)
-            focused['properties']['id']={'type':'string','const':identifier}
             entries=[]
             for i in range(1,len(scenario['steps'])+1):
-                entry=copy.deepcopy(definitions['Coverage'])
-                entry['properties']['source_step']={'type':'integer','const':i}
-                entries.append(entry)
-            focused['properties']['coverage']={'type':'array','minItems':len(entries),'maxItems':len(entries),
-                                               'prefixItems':entries,'items':False}
+                entries.append({'type':'object','properties':{
+                    'source_step':{'type':'integer','const':i},
+                    'rationale':{'type':'string','minLength':1,'maxLength':2000},
+                    'operations':{'type':'array','maxItems':39,'items':schema['properties']['steps']['items']},
+                    'observations':{'type':'array','minItems':1,'maxItems':40,
+                        'items':{'anyOf':[{'$ref':'#/$defs/Expect'},{'$ref':'#/$defs/Http'}]}}},
+                    'required':['source_step','rationale','operations','observations'],'additionalProperties':False})
+            focused={'type':'object','properties':{'id':{'type':'string','const':identifier},
+                'procedures':{'type':'array','minItems':len(entries),'maxItems':len(entries),
+                              'prefixItems':entries,'items':False}},'required':['id','procedures'],'additionalProperties':False}
             if scenario['kind']=='permission':
                 focused['required'].append('access')
                 focused['properties']['access']={'type':'string','enum':['public','restricted']}
-            else:focused['properties'].pop('access')
             output={'$defs':definitions,'anyOf':[focused,error]}
             feedback=None
             for attempt in range(2):
@@ -85,8 +90,7 @@ def generate(document):
                 if set(answer)=={'error'} and isinstance(answer['error'],str):
                     raise model.ModelError('unsupported_browser_verification: '+answer['error'][:2000])
                 try:
-                    case=browser_plan.case_dict(answer)
-                    if case['id']!=identifier:raise ValueError('Browser scenario reference mismatch')
+                    case=compile_case(answer,identifier,scenario)
                     partial={'content':{'requirements':[{'id':scenario['requirement_id'],'scenarios':[scenario]}]}}
                     browser_plan.validate({'schema_version':5,'cases':[{**case,'id':scenario['requirement_id']+':1'}]},partial)
                     review=code_model.request_json(REVIEW,{'document':document,'scenario_id':identifier,
@@ -104,3 +108,27 @@ def generate(document):
         return browser_plan.validate({'schema_version':5,'cases':cases},document)
     except ValueError as error:
         raise model.ModelError('invalid_browser_plan: '+str(error)[:2000]) from None
+
+
+def compile_case(proposal,identifier,scenario):
+    """Flatten model-authored operations, without inventing targets, inputs or expected outcomes."""
+    keys={'id','procedures'} | ({'access'} if scenario['kind']=='permission' else set())
+    if set(proposal)!=keys or proposal['id']!=identifier:
+        raise ValueError('Browser proposal fields or scenario reference mismatch')
+    blocks=proposal['procedures']
+    if not isinstance(blocks,list) or len(blocks)!=len(scenario['steps']):
+        raise ValueError('Every approved procedure needs an operation/observation block')
+    steps=[];coverage=[]
+    for index,block in enumerate(blocks,1):
+        if (not isinstance(block,dict) or set(block)!={'source_step','rationale','operations','observations'}
+                or type(block['source_step']) is not int or block['source_step']!=index
+                or not isinstance(block['rationale'],str) or not block['rationale'].strip()
+                or not isinstance(block['operations'],list) or not isinstance(block['observations'],list)
+                or not block['observations'] or any(not isinstance(s,dict) or s.get('op') not in ('expect','http') for s in block['observations'])):
+            raise ValueError('Each ordered procedure needs actual observations and a rationale')
+        start=len(steps)+1
+        steps.extend(block['operations']+block['observations'])
+        coverage.append({'source_step':index,'step_indices':list(range(start,len(steps)+1)), 'rationale':block['rationale']})
+    case={'id':identifier,'steps':steps,'coverage':coverage}
+    if 'access' in proposal:case['access']=proposal['access']
+    return browser_plan.case_dict(case)

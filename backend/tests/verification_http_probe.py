@@ -34,9 +34,9 @@ if phase == "serve":
                 assert "files" not in payload["document"]
                 result = {"check_ids": [check["id"] for check in payload["scenario"]["http_checks"]]}
             elif '독립 UI 검증 에이전트' in body['messages'][0]['content']:
-                from browser_fixture import PLAN as UI_PLAN
+                from browser_fixture import PLAN as UI_PLAN,proposal
                 assert set(payload)=={'document','scenario_id','scenario','previous_proposal'}
-                result=next(case for case in UI_PLAN['cases'] if case['id']==payload['scenario_id'])
+                result=proposal(next(case for case in UI_PLAN['cases'] if case['id']==payload['scenario_id']))
             elif '독립 UI 검사 계획의 내용 검토자' in body['messages'][0]['content']:
                 assert set(payload)=={'document','scenario_id','scenario','case'}
                 result={'issues':[]}
