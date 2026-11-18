@@ -10,6 +10,8 @@ PROMPT='''당신은 독립 UI 검증 에이전트다. 입력 document는 승인 
 승인된 UI 언어·표시명·업무 규칙·기대값을 바꾸거나 추측하지 않는다.
 target은 by=role/label/text, value=역할 또는 라벨/텍스트다. role에는 선택적으로 name을 붙인다.
 role/text/name은 exact 이름으로 찾는다. 같은 대상을 여럿 찾는 조작은 실패하므로 의미가 명확한 대상을 고른다.
+승인본이 접근 가능한 이름만 지정하고 HTML 역할을 지정하지 않았다면 by=label로 찾는다.
+문단·generic 등 이름을 가질 수 없는 구조 역할에는 name을 붙이지 않는다. DOM 태그·역할을 추측하지 않는다.
 op는 click/check/uncheck(target), fill/select/press(target,value), expect(target,property,value),
 http(request)만 허용한다. 임의 JS·CSS 선택자·셸·외부 URL은 실행할 수 없다.
 expect property는 text/value/visible/enabled/checked/count다. text/value의 값은 문자열,

@@ -11,20 +11,32 @@ from pydantic import Field, field_validator, model_validator
 from dev_agent.verification_plan import Strict, Step as HttpStep, digest, scenarios, required_lengths, materialize_body
 
 
-class Target(Strict):
-    by: Literal['role','label','text']
-    value: str = Field(min_length=1,max_length=500)
+class RoleTarget(Strict):
+    by: Literal['role']
+    # Public role vocabulary of the pinned Playwright get_by_role API.
+    value: Literal['alert','alertdialog','application','article','banner','blockquote','button','cell','checkbox',
+        'columnheader','combobox','complementary','contentinfo','definition','dialog','directory','document',
+        'feed','figure','form','grid','gridcell','group','heading','img','link','list','listbox','listitem','log',
+        'main','marquee','math','menu','menubar','menuitem','menuitemcheckbox','menuitemradio','meter','navigation',
+        'note','option','progressbar','radio','radiogroup','region','row','rowgroup','rowheader','scrollbar','search',
+        'searchbox','separator','slider','spinbutton','status','switch','tab','table','tablist','tabpanel','term',
+        'textbox','time','timer','toolbar','tooltip','tree','treegrid','treeitem']
     name: str | None = Field(default=None,min_length=1,max_length=500)
 
-    @model_validator(mode='after')
-    def valid_target(self):
-        roles={'button','textbox','spinbutton','heading','status','alert','checkbox','switch','combobox',
-               'option','link','tab','tabpanel','radio','radiogroup','progressbar','dialog','list','listitem','group'}
-        if self.by=='role' and self.value not in roles:
-            raise ValueError('Unsupported accessible role')
-        if self.by!='role' and self.name is not None:
-            raise ValueError('Only role targets have an optional accessible name')
-        return self
+
+class UnnamedTarget(Strict):
+    by: Literal['role']
+    # ARIA name-prohibited roles, including the none alias of presentation.
+    value: Literal['caption','code','deletion','emphasis','generic','insertion','none','paragraph',
+                   'presentation','strong','subscript','superscript']
+
+
+class TextTarget(Strict):
+    by: Literal['label','text']
+    value: str = Field(min_length=1,max_length=500)
+
+
+Target=RoleTarget | UnnamedTarget | TextTarget
 
 
 class Click(Strict):
@@ -100,7 +112,7 @@ def case_dict(payload):
     value=Case.model_validate(payload).model_dump(by_alias=True)
     if value['access'] is None:value.pop('access')
     for step in value['steps']:
-        if 'target' in step and step['target']['name'] is None:step['target'].pop('name')
+        if 'target' in step and step['target'].get('name') is None:step['target'].pop('name',None)
     return value
 
 

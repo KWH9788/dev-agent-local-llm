@@ -18,6 +18,16 @@ def observations(plan=PLAN):
 
 
 class BrowserPlanTests(unittest.TestCase):
+    def test_standard_role_schema_and_name_prohibited_roles(self):
+        browser_plan.RoleTarget(by='role',value='searchbox',name='Search')
+        browser_plan.UnnamedTarget(by='role',value='paragraph')
+        browser_plan.TextTarget(by='label',value='Notice area')
+        with self.assertRaises(ValueError):browser_plan.RoleTarget(by='role',value='paragraph',name='Notice area')
+        with self.assertRaises(ValueError):browser_plan.UnnamedTarget(by='role',value='paragraph',name='Notice area')
+        schema=browser_plan.Case.model_json_schema()
+        self.assertIn('searchbox',schema['$defs']['RoleTarget']['properties']['value']['enum'])
+        self.assertNotIn('name',schema['$defs']['UnnamedTarget']['properties'])
+
     def test_interface_and_coverage_are_bound_to_every_approved_step(self):
         self.assertEqual(verification_plan.validate(PLAN,document(),IMPLEMENTATION),PLAN)
         for change in (lambda p:p['cases'].pop(), lambda p:p['cases'][0]['coverage'].pop(),
