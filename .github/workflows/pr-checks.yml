@@ -71,7 +71,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Verify interview API, model policy and persistence
-        run: bash scripts/test-interview.sh
+        run: |
+          chmod 700 backend/src/dev_agent backend/tests
+          bash scripts/test-interview.sh
       - name: Verify restricted generated-code runner
         run: bash scripts/test-code-runner.sh
       - name: Verify actual Docker model lifecycle on CPU stand-ins

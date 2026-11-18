@@ -4,7 +4,7 @@ set -euo pipefail
 [[ $# == 2 && $(id -u) != 0 ]] || { echo 'Usage (non-root): bash scripts/run-verification.sh manifest.json NEW_DIRECTORY' >&2; exit 2; }
 umask 077
 manifest=$(realpath "$1")
-output=$(realpath -m "$2")
+output=$(python3 -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).resolve())' "$2")
 [[ -f "$manifest" && ! -e "$output" ]] || exit 2
 mkdir "$output"
 script_dir=$(cd "$(dirname "$0")" && pwd)
@@ -22,6 +22,16 @@ bundle=(docker run --rm -i --network none "${restricted[@]}"
   --mount "type=bind,src=$module_dir/verification_plan.py,dst=/verification_plan.py,readonly"
   --mount "type=bind,src=$output,dst=/output" --entrypoint python "$backend_image" /bundle.py)
 runtime=$("${bundle[@]}" runtime < "$manifest")
+interface=$("${bundle[@]}" interface < "$manifest")
+probe_image=$python_image
+probe_source=probe-verification.py
+budget=120
+if [[ "$interface" == browser ]]; then
+  probe_image=dev-agent-browser:1.56.0
+  probe_source=probe-browser.py
+  budget=300
+  docker image inspect "$probe_image" >/dev/null 2>&1 || docker build -t "$probe_image" -f "$script_dir/../infra/browser/Dockerfile" "$script_dir/.." >&2
+fi
 case "$runtime" in
   python-3.12-stdlib) image=$python_image; executable=python; name=app.py ;;
   node-22-stdlib)
@@ -44,17 +54,26 @@ trap 'exit 130' INT TERM
 : > "$output/runner.log"
 begin=$SECONDS
 for ((index=0; index<count; index++)); do
-  (( SECONDS - begin < 120 )) || { echo 'Independent verification exceeded 120 seconds' >&2; exit 124; }
+  (( SECONDS - begin < budget )) || { echo 'Independent verification exceeded its time budget' >&2; exit 124; }
   "${bundle[@]}" case "$index" < "$manifest" > "$output/input.json"
   app=$(docker create --network none "${restricted[@]}" -e PYTHONDONTWRITEBYTECODE=1 \
     --mount "type=bind,src=$output/application,dst=/app,readonly" --workdir /app \
     --entrypoint "$executable" "$image" "$name")
   docker start "$app" >/dev/null
   # A sidecar can only reach this app's loopback namespace. It cannot see its files or processes.
-  probe=$(docker create -i --network "container:$app" "${restricted[@]}" \
-    --mount "type=bind,src=$script_dir/probe-verification.py,dst=/probe.py,readonly" \
-    --entrypoint python "$python_image" /probe.py)
-  remaining=$((120 - SECONDS + begin))
+  if [[ "$interface" == browser ]]; then
+    probe=$(docker create -i --init --network "container:$app" --read-only --cap-drop ALL \
+      --security-opt no-new-privileges --pids-limit 256 --memory 1g --memory-swap 1g --cpus 1 \
+      --user "$(id -u):$(id -g)" --shm-size 256m --tmpfs /tmp:rw,nosuid,nodev,size=256m -e HOME=/tmp \
+      --mount "type=bind,src=$script_dir/$probe_source,dst=/probe.py,readonly" \
+      --mount "type=bind,src=$script_dir/probe-verification.py,dst=/http_probe.py,readonly" \
+      --entrypoint python "$probe_image" /probe.py)
+  else
+    probe=$(docker create -i --network "container:$app" "${restricted[@]}" \
+      --mount "type=bind,src=$script_dir/$probe_source,dst=/probe.py,readonly" \
+      --entrypoint python "$probe_image" /probe.py)
+  fi
+  remaining=$((budget - SECONDS + begin))
   timeout "${remaining}s" docker start -ai "$probe" < "$output/input.json" > "$output/case-$index.json"
   docker logs "$app" 2>&1 | head -c 16384 >> "$output/runner.log" || true
   printf '\nObserved case %s in isolated app %s\n' "$index" "$app" >> "$output/runner.log"

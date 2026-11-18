@@ -1,0 +1,1405 @@
+{
+  "classification": "Observed developer experiments, not blind or overall success rate. All sessions retained.",
+  "captured_at": "2026-11-18T04:03:33.947047+00:00",
+  "source_tree": "DGX dedicated temporary test; no full raw-artifact export",
+  "sessions": [
+    {
+      "app": "quiz",
+      "classification": "fresh real model generation",
+      "session_id": "17a70977-5143-4ab6-94d4-da9035f2165f",
+      "initial_generation_id": "48a616a2-e62d-4844-b2d8-0fd1e2471324",
+      "current_generation_id": "48a616a2-e62d-4844-b2d8-0fd1e2471324",
+      "document_id": "cff62dc5-64f0-44a2-ae59-acb5c5a75598",
+      "initial_files_sha256": {
+        "app.py": "6c6323b5b72c1d3368a25e3413e95db870e9acabd46c820064ed21969d50885e",
+        "README.md": "d29af0f1faa73ef1e538335f52e6df54038c7bf6737c17fae0e41530ab009402",
+        "test_app.py": "2b6c83b457d7d6a3ce4cbd6f90bface61e4d1694402e44ad6b518a46a751c15e",
+        "static/main.js": "e41fc74679d7b5fc758750a02b21f9fd570e19559de8bc558f461aa8fb379002",
+        "static/main.css": "41990e740d26b8ff31c05db6406584c0e670bd7839eb0ffeebd51e93aa43f876",
+        "static/index.html": "dcbbfb0a001bd698a6de17b78276d7b0e0edd19beb9396e7746500e18265c6a5"
+      },
+      "model": "Qwen/Qwen3-Coder-30B-A3B-Instruct",
+      "status": "held",
+      "error_category": "invalid_browser_plan",
+      "created_at": "2026-11-18T01:45:23.422396+00:00",
+      "finished_at": "2026-11-18T01:46:56.998311+00:00",
+      "plan_sha256": null,
+      "plan_case_operations": {},
+      "repair_count": 0,
+      "requirements_fulfilled": false,
+      "trace": [],
+      "attempts": [
+        {
+          "id": "0ff805dd-7ca0-4887-be94-0014db282803",
+          "generation_id": "48a616a2-e62d-4844-b2d8-0fd1e2471324",
+          "files_sha256": {
+            "app.py": "6c6323b5b72c1d3368a25e3413e95db870e9acabd46c820064ed21969d50885e",
+            "README.md": "d29af0f1faa73ef1e538335f52e6df54038c7bf6737c17fae0e41530ab009402",
+            "test_app.py": "2b6c83b457d7d6a3ce4cbd6f90bface61e4d1694402e44ad6b518a46a751c15e",
+            "static/main.js": "e41fc74679d7b5fc758750a02b21f9fd570e19559de8bc558f461aa8fb379002",
+            "static/main.css": "41990e740d26b8ff31c05db6406584c0e670bd7839eb0ffeebd51e93aa43f876",
+            "static/index.html": "dcbbfb0a001bd698a6de17b78276d7b0e0edd19beb9396e7746500e18265c6a5"
+          },
+          "plan_sha256": null,
+          "results": []
+        }
+      ]
+    },
+    {
+      "app": "quiz",
+      "classification": "fresh real model generation",
+      "session_id": "357e107c-214f-4fc7-bba6-2ef46f0153cc",
+      "initial_generation_id": "48a616a2-e62d-4844-b2d8-0fd1e2471324",
+      "current_generation_id": "48a616a2-e62d-4844-b2d8-0fd1e2471324",
+      "document_id": "cff62dc5-64f0-44a2-ae59-acb5c5a75598",
+      "initial_files_sha256": {
+        "app.py": "6c6323b5b72c1d3368a25e3413e95db870e9acabd46c820064ed21969d50885e",
+        "README.md": "d29af0f1faa73ef1e538335f52e6df54038c7bf6737c17fae0e41530ab009402",
+        "test_app.py": "2b6c83b457d7d6a3ce4cbd6f90bface61e4d1694402e44ad6b518a46a751c15e",
+        "static/main.js": "e41fc74679d7b5fc758750a02b21f9fd570e19559de8bc558f461aa8fb379002",
+        "static/main.css": "41990e740d26b8ff31c05db6406584c0e670bd7839eb0ffeebd51e93aa43f876",
+        "static/index.html": "dcbbfb0a001bd698a6de17b78276d7b0e0edd19beb9396e7746500e18265c6a5"
+      },
+      "model": "Qwen/Qwen3-Coder-30B-A3B-Instruct",
+      "status": "held",
+      "error_category": "invalid_browser_plan",
+      "created_at": "2026-11-18T01:51:47.190279+00:00",
+      "finished_at": "2026-11-18T01:53:14.983329+00:00",
+      "plan_sha256": null,
+      "plan_case_operations": {},
+      "repair_count": 0,
+      "requirements_fulfilled": false,
+      "trace": [],
+      "attempts": [
+        {
+          "id": "8dedd3d6-0291-4f27-a3c3-775fbf21434c",
+          "generation_id": "48a616a2-e62d-4844-b2d8-0fd1e2471324",
+          "files_sha256": {
+            "app.py": "6c6323b5b72c1d3368a25e3413e95db870e9acabd46c820064ed21969d50885e",
+            "README.md": "d29af0f1faa73ef1e538335f52e6df54038c7bf6737c17fae0e41530ab009402",
+            "test_app.py": "2b6c83b457d7d6a3ce4cbd6f90bface61e4d1694402e44ad6b518a46a751c15e",
+            "static/main.js": "e41fc74679d7b5fc758750a02b21f9fd570e19559de8bc558f461aa8fb379002",
+            "static/main.css": "41990e740d26b8ff31c05db6406584c0e670bd7839eb0ffeebd51e93aa43f876",
+            "static/index.html": "dcbbfb0a001bd698a6de17b78276d7b0e0edd19beb9396e7746500e18265c6a5"
+          },
+          "plan_sha256": null,
+          "results": []
+        }
+      ]
+    },
+    {
+      "app": "quiz",
+      "classification": "fresh real model generation",
+      "session_id": "c148dc17-d6e2-4af9-bc6a-ebdceab578a7",
+      "initial_generation_id": "48a616a2-e62d-4844-b2d8-0fd1e2471324",
+      "current_generation_id": "48a616a2-e62d-4844-b2d8-0fd1e2471324",
+      "document_id": "cff62dc5-64f0-44a2-ae59-acb5c5a75598",
+      "initial_files_sha256": {
+        "app.py": "6c6323b5b72c1d3368a25e3413e95db870e9acabd46c820064ed21969d50885e",
+        "README.md": "d29af0f1faa73ef1e538335f52e6df54038c7bf6737c17fae0e41530ab009402",
+        "test_app.py": "2b6c83b457d7d6a3ce4cbd6f90bface61e4d1694402e44ad6b518a46a751c15e",
+        "static/main.js": "e41fc74679d7b5fc758750a02b21f9fd570e19559de8bc558f461aa8fb379002",
+        "static/main.css": "41990e740d26b8ff31c05db6406584c0e670bd7839eb0ffeebd51e93aa43f876",
+        "static/index.html": "dcbbfb0a001bd698a6de17b78276d7b0e0edd19beb9396e7746500e18265c6a5"
+      },
+      "model": "Qwen/Qwen3-Coder-30B-A3B-Instruct",
+      "status": "held",
+      "error_category": "invalid_browser_plan",
+      "created_at": "2026-11-18T01:59:44.803336+00:00",
+      "finished_at": "2026-11-18T02:01:41.309247+00:00",
+      "plan_sha256": null,
+      "plan_case_operations": {},
+      "repair_count": 0,
+      "requirements_fulfilled": false,
+      "trace": [],
+      "attempts": [
+        {
+          "id": "70b52d9b-0517-4b3e-a4ee-43f18e074139",
+          "generation_id": "48a616a2-e62d-4844-b2d8-0fd1e2471324",
+          "files_sha256": {
+            "app.py": "6c6323b5b72c1d3368a25e3413e95db870e9acabd46c820064ed21969d50885e",
+            "README.md": "d29af0f1faa73ef1e538335f52e6df54038c7bf6737c17fae0e41530ab009402",
+            "test_app.py": "2b6c83b457d7d6a3ce4cbd6f90bface61e4d1694402e44ad6b518a46a751c15e",
+            "static/main.js": "e41fc74679d7b5fc758750a02b21f9fd570e19559de8bc558f461aa8fb379002",
+            "static/main.css": "41990e740d26b8ff31c05db6406584c0e670bd7839eb0ffeebd51e93aa43f876",
+            "static/index.html": "dcbbfb0a001bd698a6de17b78276d7b0e0edd19beb9396e7746500e18265c6a5"
+          },
+          "plan_sha256": null,
+          "results": []
+        }
+      ]
+    },
+    {
+      "app": "quiz",
+      "classification": "fresh real model generation",
+      "session_id": "0dbf93f1-0aaa-42d7-bb8b-bf72b773d39d",
+      "initial_generation_id": "48a616a2-e62d-4844-b2d8-0fd1e2471324",
+      "current_generation_id": "48a616a2-e62d-4844-b2d8-0fd1e2471324",
+      "document_id": "cff62dc5-64f0-44a2-ae59-acb5c5a75598",
+      "initial_files_sha256": {
+        "app.py": "6c6323b5b72c1d3368a25e3413e95db870e9acabd46c820064ed21969d50885e",
+        "README.md": "d29af0f1faa73ef1e538335f52e6df54038c7bf6737c17fae0e41530ab009402",
+        "test_app.py": "2b6c83b457d7d6a3ce4cbd6f90bface61e4d1694402e44ad6b518a46a751c15e",
+        "static/main.js": "e41fc74679d7b5fc758750a02b21f9fd570e19559de8bc558f461aa8fb379002",
+        "static/main.css": "41990e740d26b8ff31c05db6406584c0e670bd7839eb0ffeebd51e93aa43f876",
+        "static/index.html": "dcbbfb0a001bd698a6de17b78276d7b0e0edd19beb9396e7746500e18265c6a5"
+      },
+      "model": "Qwen/Qwen3-Coder-30B-A3B-Instruct",
+      "status": "held",
+      "error_category": "invalid_browser_plan",
+      "created_at": "2026-11-18T02:27:27.271103+00:00",
+      "finished_at": "2026-11-18T02:29:34.312371+00:00",
+      "plan_sha256": null,
+      "plan_case_operations": {},
+      "repair_count": 0,
+      "requirements_fulfilled": false,
+      "trace": [],
+      "attempts": [
+        {
+          "id": "526d78c2-0375-49eb-ab91-22ab5cde705c",
+          "generation_id": "48a616a2-e62d-4844-b2d8-0fd1e2471324",
+          "files_sha256": {
+            "app.py": "6c6323b5b72c1d3368a25e3413e95db870e9acabd46c820064ed21969d50885e",
+            "README.md": "d29af0f1faa73ef1e538335f52e6df54038c7bf6737c17fae0e41530ab009402",
+            "test_app.py": "2b6c83b457d7d6a3ce4cbd6f90bface61e4d1694402e44ad6b518a46a751c15e",
+            "static/main.js": "e41fc74679d7b5fc758750a02b21f9fd570e19559de8bc558f461aa8fb379002",
+            "static/main.css": "41990e740d26b8ff31c05db6406584c0e670bd7839eb0ffeebd51e93aa43f876",
+            "static/index.html": "dcbbfb0a001bd698a6de17b78276d7b0e0edd19beb9396e7746500e18265c6a5"
+          },
+          "plan_sha256": null,
+          "results": []
+        }
+      ]
+    },
+    {
+      "app": "quiz",
+      "classification": "fresh real model generation",
+      "session_id": "e241f47b-ee44-4484-963b-045126528623",
+      "initial_generation_id": "48a616a2-e62d-4844-b2d8-0fd1e2471324",
+      "current_generation_id": "48a616a2-e62d-4844-b2d8-0fd1e2471324",
+      "document_id": "cff62dc5-64f0-44a2-ae59-acb5c5a75598",
+      "initial_files_sha256": {
+        "app.py": "6c6323b5b72c1d3368a25e3413e95db870e9acabd46c820064ed21969d50885e",
+        "README.md": "d29af0f1faa73ef1e538335f52e6df54038c7bf6737c17fae0e41530ab009402",
+        "test_app.py": "2b6c83b457d7d6a3ce4cbd6f90bface61e4d1694402e44ad6b518a46a751c15e",
+        "static/main.js": "e41fc74679d7b5fc758750a02b21f9fd570e19559de8bc558f461aa8fb379002",
+        "static/main.css": "41990e740d26b8ff31c05db6406584c0e670bd7839eb0ffeebd51e93aa43f876",
+        "static/index.html": "dcbbfb0a001bd698a6de17b78276d7b0e0edd19beb9396e7746500e18265c6a5"
+      },
+      "model": "Qwen/Qwen3-Coder-30B-A3B-Instruct",
+      "status": "held",
+      "error_category": "invalid_browser_plan",
+      "created_at": "2026-11-18T01:37:31.909350+00:00",
+      "finished_at": "2026-11-18T01:39:15.541633+00:00",
+      "plan_sha256": null,
+      "plan_case_operations": {},
+      "repair_count": 0,
+      "requirements_fulfilled": false,
+      "trace": [],
+      "attempts": [
+        {
+          "id": "9b8610cb-fe7a-4fef-bf11-c7bf883ce8ab",
+          "generation_id": "48a616a2-e62d-4844-b2d8-0fd1e2471324",
+          "files_sha256": {
+            "app.py": "6c6323b5b72c1d3368a25e3413e95db870e9acabd46c820064ed21969d50885e",
+            "README.md": "d29af0f1faa73ef1e538335f52e6df54038c7bf6737c17fae0e41530ab009402",
+            "test_app.py": "2b6c83b457d7d6a3ce4cbd6f90bface61e4d1694402e44ad6b518a46a751c15e",
+            "static/main.js": "e41fc74679d7b5fc758750a02b21f9fd570e19559de8bc558f461aa8fb379002",
+            "static/main.css": "41990e740d26b8ff31c05db6406584c0e670bd7839eb0ffeebd51e93aa43f876",
+            "static/index.html": "dcbbfb0a001bd698a6de17b78276d7b0e0edd19beb9396e7746500e18265c6a5"
+          },
+          "plan_sha256": null,
+          "results": []
+        }
+      ]
+    },
+    {
+      "app": "settings",
+      "classification": "known day2 model source reused",
+      "session_id": "b9b9f26e-1d7e-4f63-9fdb-c53ad1d76a4e",
+      "initial_generation_id": "80f7ea5c-a6c8-42ec-83c2-8c140e28421c",
+      "current_generation_id": "37fd5111-4e1f-414d-a82e-86cb38f04ea3",
+      "document_id": "036ff131-2259-4604-9c3b-0d43dedb2816",
+      "initial_files_sha256": {
+        "app.py": "6c6323b5b72c1d3368a25e3413e95db870e9acabd46c820064ed21969d50885e",
+        "README.md": "f5e8f5a5c3f2c37687b79feb03d3cae312317ca74d0720573e1688f75a54c696",
+        "test_app.py": "2e6bbea4c22803b09ee27291e7c586cd86f18d7ca9708d8261a3581c2a78767f",
+        "static/main.js": "1eab94bbfe6884fcbd935f237f7a8295e5f3e6c709ee34456e6d486c0b3797da",
+        "static/main.css": "8f857cfbeb8f87a58856e5bf7a8893b3ab90b17e530fa74c609947fd6ed0240d",
+        "static/index.html": "51dd11dafe5f5b246790bc515a2706c058d3b99548f8bca0e4b34f45122a3de0"
+      },
+      "model": "Qwen/Qwen3-Coder-30B-A3B-Instruct",
+      "status": "held",
+      "error_category": "Repair returned unchanged files; inspect the failure before retrying",
+      "created_at": "2026-11-18T03:58:40.069136+00:00",
+      "finished_at": "2026-11-18T04:02:33.641259+00:00",
+      "plan_sha256": "bb791232318dcaa0b0cc8103062baaeaf63d147ae369c8d3fe5d4e55c4de6837",
+      "plan_case_operations": {
+        "REQ-001:1": 14,
+        "REQ-001:2": 20,
+        "REQ-001:3": 9
+      },
+      "repair_count": 3,
+      "requirements_fulfilled": false,
+      "trace": [
+        {
+          "stage": "interface",
+          "controls_count": 4,
+          "regions_count": 0,
+          "errors_count": 0,
+          "generation_id": "80f7ea5c-a6c8-42ec-83c2-8c140e28421c"
+        },
+        {
+          "stage": "proposal",
+          "scenario_id": "REQ-001:1",
+          "elapsed_seconds": 16.358,
+          "protocol_sha256": "f54620d26f77b7ced6344f96dbbfab4f6734c1f1ea180e59bbee0871e95ce148"
+        },
+        {
+          "stage": "review",
+          "scenario_id": "REQ-001:1",
+          "elapsed_seconds": 13.245,
+          "protocol_sha256": "f54620d26f77b7ced6344f96dbbfab4f6734c1f1ea180e59bbee0871e95ce148",
+          "issues_count": 0,
+          "procedure_reviews": 4
+        },
+        {
+          "stage": "proposal",
+          "scenario_id": "REQ-001:2",
+          "elapsed_seconds": 25.754,
+          "protocol_sha256": "f54620d26f77b7ced6344f96dbbfab4f6734c1f1ea180e59bbee0871e95ce148"
+        },
+        {
+          "stage": "review",
+          "scenario_id": "REQ-001:2",
+          "elapsed_seconds": 8.368,
+          "protocol_sha256": "f54620d26f77b7ced6344f96dbbfab4f6734c1f1ea180e59bbee0871e95ce148",
+          "issues_count": 0,
+          "procedure_reviews": 4
+        },
+        {
+          "stage": "proposal",
+          "scenario_id": "REQ-001:3",
+          "elapsed_seconds": 11.565,
+          "protocol_sha256": "f54620d26f77b7ced6344f96dbbfab4f6734c1f1ea180e59bbee0871e95ce148"
+        },
+        {
+          "stage": "review",
+          "scenario_id": "REQ-001:3",
+          "elapsed_seconds": 5.362,
+          "protocol_sha256": "f54620d26f77b7ced6344f96dbbfab4f6734c1f1ea180e59bbee0871e95ce148",
+          "issues_count": 0,
+          "procedure_reviews": 2
+        }
+      ],
+      "attempts": [
+        {
+          "id": "d4b7c442-c532-4114-b025-2be32edbf338",
+          "generation_id": "80f7ea5c-a6c8-42ec-83c2-8c140e28421c",
+          "files_sha256": {
+            "app.py": "6c6323b5b72c1d3368a25e3413e95db870e9acabd46c820064ed21969d50885e",
+            "README.md": "f5e8f5a5c3f2c37687b79feb03d3cae312317ca74d0720573e1688f75a54c696",
+            "test_app.py": "2e6bbea4c22803b09ee27291e7c586cd86f18d7ca9708d8261a3581c2a78767f",
+            "static/main.js": "1eab94bbfe6884fcbd935f237f7a8295e5f3e6c709ee34456e6d486c0b3797da",
+            "static/main.css": "8f857cfbeb8f87a58856e5bf7a8893b3ab90b17e530fa74c609947fd6ed0240d",
+            "static/index.html": "51dd11dafe5f5b246790bc515a2706c058d3b99548f8bca0e4b34f45122a3de0"
+          },
+          "plan_sha256": "bb791232318dcaa0b0cc8103062baaeaf63d147ae369c8d3fe5d4e55c4de6837",
+          "results": [
+            {
+              "id": "REQ-001:1",
+              "passed": true,
+              "response_count": 14,
+              "screenshot_sha256": "bd03601731d38d6733389247db08f7a45fcd2e7777d22fa1fde26d5a86e9f72f"
+            },
+            {
+              "id": "REQ-001:2",
+              "passed": false,
+              "response_count": 20,
+              "screenshot_sha256": "346173a0796c24849064ec8ee2009b56792d6302862b28594c40b467b6ab45d4"
+            },
+            {
+              "id": "REQ-001:3",
+              "passed": true,
+              "response_count": 9,
+              "screenshot_sha256": "515022bbf1e5749217773098fba7b06ad77366b616079e177fbc15752dcac9f2"
+            }
+          ]
+        },
+        {
+          "id": "d16e5526-2122-49f3-9c00-2bbd84fbfc3e",
+          "generation_id": "0433582c-61de-4173-adbf-8e85a3382ac1",
+          "files_sha256": {
+            "app.py": "6c6323b5b72c1d3368a25e3413e95db870e9acabd46c820064ed21969d50885e",
+            "README.md": "f5e8f5a5c3f2c37687b79feb03d3cae312317ca74d0720573e1688f75a54c696",
+            "test_app.py": "2e6bbea4c22803b09ee27291e7c586cd86f18d7ca9708d8261a3581c2a78767f",
+            "static/main.js": "57c25f47cc8f64665dcd02af7c92326b82c6ad8d6736dfc7417800920f432bad",
+            "static/main.css": "8f857cfbeb8f87a58856e5bf7a8893b3ab90b17e530fa74c609947fd6ed0240d",
+            "static/index.html": "51dd11dafe5f5b246790bc515a2706c058d3b99548f8bca0e4b34f45122a3de0"
+          },
+          "plan_sha256": "bb791232318dcaa0b0cc8103062baaeaf63d147ae369c8d3fe5d4e55c4de6837",
+          "results": [
+            {
+              "id": "REQ-001:1",
+              "passed": true,
+              "response_count": 14,
+              "screenshot_sha256": "bd03601731d38d6733389247db08f7a45fcd2e7777d22fa1fde26d5a86e9f72f"
+            },
+            {
+              "id": "REQ-001:2",
+              "passed": false,
+              "response_count": 20,
+              "screenshot_sha256": "346173a0796c24849064ec8ee2009b56792d6302862b28594c40b467b6ab45d4"
+            },
+            {
+              "id": "REQ-001:3",
+              "passed": true,
+              "response_count": 9,
+              "screenshot_sha256": "515022bbf1e5749217773098fba7b06ad77366b616079e177fbc15752dcac9f2"
+            }
+          ]
+        },
+        {
+          "id": "22cace51-adb0-4bcc-8bc6-57ab0499713c",
+          "generation_id": "37fd5111-4e1f-414d-a82e-86cb38f04ea3",
+          "files_sha256": {
+            "app.py": "6c6323b5b72c1d3368a25e3413e95db870e9acabd46c820064ed21969d50885e",
+            "README.md": "f5e8f5a5c3f2c37687b79feb03d3cae312317ca74d0720573e1688f75a54c696",
+            "test_app.py": "2e6bbea4c22803b09ee27291e7c586cd86f18d7ca9708d8261a3581c2a78767f",
+            "static/main.js": "541d2455b5ddc1edf4d228357f9d14b07243e73556991cb96e0986b1de06a7d5",
+            "static/main.css": "8f857cfbeb8f87a58856e5bf7a8893b3ab90b17e530fa74c609947fd6ed0240d",
+            "static/index.html": "51dd11dafe5f5b246790bc515a2706c058d3b99548f8bca0e4b34f45122a3de0"
+          },
+          "plan_sha256": "bb791232318dcaa0b0cc8103062baaeaf63d147ae369c8d3fe5d4e55c4de6837",
+          "results": [
+            {
+              "id": "REQ-001:1",
+              "passed": true,
+              "response_count": 14,
+              "screenshot_sha256": "bd03601731d38d6733389247db08f7a45fcd2e7777d22fa1fde26d5a86e9f72f"
+            },
+            {
+              "id": "REQ-001:2",
+              "passed": false,
+              "response_count": 20,
+              "screenshot_sha256": "346173a0796c24849064ec8ee2009b56792d6302862b28594c40b467b6ab45d4"
+            },
+            {
+              "id": "REQ-001:3",
+              "passed": true,
+              "response_count": 9,
+              "screenshot_sha256": "515022bbf1e5749217773098fba7b06ad77366b616079e177fbc15752dcac9f2"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "app": "settings",
+      "classification": "known day2 model source reused",
+      "session_id": "86942e32-e6df-4342-9399-31c4fec8ccc5",
+      "initial_generation_id": "80f7ea5c-a6c8-42ec-83c2-8c140e28421c",
+      "current_generation_id": "80f7ea5c-a6c8-42ec-83c2-8c140e28421c",
+      "document_id": "036ff131-2259-4604-9c3b-0d43dedb2816",
+      "initial_files_sha256": {
+        "app.py": "6c6323b5b72c1d3368a25e3413e95db870e9acabd46c820064ed21969d50885e",
+        "README.md": "f5e8f5a5c3f2c37687b79feb03d3cae312317ca74d0720573e1688f75a54c696",
+        "test_app.py": "2e6bbea4c22803b09ee27291e7c586cd86f18d7ca9708d8261a3581c2a78767f",
+        "static/main.js": "1eab94bbfe6884fcbd935f237f7a8295e5f3e6c709ee34456e6d486c0b3797da",
+        "static/main.css": "8f857cfbeb8f87a58856e5bf7a8893b3ab90b17e530fa74c609947fd6ed0240d",
+        "static/index.html": "51dd11dafe5f5b246790bc515a2706c058d3b99548f8bca0e4b34f45122a3de0"
+      },
+      "model": "Qwen/Qwen3-Coder-30B-A3B-Instruct",
+      "status": "held",
+      "error_category": "invalid_browser_plan",
+      "created_at": "2026-11-18T02:43:54.516801+00:00",
+      "finished_at": "2026-11-18T02:45:02.650631+00:00",
+      "plan_sha256": null,
+      "plan_case_operations": {},
+      "repair_count": 0,
+      "requirements_fulfilled": false,
+      "trace": [
+        {
+          "stage": "proposal",
+          "scenario_id": "REQ-001:1",
+          "elapsed_seconds": 23.537
+        },
+        {
+          "stage": "review",
+          "scenario_id": "REQ-001:1",
+          "elapsed_seconds": 8.786,
+          "issues_count": 5,
+          "procedure_reviews": 0
+        },
+        {
+          "stage": "proposal",
+          "scenario_id": "REQ-001:1",
+          "elapsed_seconds": 24.074
+        },
+        {
+          "stage": "review",
+          "scenario_id": "REQ-001:1",
+          "elapsed_seconds": 8.922,
+          "issues_count": 4,
+          "procedure_reviews": 0
+        }
+      ],
+      "attempts": [
+        {
+          "id": "e99229b8-6219-49b7-93a6-1184748686b2",
+          "generation_id": "80f7ea5c-a6c8-42ec-83c2-8c140e28421c",
+          "files_sha256": {
+            "app.py": "6c6323b5b72c1d3368a25e3413e95db870e9acabd46c820064ed21969d50885e",
+            "README.md": "f5e8f5a5c3f2c37687b79feb03d3cae312317ca74d0720573e1688f75a54c696",
+            "test_app.py": "2e6bbea4c22803b09ee27291e7c586cd86f18d7ca9708d8261a3581c2a78767f",
+            "static/main.js": "1eab94bbfe6884fcbd935f237f7a8295e5f3e6c709ee34456e6d486c0b3797da",
+            "static/main.css": "8f857cfbeb8f87a58856e5bf7a8893b3ab90b17e530fa74c609947fd6ed0240d",
+            "static/index.html": "51dd11dafe5f5b246790bc515a2706c058d3b99548f8bca0e4b34f45122a3de0"
+          },
+          "plan_sha256": null,
+          "results": []
+        }
+      ]
+    },
+    {
+      "app": "settings",
+      "classification": "known day2 model source reused",
+      "session_id": "d138d136-0d89-4a9c-9b89-4d09ba24e0a0",
+      "initial_generation_id": "80f7ea5c-a6c8-42ec-83c2-8c140e28421c",
+      "current_generation_id": "80f7ea5c-a6c8-42ec-83c2-8c140e28421c",
+      "document_id": "036ff131-2259-4604-9c3b-0d43dedb2816",
+      "initial_files_sha256": {
+        "app.py": "6c6323b5b72c1d3368a25e3413e95db870e9acabd46c820064ed21969d50885e",
+        "README.md": "f5e8f5a5c3f2c37687b79feb03d3cae312317ca74d0720573e1688f75a54c696",
+        "test_app.py": "2e6bbea4c22803b09ee27291e7c586cd86f18d7ca9708d8261a3581c2a78767f",
+        "static/main.js": "1eab94bbfe6884fcbd935f237f7a8295e5f3e6c709ee34456e6d486c0b3797da",
+        "static/main.css": "8f857cfbeb8f87a58856e5bf7a8893b3ab90b17e530fa74c609947fd6ed0240d",
+        "static/index.html": "51dd11dafe5f5b246790bc515a2706c058d3b99548f8bca0e4b34f45122a3de0"
+      },
+      "model": "Qwen/Qwen3-Coder-30B-A3B-Instruct",
+      "status": "held",
+      "error_category": "invalid_browser_plan",
+      "created_at": "2026-11-18T02:57:41.873781+00:00",
+      "finished_at": "2026-11-18T02:59:03.883787+00:00",
+      "plan_sha256": null,
+      "plan_case_operations": {},
+      "repair_count": 0,
+      "requirements_fulfilled": false,
+      "trace": [
+        {
+          "stage": "proposal",
+          "scenario_id": "REQ-001:1",
+          "elapsed_seconds": 21.068
+        },
+        {
+          "stage": "review",
+          "scenario_id": "REQ-001:1",
+          "elapsed_seconds": 0.402,
+          "issues_count": 0,
+          "procedure_reviews": 0
+        },
+        {
+          "stage": "proposal",
+          "scenario_id": "REQ-001:2",
+          "elapsed_seconds": 23.234
+        },
+        {
+          "stage": "review",
+          "scenario_id": "REQ-001:2",
+          "elapsed_seconds": 5.32,
+          "issues_count": 3,
+          "procedure_reviews": 0
+        },
+        {
+          "stage": "proposal",
+          "scenario_id": "REQ-001:2",
+          "elapsed_seconds": 24.578
+        },
+        {
+          "stage": "review",
+          "scenario_id": "REQ-001:2",
+          "elapsed_seconds": 3.392,
+          "issues_count": 2,
+          "procedure_reviews": 0
+        }
+      ],
+      "attempts": [
+        {
+          "id": "860dd77e-27fe-4a59-97de-3549349eb757",
+          "generation_id": "80f7ea5c-a6c8-42ec-83c2-8c140e28421c",
+          "files_sha256": {
+            "app.py": "6c6323b5b72c1d3368a25e3413e95db870e9acabd46c820064ed21969d50885e",
+            "README.md": "f5e8f5a5c3f2c37687b79feb03d3cae312317ca74d0720573e1688f75a54c696",
+            "test_app.py": "2e6bbea4c22803b09ee27291e7c586cd86f18d7ca9708d8261a3581c2a78767f",
+            "static/main.js": "1eab94bbfe6884fcbd935f237f7a8295e5f3e6c709ee34456e6d486c0b3797da",
+            "static/main.css": "8f857cfbeb8f87a58856e5bf7a8893b3ab90b17e530fa74c609947fd6ed0240d",
+            "static/index.html": "51dd11dafe5f5b246790bc515a2706c058d3b99548f8bca0e4b34f45122a3de0"
+          },
+          "plan_sha256": null,
+          "results": []
+        }
+      ]
+    },
+    {
+      "app": "settings",
+      "classification": "known day2 model source reused",
+      "session_id": "96a03cc1-7283-4827-86de-fc27e142e0eb",
+      "initial_generation_id": "80f7ea5c-a6c8-42ec-83c2-8c140e28421c",
+      "current_generation_id": "80f7ea5c-a6c8-42ec-83c2-8c140e28421c",
+      "document_id": "036ff131-2259-4604-9c3b-0d43dedb2816",
+      "initial_files_sha256": {
+        "app.py": "6c6323b5b72c1d3368a25e3413e95db870e9acabd46c820064ed21969d50885e",
+        "README.md": "f5e8f5a5c3f2c37687b79feb03d3cae312317ca74d0720573e1688f75a54c696",
+        "test_app.py": "2e6bbea4c22803b09ee27291e7c586cd86f18d7ca9708d8261a3581c2a78767f",
+        "static/main.js": "1eab94bbfe6884fcbd935f237f7a8295e5f3e6c709ee34456e6d486c0b3797da",
+        "static/main.css": "8f857cfbeb8f87a58856e5bf7a8893b3ab90b17e530fa74c609947fd6ed0240d",
+        "static/index.html": "51dd11dafe5f5b246790bc515a2706c058d3b99548f8bca0e4b34f45122a3de0"
+      },
+      "model": "Qwen/Qwen3-Coder-30B-A3B-Instruct",
+      "status": "held",
+      "error_category": "invalid_browser_plan",
+      "created_at": "2026-11-18T03:06:33.375230+00:00",
+      "finished_at": "2026-11-18T03:07:41.763344+00:00",
+      "plan_sha256": null,
+      "plan_case_operations": {},
+      "repair_count": 0,
+      "requirements_fulfilled": false,
+      "trace": [
+        {
+          "stage": "proposal",
+          "scenario_id": "REQ-001:1",
+          "elapsed_seconds": 28.396,
+          "protocol_sha256": "d9d69859a1c52eff5708f76589b98a090b85a087da1ae55d0353564db4de35af"
+        },
+        {
+          "stage": "review",
+          "scenario_id": "REQ-001:1",
+          "elapsed_seconds": 4.47,
+          "protocol_sha256": "d9d69859a1c52eff5708f76589b98a090b85a087da1ae55d0353564db4de35af",
+          "issues_count": 2,
+          "procedure_reviews": 0
+        },
+        {
+          "stage": "proposal",
+          "scenario_id": "REQ-001:1",
+          "elapsed_seconds": 28.655,
+          "protocol_sha256": "d9d69859a1c52eff5708f76589b98a090b85a087da1ae55d0353564db4de35af"
+        },
+        {
+          "stage": "review",
+          "scenario_id": "REQ-001:1",
+          "elapsed_seconds": 3.16,
+          "protocol_sha256": "d9d69859a1c52eff5708f76589b98a090b85a087da1ae55d0353564db4de35af",
+          "issues_count": 2,
+          "procedure_reviews": 0
+        }
+      ],
+      "attempts": [
+        {
+          "id": "9f84577e-24da-4916-b9f0-0052129cc0bd",
+          "generation_id": "80f7ea5c-a6c8-42ec-83c2-8c140e28421c",
+          "files_sha256": {
+            "app.py": "6c6323b5b72c1d3368a25e3413e95db870e9acabd46c820064ed21969d50885e",
+            "README.md": "f5e8f5a5c3f2c37687b79feb03d3cae312317ca74d0720573e1688f75a54c696",
+            "test_app.py": "2e6bbea4c22803b09ee27291e7c586cd86f18d7ca9708d8261a3581c2a78767f",
+            "static/main.js": "1eab94bbfe6884fcbd935f237f7a8295e5f3e6c709ee34456e6d486c0b3797da",
+            "static/main.css": "8f857cfbeb8f87a58856e5bf7a8893b3ab90b17e530fa74c609947fd6ed0240d",
+            "static/index.html": "51dd11dafe5f5b246790bc515a2706c058d3b99548f8bca0e4b34f45122a3de0"
+          },
+          "plan_sha256": null,
+          "results": []
+        }
+      ]
+    },
+    {
+      "app": "settings",
+      "classification": "known day2 model source reused",
+      "session_id": "83bb77bc-5c0b-4f47-868a-b3d557cbec71",
+      "initial_generation_id": "80f7ea5c-a6c8-42ec-83c2-8c140e28421c",
+      "current_generation_id": "80f7ea5c-a6c8-42ec-83c2-8c140e28421c",
+      "document_id": "036ff131-2259-4604-9c3b-0d43dedb2816",
+      "initial_files_sha256": {
+        "app.py": "6c6323b5b72c1d3368a25e3413e95db870e9acabd46c820064ed21969d50885e",
+        "README.md": "f5e8f5a5c3f2c37687b79feb03d3cae312317ca74d0720573e1688f75a54c696",
+        "test_app.py": "2e6bbea4c22803b09ee27291e7c586cd86f18d7ca9708d8261a3581c2a78767f",
+        "static/main.js": "1eab94bbfe6884fcbd935f237f7a8295e5f3e6c709ee34456e6d486c0b3797da",
+        "static/main.css": "8f857cfbeb8f87a58856e5bf7a8893b3ab90b17e530fa74c609947fd6ed0240d",
+        "static/index.html": "51dd11dafe5f5b246790bc515a2706c058d3b99548f8bca0e4b34f45122a3de0"
+      },
+      "model": "Qwen/Qwen3-Coder-30B-A3B-Instruct",
+      "status": "held",
+      "error_category": "invalid_browser_plan",
+      "created_at": "2026-11-18T03:27:08.764342+00:00",
+      "finished_at": "2026-11-18T03:27:56.473850+00:00",
+      "plan_sha256": null,
+      "plan_case_operations": {},
+      "repair_count": 0,
+      "requirements_fulfilled": false,
+      "trace": [
+        {
+          "stage": "interface",
+          "controls_count": 4,
+          "regions_count": 0,
+          "errors_count": 0,
+          "generation_id": "80f7ea5c-a6c8-42ec-83c2-8c140e28421c"
+        },
+        {
+          "stage": "proposal",
+          "scenario_id": "REQ-001:1",
+          "elapsed_seconds": 16.166,
+          "protocol_sha256": "ac9eb0d0e2b1d1ff518f3775aca1de2ec48ce22fc26978b6d023c19f9723c774"
+        },
+        {
+          "stage": "review",
+          "scenario_id": "REQ-001:1",
+          "elapsed_seconds": 5.148,
+          "protocol_sha256": "ac9eb0d0e2b1d1ff518f3775aca1de2ec48ce22fc26978b6d023c19f9723c774",
+          "issues_count": 2,
+          "procedure_reviews": 0
+        },
+        {
+          "stage": "proposal",
+          "scenario_id": "REQ-001:1",
+          "elapsed_seconds": 16.317,
+          "protocol_sha256": "ac9eb0d0e2b1d1ff518f3775aca1de2ec48ce22fc26978b6d023c19f9723c774"
+        },
+        {
+          "stage": "review",
+          "scenario_id": "REQ-001:1",
+          "elapsed_seconds": 3.1,
+          "protocol_sha256": "ac9eb0d0e2b1d1ff518f3775aca1de2ec48ce22fc26978b6d023c19f9723c774",
+          "issues_count": 2,
+          "procedure_reviews": 0
+        }
+      ],
+      "attempts": [
+        {
+          "id": "c3f0f496-1f7c-4380-b7ba-6e66ba587a73",
+          "generation_id": "80f7ea5c-a6c8-42ec-83c2-8c140e28421c",
+          "files_sha256": {
+            "app.py": "6c6323b5b72c1d3368a25e3413e95db870e9acabd46c820064ed21969d50885e",
+            "README.md": "f5e8f5a5c3f2c37687b79feb03d3cae312317ca74d0720573e1688f75a54c696",
+            "test_app.py": "2e6bbea4c22803b09ee27291e7c586cd86f18d7ca9708d8261a3581c2a78767f",
+            "static/main.js": "1eab94bbfe6884fcbd935f237f7a8295e5f3e6c709ee34456e6d486c0b3797da",
+            "static/main.css": "8f857cfbeb8f87a58856e5bf7a8893b3ab90b17e530fa74c609947fd6ed0240d",
+            "static/index.html": "51dd11dafe5f5b246790bc515a2706c058d3b99548f8bca0e4b34f45122a3de0"
+          },
+          "plan_sha256": null,
+          "results": []
+        }
+      ]
+    },
+    {
+      "app": "settings",
+      "classification": "known day2 model source reused",
+      "session_id": "13e189ce-5a6a-4b36-ab85-1917e30ae57e",
+      "initial_generation_id": "80f7ea5c-a6c8-42ec-83c2-8c140e28421c",
+      "current_generation_id": "80f7ea5c-a6c8-42ec-83c2-8c140e28421c",
+      "document_id": "036ff131-2259-4604-9c3b-0d43dedb2816",
+      "initial_files_sha256": {
+        "app.py": "6c6323b5b72c1d3368a25e3413e95db870e9acabd46c820064ed21969d50885e",
+        "README.md": "f5e8f5a5c3f2c37687b79feb03d3cae312317ca74d0720573e1688f75a54c696",
+        "test_app.py": "2e6bbea4c22803b09ee27291e7c586cd86f18d7ca9708d8261a3581c2a78767f",
+        "static/main.js": "1eab94bbfe6884fcbd935f237f7a8295e5f3e6c709ee34456e6d486c0b3797da",
+        "static/main.css": "8f857cfbeb8f87a58856e5bf7a8893b3ab90b17e530fa74c609947fd6ed0240d",
+        "static/index.html": "51dd11dafe5f5b246790bc515a2706c058d3b99548f8bca0e4b34f45122a3de0"
+      },
+      "model": "Qwen/Qwen3-Coder-30B-A3B-Instruct",
+      "status": "held",
+      "error_category": "[Errno 13] Permission denied",
+      "created_at": "2026-11-18T03:29:32.172272+00:00",
+      "finished_at": "2026-11-18T03:29:38.642812+00:00",
+      "plan_sha256": null,
+      "plan_case_operations": {},
+      "repair_count": 0,
+      "requirements_fulfilled": false,
+      "trace": [
+        {
+          "stage": "interface",
+          "controls_count": 4,
+          "regions_count": 0,
+          "errors_count": 0,
+          "generation_id": "80f7ea5c-a6c8-42ec-83c2-8c140e28421c"
+        }
+      ],
+      "attempts": [
+        {
+          "id": "5fd9d4b3-29ce-488e-bcab-c44bdca40556",
+          "generation_id": "80f7ea5c-a6c8-42ec-83c2-8c140e28421c",
+          "files_sha256": {
+            "app.py": "6c6323b5b72c1d3368a25e3413e95db870e9acabd46c820064ed21969d50885e",
+            "README.md": "f5e8f5a5c3f2c37687b79feb03d3cae312317ca74d0720573e1688f75a54c696",
+            "test_app.py": "2e6bbea4c22803b09ee27291e7c586cd86f18d7ca9708d8261a3581c2a78767f",
+            "static/main.js": "1eab94bbfe6884fcbd935f237f7a8295e5f3e6c709ee34456e6d486c0b3797da",
+            "static/main.css": "8f857cfbeb8f87a58856e5bf7a8893b3ab90b17e530fa74c609947fd6ed0240d",
+            "static/index.html": "51dd11dafe5f5b246790bc515a2706c058d3b99548f8bca0e4b34f45122a3de0"
+          },
+          "plan_sha256": null,
+          "results": []
+        }
+      ]
+    },
+    {
+      "app": "settings",
+      "classification": "known day2 model source reused",
+      "session_id": "40a97694-abf7-4420-947a-f64403cb9c15",
+      "initial_generation_id": "80f7ea5c-a6c8-42ec-83c2-8c140e28421c",
+      "current_generation_id": "80f7ea5c-a6c8-42ec-83c2-8c140e28421c",
+      "document_id": "036ff131-2259-4604-9c3b-0d43dedb2816",
+      "initial_files_sha256": {
+        "app.py": "6c6323b5b72c1d3368a25e3413e95db870e9acabd46c820064ed21969d50885e",
+        "README.md": "f5e8f5a5c3f2c37687b79feb03d3cae312317ca74d0720573e1688f75a54c696",
+        "test_app.py": "2e6bbea4c22803b09ee27291e7c586cd86f18d7ca9708d8261a3581c2a78767f",
+        "static/main.js": "1eab94bbfe6884fcbd935f237f7a8295e5f3e6c709ee34456e6d486c0b3797da",
+        "static/main.css": "8f857cfbeb8f87a58856e5bf7a8893b3ab90b17e530fa74c609947fd6ed0240d",
+        "static/index.html": "51dd11dafe5f5b246790bc515a2706c058d3b99548f8bca0e4b34f45122a3de0"
+      },
+      "model": "Qwen/Qwen3-Coder-30B-A3B-Instruct",
+      "status": "held",
+      "error_category": "invalid_browser_plan",
+      "created_at": "2026-11-18T03:31:12.654282+00:00",
+      "finished_at": "2026-11-18T03:32:14.397276+00:00",
+      "plan_sha256": null,
+      "plan_case_operations": {},
+      "repair_count": 0,
+      "requirements_fulfilled": false,
+      "trace": [
+        {
+          "stage": "interface",
+          "controls_count": 4,
+          "regions_count": 0,
+          "errors_count": 0,
+          "generation_id": "80f7ea5c-a6c8-42ec-83c2-8c140e28421c"
+        },
+        {
+          "stage": "proposal",
+          "scenario_id": "REQ-001:1",
+          "elapsed_seconds": 19.03,
+          "protocol_sha256": "d077f17eb9372750b97235f1f6031c1ec621ae3288d217cbe6f9217991fc6fe8"
+        },
+        {
+          "stage": "review",
+          "scenario_id": "REQ-001:1",
+          "elapsed_seconds": 6.937,
+          "protocol_sha256": "d077f17eb9372750b97235f1f6031c1ec621ae3288d217cbe6f9217991fc6fe8",
+          "issues_count": 3,
+          "procedure_reviews": 0
+        },
+        {
+          "stage": "proposal",
+          "scenario_id": "REQ-001:1",
+          "elapsed_seconds": 19.373,
+          "protocol_sha256": "d077f17eb9372750b97235f1f6031c1ec621ae3288d217cbe6f9217991fc6fe8"
+        },
+        {
+          "stage": "review",
+          "scenario_id": "REQ-001:1",
+          "elapsed_seconds": 6.859,
+          "protocol_sha256": "d077f17eb9372750b97235f1f6031c1ec621ae3288d217cbe6f9217991fc6fe8",
+          "issues_count": 3,
+          "procedure_reviews": 0
+        }
+      ],
+      "attempts": [
+        {
+          "id": "6e638e32-fa12-4594-a1fd-15a054c53fec",
+          "generation_id": "80f7ea5c-a6c8-42ec-83c2-8c140e28421c",
+          "files_sha256": {
+            "app.py": "6c6323b5b72c1d3368a25e3413e95db870e9acabd46c820064ed21969d50885e",
+            "README.md": "f5e8f5a5c3f2c37687b79feb03d3cae312317ca74d0720573e1688f75a54c696",
+            "test_app.py": "2e6bbea4c22803b09ee27291e7c586cd86f18d7ca9708d8261a3581c2a78767f",
+            "static/main.js": "1eab94bbfe6884fcbd935f237f7a8295e5f3e6c709ee34456e6d486c0b3797da",
+            "static/main.css": "8f857cfbeb8f87a58856e5bf7a8893b3ab90b17e530fa74c609947fd6ed0240d",
+            "static/index.html": "51dd11dafe5f5b246790bc515a2706c058d3b99548f8bca0e4b34f45122a3de0"
+          },
+          "plan_sha256": null,
+          "results": []
+        }
+      ]
+    },
+    {
+      "app": "settings",
+      "classification": "known day2 model source reused",
+      "session_id": "fa3195c8-01f8-43a7-845d-92f216479db5",
+      "initial_generation_id": "80f7ea5c-a6c8-42ec-83c2-8c140e28421c",
+      "current_generation_id": "80f7ea5c-a6c8-42ec-83c2-8c140e28421c",
+      "document_id": "036ff131-2259-4604-9c3b-0d43dedb2816",
+      "initial_files_sha256": {
+        "app.py": "6c6323b5b72c1d3368a25e3413e95db870e9acabd46c820064ed21969d50885e",
+        "README.md": "f5e8f5a5c3f2c37687b79feb03d3cae312317ca74d0720573e1688f75a54c696",
+        "test_app.py": "2e6bbea4c22803b09ee27291e7c586cd86f18d7ca9708d8261a3581c2a78767f",
+        "static/main.js": "1eab94bbfe6884fcbd935f237f7a8295e5f3e6c709ee34456e6d486c0b3797da",
+        "static/main.css": "8f857cfbeb8f87a58856e5bf7a8893b3ab90b17e530fa74c609947fd6ed0240d",
+        "static/index.html": "51dd11dafe5f5b246790bc515a2706c058d3b99548f8bca0e4b34f45122a3de0"
+      },
+      "model": "Qwen/Qwen3-Coder-30B-A3B-Instruct",
+      "status": "held",
+      "error_category": "invalid_browser_plan",
+      "created_at": "2026-11-18T03:37:55.372498+00:00",
+      "finished_at": "2026-11-18T03:38:57.644045+00:00",
+      "plan_sha256": null,
+      "plan_case_operations": {},
+      "repair_count": 0,
+      "requirements_fulfilled": false,
+      "trace": [
+        {
+          "stage": "interface",
+          "controls_count": 4,
+          "regions_count": 0,
+          "errors_count": 0,
+          "generation_id": "80f7ea5c-a6c8-42ec-83c2-8c140e28421c"
+        },
+        {
+          "stage": "proposal",
+          "scenario_id": "REQ-001:1",
+          "elapsed_seconds": 19.069,
+          "protocol_sha256": "4b4a0623e297f6305a551b183d2f47003c6dde54a7f8e6652927e543efe439ef"
+        },
+        {
+          "stage": "review",
+          "scenario_id": "REQ-001:1",
+          "elapsed_seconds": 9.497,
+          "protocol_sha256": "4b4a0623e297f6305a551b183d2f47003c6dde54a7f8e6652927e543efe439ef",
+          "issues_count": 4,
+          "procedure_reviews": 0
+        },
+        {
+          "stage": "proposal",
+          "scenario_id": "REQ-001:1",
+          "elapsed_seconds": 17.439,
+          "protocol_sha256": "4b4a0623e297f6305a551b183d2f47003c6dde54a7f8e6652927e543efe439ef"
+        },
+        {
+          "stage": "review",
+          "scenario_id": "REQ-001:1",
+          "elapsed_seconds": 6.531,
+          "protocol_sha256": "4b4a0623e297f6305a551b183d2f47003c6dde54a7f8e6652927e543efe439ef",
+          "issues_count": 2,
+          "procedure_reviews": 0
+        }
+      ],
+      "attempts": [
+        {
+          "id": "048ecd20-705b-42f9-af5c-561f079ce53d",
+          "generation_id": "80f7ea5c-a6c8-42ec-83c2-8c140e28421c",
+          "files_sha256": {
+            "app.py": "6c6323b5b72c1d3368a25e3413e95db870e9acabd46c820064ed21969d50885e",
+            "README.md": "f5e8f5a5c3f2c37687b79feb03d3cae312317ca74d0720573e1688f75a54c696",
+            "test_app.py": "2e6bbea4c22803b09ee27291e7c586cd86f18d7ca9708d8261a3581c2a78767f",
+            "static/main.js": "1eab94bbfe6884fcbd935f237f7a8295e5f3e6c709ee34456e6d486c0b3797da",
+            "static/main.css": "8f857cfbeb8f87a58856e5bf7a8893b3ab90b17e530fa74c609947fd6ed0240d",
+            "static/index.html": "51dd11dafe5f5b246790bc515a2706c058d3b99548f8bca0e4b34f45122a3de0"
+          },
+          "plan_sha256": null,
+          "results": []
+        }
+      ]
+    },
+    {
+      "app": "settings",
+      "classification": "known day2 model source reused",
+      "session_id": "23ab6eec-7b98-430d-9d25-aaee547deadf",
+      "initial_generation_id": "80f7ea5c-a6c8-42ec-83c2-8c140e28421c",
+      "current_generation_id": "80f7ea5c-a6c8-42ec-83c2-8c140e28421c",
+      "document_id": "036ff131-2259-4604-9c3b-0d43dedb2816",
+      "initial_files_sha256": {
+        "app.py": "6c6323b5b72c1d3368a25e3413e95db870e9acabd46c820064ed21969d50885e",
+        "README.md": "f5e8f5a5c3f2c37687b79feb03d3cae312317ca74d0720573e1688f75a54c696",
+        "test_app.py": "2e6bbea4c22803b09ee27291e7c586cd86f18d7ca9708d8261a3581c2a78767f",
+        "static/main.js": "1eab94bbfe6884fcbd935f237f7a8295e5f3e6c709ee34456e6d486c0b3797da",
+        "static/main.css": "8f857cfbeb8f87a58856e5bf7a8893b3ab90b17e530fa74c609947fd6ed0240d",
+        "static/index.html": "51dd11dafe5f5b246790bc515a2706c058d3b99548f8bca0e4b34f45122a3de0"
+      },
+      "model": "Qwen/Qwen3-Coder-30B-A3B-Instruct",
+      "status": "held",
+      "error_category": "invalid_browser_plan",
+      "created_at": "2026-11-18T03:55:48.896423+00:00",
+      "finished_at": "2026-11-18T03:57:29.400898+00:00",
+      "plan_sha256": null,
+      "plan_case_operations": {},
+      "repair_count": 0,
+      "requirements_fulfilled": false,
+      "trace": [
+        {
+          "stage": "interface",
+          "controls_count": 4,
+          "regions_count": 0,
+          "errors_count": 0,
+          "generation_id": "80f7ea5c-a6c8-42ec-83c2-8c140e28421c"
+        },
+        {
+          "stage": "proposal",
+          "scenario_id": "REQ-001:1",
+          "elapsed_seconds": 16.21,
+          "protocol_sha256": "f54620d26f77b7ced6344f96dbbfab4f6734c1f1ea180e59bbee0871e95ce148"
+        },
+        {
+          "stage": "review",
+          "scenario_id": "REQ-001:1",
+          "elapsed_seconds": 9.594,
+          "protocol_sha256": "f54620d26f77b7ced6344f96dbbfab4f6734c1f1ea180e59bbee0871e95ce148",
+          "issues_count": 0,
+          "procedure_reviews": 4
+        },
+        {
+          "stage": "proposal",
+          "scenario_id": "REQ-001:2",
+          "elapsed_seconds": 24.512,
+          "protocol_sha256": "f54620d26f77b7ced6344f96dbbfab4f6734c1f1ea180e59bbee0871e95ce148"
+        },
+        {
+          "stage": "review",
+          "scenario_id": "REQ-001:2",
+          "elapsed_seconds": 8.884,
+          "protocol_sha256": "f54620d26f77b7ced6344f96dbbfab4f6734c1f1ea180e59bbee0871e95ce148",
+          "issues_count": 1,
+          "procedure_reviews": 4
+        },
+        {
+          "stage": "proposal",
+          "scenario_id": "REQ-001:2",
+          "elapsed_seconds": 24.84,
+          "protocol_sha256": "f54620d26f77b7ced6344f96dbbfab4f6734c1f1ea180e59bbee0871e95ce148"
+        },
+        {
+          "stage": "review",
+          "scenario_id": "REQ-001:2",
+          "elapsed_seconds": 7.823,
+          "protocol_sha256": "f54620d26f77b7ced6344f96dbbfab4f6734c1f1ea180e59bbee0871e95ce148",
+          "issues_count": 0,
+          "procedure_reviews": 4
+        }
+      ],
+      "attempts": [
+        {
+          "id": "30f1393a-a0e8-4bbc-82a5-d14f291d545d",
+          "generation_id": "80f7ea5c-a6c8-42ec-83c2-8c140e28421c",
+          "files_sha256": {
+            "app.py": "6c6323b5b72c1d3368a25e3413e95db870e9acabd46c820064ed21969d50885e",
+            "README.md": "f5e8f5a5c3f2c37687b79feb03d3cae312317ca74d0720573e1688f75a54c696",
+            "test_app.py": "2e6bbea4c22803b09ee27291e7c586cd86f18d7ca9708d8261a3581c2a78767f",
+            "static/main.js": "1eab94bbfe6884fcbd935f237f7a8295e5f3e6c709ee34456e6d486c0b3797da",
+            "static/main.css": "8f857cfbeb8f87a58856e5bf7a8893b3ab90b17e530fa74c609947fd6ed0240d",
+            "static/index.html": "51dd11dafe5f5b246790bc515a2706c058d3b99548f8bca0e4b34f45122a3de0"
+          },
+          "plan_sha256": null,
+          "results": []
+        }
+      ]
+    },
+    {
+      "app": "settings",
+      "classification": "known day2 model source reused",
+      "session_id": "4d0b74d1-b096-4574-9a95-722484164c6a",
+      "initial_generation_id": "80f7ea5c-a6c8-42ec-83c2-8c140e28421c",
+      "current_generation_id": "80f7ea5c-a6c8-42ec-83c2-8c140e28421c",
+      "document_id": "036ff131-2259-4604-9c3b-0d43dedb2816",
+      "initial_files_sha256": {
+        "app.py": "6c6323b5b72c1d3368a25e3413e95db870e9acabd46c820064ed21969d50885e",
+        "README.md": "f5e8f5a5c3f2c37687b79feb03d3cae312317ca74d0720573e1688f75a54c696",
+        "test_app.py": "2e6bbea4c22803b09ee27291e7c586cd86f18d7ca9708d8261a3581c2a78767f",
+        "static/main.js": "1eab94bbfe6884fcbd935f237f7a8295e5f3e6c709ee34456e6d486c0b3797da",
+        "static/main.css": "8f857cfbeb8f87a58856e5bf7a8893b3ab90b17e530fa74c609947fd6ed0240d",
+        "static/index.html": "51dd11dafe5f5b246790bc515a2706c058d3b99548f8bca0e4b34f45122a3de0"
+      },
+      "model": "Qwen/Qwen3-Coder-30B-A3B-Instruct",
+      "status": "held",
+      "error_category": "invalid_browser_plan",
+      "created_at": "2026-11-18T02:32:55.903154+00:00",
+      "finished_at": "2026-11-18T02:33:57.123830+00:00",
+      "plan_sha256": null,
+      "plan_case_operations": {},
+      "repair_count": 0,
+      "requirements_fulfilled": false,
+      "trace": [],
+      "attempts": [
+        {
+          "id": "3c2b1920-538b-4fd7-9e83-ea7ee9ae446a",
+          "generation_id": "80f7ea5c-a6c8-42ec-83c2-8c140e28421c",
+          "files_sha256": {
+            "app.py": "6c6323b5b72c1d3368a25e3413e95db870e9acabd46c820064ed21969d50885e",
+            "README.md": "f5e8f5a5c3f2c37687b79feb03d3cae312317ca74d0720573e1688f75a54c696",
+            "test_app.py": "2e6bbea4c22803b09ee27291e7c586cd86f18d7ca9708d8261a3581c2a78767f",
+            "static/main.js": "1eab94bbfe6884fcbd935f237f7a8295e5f3e6c709ee34456e6d486c0b3797da",
+            "static/main.css": "8f857cfbeb8f87a58856e5bf7a8893b3ab90b17e530fa74c609947fd6ed0240d",
+            "static/index.html": "51dd11dafe5f5b246790bc515a2706c058d3b99548f8bca0e4b34f45122a3de0"
+          },
+          "plan_sha256": null,
+          "results": []
+        }
+      ]
+    },
+    {
+      "app": "lamp",
+      "classification": "fresh real model generation",
+      "session_id": "43930a3e-b0e4-4552-9423-a317709f706b",
+      "initial_generation_id": "56bd3da4-b1be-48e0-88eb-c1fa6619aa41",
+      "current_generation_id": "56bd3da4-b1be-48e0-88eb-c1fa6619aa41",
+      "document_id": "22f889c9-f2f2-4c27-bd2a-8263b4397058",
+      "initial_files_sha256": {
+        "app.py": "6c6323b5b72c1d3368a25e3413e95db870e9acabd46c820064ed21969d50885e",
+        "README.md": "4d970f3e1eebc59fa5a96107ec49a9a6cd4ba760778fe20b06e9d1d25ea6344b",
+        "test_app.py": "ffe2ec70c82380a3416cf1c57eb27de813e59a3cc7f69358803e77c5c745431f",
+        "static/main.js": "f958eb01d5588419a7d5ba184c6843e59b8393db7d245ec30cad8f56d38279e7",
+        "static/main.css": "adea817e498959da9dc0e7334a49fe87524497ec6a62ba2a28c9307f886871cb",
+        "static/index.html": "b67154a9095af50d189db4b1ecf32ab1fedfe15a02724053ee11b2bcd21a202c"
+      },
+      "model": "Qwen/Qwen3-Coder-30B-A3B-Instruct",
+      "status": "held",
+      "error_category": "invalid_browser_plan",
+      "created_at": "2026-11-18T03:39:39.203003+00:00",
+      "finished_at": "2026-11-18T03:40:30.110574+00:00",
+      "plan_sha256": null,
+      "plan_case_operations": {},
+      "repair_count": 0,
+      "requirements_fulfilled": false,
+      "trace": [
+        {
+          "stage": "interface",
+          "controls_count": 2,
+          "regions_count": 0,
+          "errors_count": 0,
+          "generation_id": "56bd3da4-b1be-48e0-88eb-c1fa6619aa41"
+        },
+        {
+          "stage": "proposal",
+          "scenario_id": "REQ-001:1",
+          "elapsed_seconds": 17.763,
+          "protocol_sha256": "4b4a0623e297f6305a551b183d2f47003c6dde54a7f8e6652927e543efe439ef"
+        },
+        {
+          "stage": "review",
+          "scenario_id": "REQ-001:1",
+          "elapsed_seconds": 5.06,
+          "protocol_sha256": "4b4a0623e297f6305a551b183d2f47003c6dde54a7f8e6652927e543efe439ef",
+          "issues_count": 3,
+          "procedure_reviews": 0
+        },
+        {
+          "stage": "proposal",
+          "scenario_id": "REQ-001:1",
+          "elapsed_seconds": 16.063,
+          "protocol_sha256": "4b4a0623e297f6305a551b183d2f47003c6dde54a7f8e6652927e543efe439ef"
+        },
+        {
+          "stage": "review",
+          "scenario_id": "REQ-001:1",
+          "elapsed_seconds": 4.185,
+          "protocol_sha256": "4b4a0623e297f6305a551b183d2f47003c6dde54a7f8e6652927e543efe439ef",
+          "issues_count": 2,
+          "procedure_reviews": 0
+        }
+      ],
+      "attempts": [
+        {
+          "id": "d4cdcb1f-0171-40dc-ae82-bee034160e4b",
+          "generation_id": "56bd3da4-b1be-48e0-88eb-c1fa6619aa41",
+          "files_sha256": {
+            "app.py": "6c6323b5b72c1d3368a25e3413e95db870e9acabd46c820064ed21969d50885e",
+            "README.md": "4d970f3e1eebc59fa5a96107ec49a9a6cd4ba760778fe20b06e9d1d25ea6344b",
+            "test_app.py": "ffe2ec70c82380a3416cf1c57eb27de813e59a3cc7f69358803e77c5c745431f",
+            "static/main.js": "f958eb01d5588419a7d5ba184c6843e59b8393db7d245ec30cad8f56d38279e7",
+            "static/main.css": "adea817e498959da9dc0e7334a49fe87524497ec6a62ba2a28c9307f886871cb",
+            "static/index.html": "b67154a9095af50d189db4b1ecf32ab1fedfe15a02724053ee11b2bcd21a202c"
+          },
+          "plan_sha256": null,
+          "results": []
+        }
+      ]
+    },
+    {
+      "app": "lamp",
+      "classification": "fresh real model generation",
+      "session_id": "c844fb71-05fa-4b95-adca-e03cabc2bd53",
+      "initial_generation_id": "56bd3da4-b1be-48e0-88eb-c1fa6619aa41",
+      "current_generation_id": "56bd3da4-b1be-48e0-88eb-c1fa6619aa41",
+      "document_id": "22f889c9-f2f2-4c27-bd2a-8263b4397058",
+      "initial_files_sha256": {
+        "app.py": "6c6323b5b72c1d3368a25e3413e95db870e9acabd46c820064ed21969d50885e",
+        "README.md": "4d970f3e1eebc59fa5a96107ec49a9a6cd4ba760778fe20b06e9d1d25ea6344b",
+        "test_app.py": "ffe2ec70c82380a3416cf1c57eb27de813e59a3cc7f69358803e77c5c745431f",
+        "static/main.js": "f958eb01d5588419a7d5ba184c6843e59b8393db7d245ec30cad8f56d38279e7",
+        "static/main.css": "adea817e498959da9dc0e7334a49fe87524497ec6a62ba2a28c9307f886871cb",
+        "static/index.html": "b67154a9095af50d189db4b1ecf32ab1fedfe15a02724053ee11b2bcd21a202c"
+      },
+      "model": "Qwen/Qwen3-Coder-30B-A3B-Instruct",
+      "status": "held",
+      "error_category": "invalid_browser_plan",
+      "created_at": "2026-11-18T03:42:35.656724+00:00",
+      "finished_at": "2026-11-18T03:43:24.747848+00:00",
+      "plan_sha256": null,
+      "plan_case_operations": {},
+      "repair_count": 0,
+      "requirements_fulfilled": false,
+      "trace": [
+        {
+          "stage": "interface",
+          "controls_count": 2,
+          "regions_count": 0,
+          "errors_count": 0,
+          "generation_id": "56bd3da4-b1be-48e0-88eb-c1fa6619aa41"
+        },
+        {
+          "stage": "proposal",
+          "scenario_id": "REQ-001:1",
+          "elapsed_seconds": 14.605,
+          "protocol_sha256": "07ff475f0708c3430ee6c2bdc4239647ae044a1fa6daa4745a6bfb5890dda5af"
+        },
+        {
+          "stage": "review",
+          "scenario_id": "REQ-001:1",
+          "elapsed_seconds": 0.317,
+          "protocol_sha256": "07ff475f0708c3430ee6c2bdc4239647ae044a1fa6daa4745a6bfb5890dda5af",
+          "issues_count": 0,
+          "procedure_reviews": 0
+        },
+        {
+          "stage": "proposal",
+          "scenario_id": "REQ-001:2",
+          "elapsed_seconds": 6.894,
+          "protocol_sha256": "07ff475f0708c3430ee6c2bdc4239647ae044a1fa6daa4745a6bfb5890dda5af"
+        },
+        {
+          "stage": "review",
+          "scenario_id": "REQ-001:2",
+          "elapsed_seconds": 4.774,
+          "protocol_sha256": "07ff475f0708c3430ee6c2bdc4239647ae044a1fa6daa4745a6bfb5890dda5af",
+          "issues_count": 2,
+          "procedure_reviews": 0
+        },
+        {
+          "stage": "proposal",
+          "scenario_id": "REQ-001:2",
+          "elapsed_seconds": 6.881,
+          "protocol_sha256": "07ff475f0708c3430ee6c2bdc4239647ae044a1fa6daa4745a6bfb5890dda5af"
+        },
+        {
+          "stage": "review",
+          "scenario_id": "REQ-001:2",
+          "elapsed_seconds": 8.744,
+          "protocol_sha256": "07ff475f0708c3430ee6c2bdc4239647ae044a1fa6daa4745a6bfb5890dda5af",
+          "issues_count": 4,
+          "procedure_reviews": 0
+        }
+      ],
+      "attempts": [
+        {
+          "id": "d9cfa0ee-c1b4-4c16-ab84-832a3cac3734",
+          "generation_id": "56bd3da4-b1be-48e0-88eb-c1fa6619aa41",
+          "files_sha256": {
+            "app.py": "6c6323b5b72c1d3368a25e3413e95db870e9acabd46c820064ed21969d50885e",
+            "README.md": "4d970f3e1eebc59fa5a96107ec49a9a6cd4ba760778fe20b06e9d1d25ea6344b",
+            "test_app.py": "ffe2ec70c82380a3416cf1c57eb27de813e59a3cc7f69358803e77c5c745431f",
+            "static/main.js": "f958eb01d5588419a7d5ba184c6843e59b8393db7d245ec30cad8f56d38279e7",
+            "static/main.css": "adea817e498959da9dc0e7334a49fe87524497ec6a62ba2a28c9307f886871cb",
+            "static/index.html": "b67154a9095af50d189db4b1ecf32ab1fedfe15a02724053ee11b2bcd21a202c"
+          },
+          "plan_sha256": null,
+          "results": []
+        }
+      ]
+    },
+    {
+      "app": "lamp",
+      "classification": "fresh real model generation",
+      "session_id": "55979272-094e-4f34-bb72-2a6f59a64713",
+      "initial_generation_id": "56bd3da4-b1be-48e0-88eb-c1fa6619aa41",
+      "current_generation_id": "56bd3da4-b1be-48e0-88eb-c1fa6619aa41",
+      "document_id": "22f889c9-f2f2-4c27-bd2a-8263b4397058",
+      "initial_files_sha256": {
+        "app.py": "6c6323b5b72c1d3368a25e3413e95db870e9acabd46c820064ed21969d50885e",
+        "README.md": "4d970f3e1eebc59fa5a96107ec49a9a6cd4ba760778fe20b06e9d1d25ea6344b",
+        "test_app.py": "ffe2ec70c82380a3416cf1c57eb27de813e59a3cc7f69358803e77c5c745431f",
+        "static/main.js": "f958eb01d5588419a7d5ba184c6843e59b8393db7d245ec30cad8f56d38279e7",
+        "static/main.css": "adea817e498959da9dc0e7334a49fe87524497ec6a62ba2a28c9307f886871cb",
+        "static/index.html": "b67154a9095af50d189db4b1ecf32ab1fedfe15a02724053ee11b2bcd21a202c"
+      },
+      "model": "Qwen/Qwen3-Coder-30B-A3B-Instruct",
+      "status": "held",
+      "error_category": "operator_worker_failed",
+      "created_at": "2026-11-18T03:46:34.943680+00:00",
+      "finished_at": "2026-11-18T03:47:39.801692+00:00",
+      "plan_sha256": "bc9053efe3f72f1d7f4e6961cfd1fda58697b91c0962b27a3be708e8b9208bc1",
+      "plan_case_operations": {
+        "REQ-001:1": 7,
+        "REQ-001:2": 7,
+        "REQ-001:3": 3
+      },
+      "repair_count": 0,
+      "requirements_fulfilled": false,
+      "trace": [
+        {
+          "stage": "interface",
+          "controls_count": 2,
+          "regions_count": 0,
+          "errors_count": 0,
+          "generation_id": "56bd3da4-b1be-48e0-88eb-c1fa6619aa41"
+        },
+        {
+          "stage": "proposal",
+          "scenario_id": "REQ-001:1",
+          "elapsed_seconds": 10.037,
+          "protocol_sha256": "f54620d26f77b7ced6344f96dbbfab4f6734c1f1ea180e59bbee0871e95ce148"
+        },
+        {
+          "stage": "review",
+          "scenario_id": "REQ-001:1",
+          "elapsed_seconds": 5.984,
+          "protocol_sha256": "f54620d26f77b7ced6344f96dbbfab4f6734c1f1ea180e59bbee0871e95ce148",
+          "issues_count": 0,
+          "procedure_reviews": 3
+        },
+        {
+          "stage": "proposal",
+          "scenario_id": "REQ-001:2",
+          "elapsed_seconds": 9.191,
+          "protocol_sha256": "f54620d26f77b7ced6344f96dbbfab4f6734c1f1ea180e59bbee0871e95ce148"
+        },
+        {
+          "stage": "review",
+          "scenario_id": "REQ-001:2",
+          "elapsed_seconds": 6.505,
+          "protocol_sha256": "f54620d26f77b7ced6344f96dbbfab4f6734c1f1ea180e59bbee0871e95ce148",
+          "issues_count": 0,
+          "procedure_reviews": 2
+        },
+        {
+          "stage": "proposal",
+          "scenario_id": "REQ-001:3",
+          "elapsed_seconds": 3.898,
+          "protocol_sha256": "f54620d26f77b7ced6344f96dbbfab4f6734c1f1ea180e59bbee0871e95ce148"
+        },
+        {
+          "stage": "review",
+          "scenario_id": "REQ-001:3",
+          "elapsed_seconds": 3.466,
+          "protocol_sha256": "f54620d26f77b7ced6344f96dbbfab4f6734c1f1ea180e59bbee0871e95ce148",
+          "issues_count": 1,
+          "procedure_reviews": 1
+        },
+        {
+          "stage": "proposal",
+          "scenario_id": "REQ-001:3",
+          "elapsed_seconds": 4.942,
+          "protocol_sha256": "f54620d26f77b7ced6344f96dbbfab4f6734c1f1ea180e59bbee0871e95ce148"
+        },
+        {
+          "stage": "review",
+          "scenario_id": "REQ-001:3",
+          "elapsed_seconds": 4.348,
+          "protocol_sha256": "f54620d26f77b7ced6344f96dbbfab4f6734c1f1ea180e59bbee0871e95ce148",
+          "issues_count": 0,
+          "procedure_reviews": 1
+        }
+      ],
+      "attempts": [
+        {
+          "id": "648b2f95-35d1-4aab-8f12-d1972c344e1b",
+          "generation_id": "56bd3da4-b1be-48e0-88eb-c1fa6619aa41",
+          "files_sha256": {
+            "app.py": "6c6323b5b72c1d3368a25e3413e95db870e9acabd46c820064ed21969d50885e",
+            "README.md": "4d970f3e1eebc59fa5a96107ec49a9a6cd4ba760778fe20b06e9d1d25ea6344b",
+            "test_app.py": "ffe2ec70c82380a3416cf1c57eb27de813e59a3cc7f69358803e77c5c745431f",
+            "static/main.js": "f958eb01d5588419a7d5ba184c6843e59b8393db7d245ec30cad8f56d38279e7",
+            "static/main.css": "adea817e498959da9dc0e7334a49fe87524497ec6a62ba2a28c9307f886871cb",
+            "static/index.html": "b67154a9095af50d189db4b1ecf32ab1fedfe15a02724053ee11b2bcd21a202c"
+          },
+          "plan_sha256": "bc9053efe3f72f1d7f4e6961cfd1fda58697b91c0962b27a3be708e8b9208bc1",
+          "results": []
+        }
+      ]
+    },
+    {
+      "app": "lamp",
+      "classification": "fresh real model generation",
+      "session_id": "b0d23c6a-a148-4642-9db7-43b522119e8d",
+      "initial_generation_id": "56bd3da4-b1be-48e0-88eb-c1fa6619aa41",
+      "current_generation_id": "56bd3da4-b1be-48e0-88eb-c1fa6619aa41",
+      "document_id": "22f889c9-f2f2-4c27-bd2a-8263b4397058",
+      "initial_files_sha256": {
+        "app.py": "6c6323b5b72c1d3368a25e3413e95db870e9acabd46c820064ed21969d50885e",
+        "README.md": "4d970f3e1eebc59fa5a96107ec49a9a6cd4ba760778fe20b06e9d1d25ea6344b",
+        "test_app.py": "ffe2ec70c82380a3416cf1c57eb27de813e59a3cc7f69358803e77c5c745431f",
+        "static/main.js": "f958eb01d5588419a7d5ba184c6843e59b8393db7d245ec30cad8f56d38279e7",
+        "static/main.css": "adea817e498959da9dc0e7334a49fe87524497ec6a62ba2a28c9307f886871cb",
+        "static/index.html": "b67154a9095af50d189db4b1ecf32ab1fedfe15a02724053ee11b2bcd21a202c"
+      },
+      "model": "Qwen/Qwen3-Coder-30B-A3B-Instruct",
+      "status": "held",
+      "error_category": "invalid_browser_plan",
+      "created_at": "2026-11-18T03:34:04.042610+00:00",
+      "finished_at": "2026-11-18T03:35:09.586136+00:00",
+      "plan_sha256": null,
+      "plan_case_operations": {},
+      "repair_count": 0,
+      "requirements_fulfilled": false,
+      "trace": [
+        {
+          "stage": "interface",
+          "controls_count": 2,
+          "regions_count": 0,
+          "errors_count": 0,
+          "generation_id": "56bd3da4-b1be-48e0-88eb-c1fa6619aa41"
+        },
+        {
+          "stage": "proposal",
+          "scenario_id": "REQ-001:1",
+          "elapsed_seconds": 17.834,
+          "protocol_sha256": "d077f17eb9372750b97235f1f6031c1ec621ae3288d217cbe6f9217991fc6fe8"
+        },
+        {
+          "stage": "review",
+          "scenario_id": "REQ-001:1",
+          "elapsed_seconds": 0.405,
+          "protocol_sha256": "d077f17eb9372750b97235f1f6031c1ec621ae3288d217cbe6f9217991fc6fe8",
+          "issues_count": 0,
+          "procedure_reviews": 0
+        },
+        {
+          "stage": "proposal",
+          "scenario_id": "REQ-001:2",
+          "elapsed_seconds": 12.783,
+          "protocol_sha256": "d077f17eb9372750b97235f1f6031c1ec621ae3288d217cbe6f9217991fc6fe8"
+        },
+        {
+          "stage": "review",
+          "scenario_id": "REQ-001:2",
+          "elapsed_seconds": 5.648,
+          "protocol_sha256": "d077f17eb9372750b97235f1f6031c1ec621ae3288d217cbe6f9217991fc6fe8",
+          "issues_count": 2,
+          "procedure_reviews": 0
+        },
+        {
+          "stage": "proposal",
+          "scenario_id": "REQ-001:2",
+          "elapsed_seconds": 12.935,
+          "protocol_sha256": "d077f17eb9372750b97235f1f6031c1ec621ae3288d217cbe6f9217991fc6fe8"
+        },
+        {
+          "stage": "review",
+          "scenario_id": "REQ-001:2",
+          "elapsed_seconds": 6.055,
+          "protocol_sha256": "d077f17eb9372750b97235f1f6031c1ec621ae3288d217cbe6f9217991fc6fe8",
+          "issues_count": 2,
+          "procedure_reviews": 0
+        }
+      ],
+      "attempts": [
+        {
+          "id": "4fd49bb5-8174-4b34-bc0c-983fa47bc130",
+          "generation_id": "56bd3da4-b1be-48e0-88eb-c1fa6619aa41",
+          "files_sha256": {
+            "app.py": "6c6323b5b72c1d3368a25e3413e95db870e9acabd46c820064ed21969d50885e",
+            "README.md": "4d970f3e1eebc59fa5a96107ec49a9a6cd4ba760778fe20b06e9d1d25ea6344b",
+            "test_app.py": "ffe2ec70c82380a3416cf1c57eb27de813e59a3cc7f69358803e77c5c745431f",
+            "static/main.js": "f958eb01d5588419a7d5ba184c6843e59b8393db7d245ec30cad8f56d38279e7",
+            "static/main.css": "adea817e498959da9dc0e7334a49fe87524497ec6a62ba2a28c9307f886871cb",
+            "static/index.html": "b67154a9095af50d189db4b1ecf32ab1fedfe15a02724053ee11b2bcd21a202c"
+          },
+          "plan_sha256": null,
+          "results": []
+        }
+      ]
+    }
+  ]
+}

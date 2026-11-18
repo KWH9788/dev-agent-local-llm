@@ -60,7 +60,10 @@ def output_schema(document):
     return schema
 
 
-def generate(document):
+def generate(document, interface=None, audit=None, ui_interface=None):
+    if interface in ('browser-ui','browser-static'):
+        from dev_agent import browser_model
+        return browser_model.generate(document,audit=audit,ui_interface=ui_interface)
     source = verification_plan.scenarios(document)
     if any(scenario.get("http_checks") for scenario in source.values()):
         plan = verification_plan.validate(verification_plan.approved_plan(document), document)

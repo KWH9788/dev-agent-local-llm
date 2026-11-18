@@ -33,6 +33,17 @@ if phase == "serve":
             if "승인된 HTTP 검사 목록" in body["messages"][0]["content"]:
                 assert "files" not in payload["document"]
                 result = {"check_ids": [check["id"] for check in payload["scenario"]["http_checks"]]}
+            elif '독립 UI 검증 에이전트' in body['messages'][0]['content']:
+                from browser_fixture import PLAN as UI_PLAN,proposal
+                assert set(payload)=={'document','scenario_id','scenario','previous_proposal','ui_interface'}
+                assert payload['ui_interface']['controls'] and 'files' not in payload
+                assert 'errors' not in payload['ui_interface']
+                result=proposal(next(case for case in UI_PLAN['cases'] if case['id']==payload['scenario_id']))
+            elif '독립 UI 검사 계획의 내용 검토자' in body['messages'][0]['content']:
+                assert set(payload)=={'document','scenario_id','scenario','case','ui_interface'}
+                assert payload['ui_interface']['controls']
+                from browser_fixture import PLAN as UI_PLAN,review
+                result=review(next(case for case in UI_PLAN['cases'] if case['id']==payload['scenario_id']))
             elif "독립 검증 에이전트" in body["messages"][0]["content"]:
                 assert set(payload) == {"document", "scenario_id", "scenario", "boundary_samples"}
                 assert "files" not in payload["document"]
@@ -40,6 +51,13 @@ if phase == "serve":
             else:
                 assert "수정 담당" in body["messages"][0]["content"]
                 assert payload["defects"] and payload["defects"][0]["actual"]
+                if payload['implementation'].get('interface')=='browser-static':
+                    from browser_fixture import files as ui_files
+                    files={name:text for name,text in ui_files().items() if name!='app.py'}
+                    result={'changes':{name:text.splitlines() for name,text in files.items()}}
+                    data=json.dumps({'model':code_model.MODEL,'choices':[{'finish_reason':'stop','message':{'content':json.dumps(result)}}]}).encode()
+                    self.send_response(200);self.send_header('Content-Type','application/json');self.end_headers();self.wfile.write(data)
+                    return
                 node = payload["implementation"]["runtime"] == "node-22-stdlib"
                 files=NODE_FIXED if node else FIXED_FILES
                 if any(name.startswith('static/') for name in payload['files']):

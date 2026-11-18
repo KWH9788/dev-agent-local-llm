@@ -1,0 +1,209 @@
+"""Real DB protects UI criteria, observations, versions and the existing repair budget."""
+import copy
+import json
+import unittest
+from unittest.mock import patch
+from uuid import UUID,uuid4
+from fastapi import BackgroundTasks
+
+from dev_agent import code_model,delivery,execution_feedback,generation,interview,model,requirements,verification
+from dev_agent.main import connect
+from browser_fixture import PLAN,IMPLEMENTATION,content,files,proposal,review
+from test_browser import observations
+
+
+def seed(broken=True):
+    project=interview.create_project(interview.ProjectInput(request_id=uuid4(),title='Synthetic UI verifier state'))['id']
+    with patch.object(model,'generate',return_value='Synthetic approval interview'):
+        interview.send_turn(project,interview.TurnInput(request_id=uuid4(),content='UI fixture requirements'))
+    with patch.object(model,'generate',return_value=json.dumps(content())):
+        doc=requirements.generate_draft(project,requirements.GenerateInput(request_id=uuid4()))
+    requirements.approve_draft(project,doc['id'],requirements.ApprovalInput(version=1,confirmed=True))
+    identifier=uuid4()
+    generation.start(project,generation.GenerateInput(request_id=identifier,document_id=doc['id'],version=1),BackgroundTasks())
+    with patch.object(code_model,'generate_artifact',return_value=(files(broken),IMPLEMENTATION)):
+        generation.generate_in_background(identifier)
+    return project,identifier,doc
+
+
+class BrowserStateTests(unittest.TestCase):
+    def test_unresolved_browser_target_is_held_without_repairing_a_possibly_correct_app(self):
+        token,manifest=self.prepare()
+        proof=self.evidence(manifest)
+        proof['observations']['cases'][0]['responses'][0].update(actual=None,count=0,box=None,error='Expected target was not found')
+        outcome=verification.finish(self.session,token,proof)
+        self.assertEqual(outcome['status'],'held')
+        detail=verification.detail(self.project,self.generation,self.session)
+        self.assertEqual(detail['error'],'observation_incomplete')
+        self.assertFalse(detail['attempts'][0]['results'][0]['passed'])
+        self.assertFalse(detail['repairs'])
+        with self.assertRaises(ValueError):verification.claim(self.session)
+
+    def test_held_verification_releases_only_its_own_interrupted_execution(self):
+        token,manifest=self.prepare()
+        run=execution_feedback.begin(self.session,token)
+        verification.hold(self.session,token,'observer infrastructure failed')
+        unrelated=uuid4()
+        with interview.connection() as db:
+            db.execute("INSERT INTO execution_run(id,generation_id,status,token) VALUES (%s,%s,'running',%s)",
+                       (unrelated,self.generation,uuid4()))
+            verification.recover(db)
+        with interview.connection() as db:
+            rows={str(r['id']):r for r in db.execute('SELECT id,status,error FROM execution_run')}
+        self.assertEqual(rows[run['execution']['id']]['status'],'failed')
+        self.assertEqual(rows[run['execution']['id']]['error'],'verification_interrupted')
+        self.assertEqual(rows[str(unrelated)]['status'],'running')
+
+    def setUp(self):
+        interview.initialize(connect)
+        with connect() as db:db.execute('TRUNCATE execution_run,generated_check,code_generation,requirement_approval,requirement_draft,interview_turn,interview_project RESTART IDENTITY CASCADE')
+        self.project,self.generation,self.document=seed()
+        self.session=uuid4()
+        verification.reserve(self.project,self.generation,verification.ReserveInput(request_id=self.session))
+
+    def tearDown(self):
+        with interview.connection() as db:
+            db.execute("UPDATE verification_session SET status='held',error='test_cleanup' WHERE status=ANY(%s)",(list(verification.ACTIVE),))
+            verification.recover(db)
+
+    def prepare(self):
+        token=UUID(verification.claim(self.session)['token'])
+        with patch.object(verification.verification_model,'generate',return_value=copy.deepcopy(PLAN)):
+            manifest=verification.prepare(self.session,token)
+        return token,manifest
+
+    def test_claimed_interface_is_hash_bound_before_model_and_saved_in_trace(self):
+        token=UUID(verification.claim(self.session)['token'])
+        source=verification.interface_source(self.session,token)
+        snapshot={'schema_version':1,'generation_id':str(source['id']),'files_sha256':source['files_sha256'],
+                  'controls':[],'named_regions':[],'errors':['app_not_running'],'truncated':False}
+        with patch.object(verification.verification_model,'generate',return_value=copy.deepcopy(PLAN)) as client:
+            wrong={**snapshot,'files_sha256':{}}
+            with self.assertRaises(ValueError):verification.prepare(self.session,token,wrong)
+            client.assert_not_called()
+            verification.prepare(self.session,token,snapshot)
+        self.assertTrue(client.call_args.kwargs['ui_interface']['discovery_errors_present'])
+        self.assertNotIn('errors',client.call_args.kwargs['ui_interface'])
+        trace=verification.detail(self.project,self.generation,self.session)['attempts'][0]['planning_trace']
+        self.assertEqual(trace,[{'stage':'interface','payload':snapshot}])
+
+    def evidence(self,manifest,fail=False):
+        actual=observations()
+        if fail:actual['cases'][0]['responses'][4]['actual']='0'
+        return {'attempt_id':manifest['attempt_id'],'generation_id':str(manifest['generation']['id']),
+            'files_sha256':manifest['generation']['files_sha256'],'plan_sha256':manifest['plan_sha256'],
+            'exit_code':0,'log':'Synthetic UI state transition evidence; actual interpreter tested separately','observations':actual}
+
+    def test_ui_defect_repair_reuses_exact_plan_and_exposes_observed_screen(self):
+        token,manifest=self.prepare()
+        outcome=verification.finish(self.session,token,self.evidence(manifest,True))
+        self.assertEqual(outcome['status'],'repair_queued')
+        report=outcome['results'][0]['defect']
+        self.assertEqual(report['reproduction'],PLAN['cases'][0]['steps'])
+        self.assertEqual(report['actual'][4]['actual'],'0')
+        self.assertTrue(report['screenshot_sha256'])
+        repair_token=UUID(verification.claim(self.session)['token'])
+        with patch.object(code_model,'repair_artifact',return_value=(files(),IMPLEMENTATION)):
+            verification.repair(self.session,repair_token)
+        token,new=self.prepare()
+        self.assertEqual(new['plan_sha256'],manifest['plan_sha256'])
+        self.assertNotEqual(new['generation']['id'],manifest['generation']['id'])
+        executed=execution_feedback.begin(self.session,token)
+        execution_feedback.finish(self.session,token,{'run_id':executed['execution']['id'],'stage':'tests','exit_code':0,
+                                                     'log':'Synthetic repaired-code execution evidence'})
+        self.assertEqual(verification.finish(self.session,token,self.evidence(new))['status'],'passed')
+        self.assertEqual(delivery.review(self.project,new['generation']['id'])['blockers'],[])
+        detail=verification.detail(self.project,self.generation,self.session)
+        self.assertFalse(detail['requirements_fulfilled'])
+        self.assertTrue(detail['attempts'][1]['results'][0]['screenshot']['png_base64'])
+        self.assertEqual(detail['repairs'][0]['issue_counts'],{'REQ-001:1':1})
+        self.assertNotIn(str(token),json.dumps(detail,default=str))
+
+    def test_ui_third_failure_stays_held_across_new_session(self):
+        for attempt in range(4):
+            token,manifest=self.prepare()
+            outcome=verification.finish(self.session,token,self.evidence(manifest,True))
+            if attempt==3:
+                self.assertEqual(outcome['status'],'held');break
+            repair_token=UUID(verification.claim(self.session)['token'])
+            candidate=files(True);candidate['static/js/main.js']+=f'\n// Synthetic repair attempt {attempt}\n'
+            with patch.object(code_model,'repair_artifact',return_value=(candidate,IMPLEMENTATION)):
+                verification.repair(self.session,repair_token)
+        with self.assertRaises(ValueError):verification.claim(self.session)
+        detail=verification.detail(self.project,self.generation,self.session)
+        self.session=uuid4()
+        verification.reserve(self.project,detail['current_generation_id'],verification.ReserveInput(request_id=self.session))
+        token,manifest=self.prepare()
+        self.assertEqual(verification.finish(self.session,token,self.evidence(manifest,True))['status'],'held')
+        with self.assertRaises(ValueError):verification.claim(self.session)
+
+    def test_generated_test_failure_and_browser_failure_share_original_attempt(self):
+        token,manifest=self.prepare()
+        source=execution_feedback.begin(self.session,token)
+        result=execution_feedback.finish(self.session,token,{'run_id':source['execution']['id'],'stage':'tests','exit_code':1,
+            'log':'Actual generated test assertion failed','observations':self.evidence(manifest,True)})
+        self.assertEqual(result['status'],'repair_queued')
+        detail=verification.detail(self.project,self.generation,self.session)
+        self.assertEqual({r['id'] for r in detail['attempts'][0]['results'] if not r['passed']},{'REQ-001:1','execution'})
+
+    def test_wrong_hash_missing_observations_and_interface_replacement_cannot_pass(self):
+        token,manifest=self.prepare()
+        for field,value in (('plan_sha256','old'),('files_sha256',{}),('observations',{'cases':[]})):
+            proof=self.evidence(manifest);proof[field]=value
+            with self.assertRaises(ValueError):verification.finish(self.session,token,proof)
+        verification.finish(self.session,token,self.evidence(manifest,True))
+        token=UUID(verification.claim(self.session)['token'])
+        with patch.object(code_model,'repair_artifact',return_value=(files(),{**IMPLEMENTATION,'interface':'browser-ui'})):
+            with self.assertRaises(ValueError):verification.repair(self.session,token)
+
+    def test_synthetic_ui_confirmation_requires_observed_preview_and_preserves_screen_evidence(self):
+        token,manifest=self.prepare()
+        run=execution_feedback.begin(self.session,token)
+        execution_feedback.finish(self.session,token,{'run_id':run['execution']['id'],'stage':'tests','exit_code':0,
+                                                     'log':'Synthetic successful generated test evidence'})
+        verification.finish(self.session,token,self.evidence(manifest))
+        self.assertEqual(delivery.review(self.project,self.generation)['blockers'],[])
+        preview=delivery.reserve_preview(self.project,self.generation,delivery.Request(request_id=uuid4()))
+        claim=delivery.worker('claim',preview['id']);preview_token=UUID(claim['preview']['token'])
+        delivery.worker('ready',preview['id'],preview_token,{'port':18129})
+        data=delivery.Approval(request_id=uuid4(),preview_id=preview['id'],verification_id=self.session,confirmed=True,
+            observations=[delivery.Observation(scenario_id=c['id'],passed=True,note='Synthetic state transition confirmation') for c in PLAN['cases']])
+        from fastapi import HTTPException
+        with self.assertRaises(HTTPException):delivery.approve(self.project,self.generation,data)
+        delivery.worker('observed',preview['id'],preview_token)
+        delivery.approve(self.project,self.generation,data)
+        import io,zipfile
+        with zipfile.ZipFile(io.BytesIO(delivery.bundle(self.project,self.generation).body)) as archive:
+            evidence=json.loads(archive.read('verification.json'))
+            self.assertEqual(evidence['plan']['schema_version'],5)
+            self.assertTrue(evidence['attempts'][0]['results'][0]['screenshot']['sha256'])
+        delivery.stop_preview(self.project,self.generation,preview['id'])
+
+    def test_model_plan_and_review_trace_survive_a_held_proposal(self):
+        token=UUID(verification.claim(self.session)['token'])
+        answers=[proposal(PLAN['cases'][0]),review(PLAN['cases'][0],'missing','Missing approved post-action outcome')]*2
+        with patch.object(code_model,'request_json',side_effect=answers):
+            with self.assertRaises(model.ModelError):verification.prepare(self.session,token)
+        verification.hold(self.session,token,'invalid plan')
+        detail=verification.detail(self.project,self.generation,self.session)
+        self.assertEqual(detail['status'],'held')
+        self.assertIsNone(detail['plan'])
+        trace=detail['attempts'][0]['planning_trace']
+        self.assertEqual([e['stage'] for e in trace],['proposal','review','proposal','review'])
+        self.assertEqual(trace[-1]['payload']['procedures'][0]['reason'],'Missing approved post-action outcome')
+        self.assertFalse(detail['repairs'])
+        self.assertNotIn(str(token),json.dumps(trace))
+
+    def test_accepted_model_plan_keeps_proposal_review_audit_without_code_context(self):
+        token=UUID(verification.claim(self.session)['token'])
+        answers=[]
+        for case in PLAN['cases']:answers += [proposal(case),review(case)]
+        with patch.object(code_model,'request_json',side_effect=answers):manifest=verification.prepare(self.session,token)
+        self.assertEqual(manifest['plan'],PLAN)
+        trace=verification.detail(self.project,self.generation,self.session)['attempts'][0]['planning_trace']
+        self.assertEqual(len(trace),6)
+        self.assertTrue(all(e['elapsed_seconds']>=0 for e in trace))
+        self.assertFalse(any('files' in e['payload'] for e in trace))
+
+
+if __name__=='__main__':unittest.main()

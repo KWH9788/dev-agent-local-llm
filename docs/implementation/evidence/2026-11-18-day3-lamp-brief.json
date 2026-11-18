@@ -1,0 +1,19 @@
+{
+  "classification": "Additional developer-observed case, frozen before generation after quiz/settings planning holds. Does not replace or resolve those failures; not blind evaluation.",
+  "lamp": {
+    "purpose": "Simple public in-memory lamp control in an English browser UI",
+    "roles": [{"name": "User", "permissions": ["Use without an account, login or key"]}],
+    "in_scope": ["One screen with explicit On and Off buttons and visible state"],
+    "out_of_scope": ["Storage", "External API", "Accounts", "Physical device control"],
+    "open_questions": [],
+    "requirements": [{
+      "title": "Idempotent lamp state",
+      "description": "Show two always enabled buttons named On and Off. Show the visible lamp state in a text region with accessible label Lamp state. Its exact text is OFF initially. Clicking On sets it to ON, clicking Off sets it to OFF. Repeatedly setting the same state is allowed and has no extra effect. State is in memory only. No authentication is required.",
+      "scenarios": [
+        {"kind": "normal", "steps": ["Open the screen", "Click On", "Click Off"], "expected": "The visible Lamp state text is OFF initially, ON after On, and OFF after Off. Both buttons remain enabled throughout."},
+        {"kind": "exception", "steps": ["Open the screen and click Off twice", "Click On twice"], "expected": "Repeated Off keeps Lamp state OFF. Repeated On keeps Lamp state ON. Both buttons remain enabled; redundant commands are accepted."},
+        {"kind": "permission", "steps": ["Open without credentials and click On"], "expected": "A user with no credentials can open the screen and set the visible Lamp state to ON."}
+      ]
+    }]
+  }
+}

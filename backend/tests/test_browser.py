@@ -1,0 +1,174 @@
+import base64
+import copy
+import hashlib
+import unittest
+from unittest.mock import patch
+
+from dev_agent import browser_interface,browser_model,browser_plan,code_model,model,verification_plan
+from browser_fixture import PLAN,IMPLEMENTATION,document,proposal,review
+
+PNG=base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZlS8AAAAASUVORK5CYII=')
+
+
+def observations(plan=PLAN):
+    return {'cases':[{'id':case['id'],'responses':[{'op':s['op'],'actual':s['value'] if s['op']=='expect' else None,
+        'error':'','count':1,'box':{'x':0,'y':0,'width':100,'height':20}} for s in case['steps']], 'console_errors':[],
+        'screenshot':{'png_base64':base64.b64encode(PNG).decode(),'sha256':hashlib.sha256(PNG).hexdigest()}}
+        for case in plan['cases']]}
+
+
+class BrowserPlanTests(unittest.TestCase):
+    def test_structured_review_requires_every_procedure_and_real_assertion_references(self):
+        case=PLAN['cases'][0];source=proposal(case)
+        browser_model.validate_review(review(case),source)
+        for mutate in (lambda r:r['procedures'].pop(),
+                       lambda r:r['procedures'][0].update(checked_steps=[]),
+                       lambda r:r['procedures'][0].update(checked_steps=[999]),
+                       lambda r:r['procedures'][1].update(checked_steps=[1]),
+                       lambda r:r['procedures'][0].update(status='missing',reason='No problem'),
+                       lambda r:r['procedures'][0].update(status='contradictory')):
+            bad=review(case);mutate(bad)
+            with self.assertRaises(ValueError):browser_model.validate_review(bad,source)
+
+    def test_interface_snapshot_is_version_bound_and_not_an_expected_result(self):
+        snapshot={'schema_version':1,'generation_id':'generation','files_sha256':{'app.py':'sha'},
+            'controls':[{'role':'textbox','tag':'input','input_type':'text','aria_label':'','label':'Entry:','visible_text':''}],
+            'named_regions':[{'tag':'output','aria_label':'Result','declared_role':''}],
+            'errors':['private diagnostic: observed output'],'truncated':False}
+        bound=browser_interface.validate(snapshot,{'id':'generation','files_sha256':{'app.py':'sha'}})
+        context=browser_interface.model_context(bound)
+        self.assertNotIn('errors',context)
+        self.assertNotIn('files_sha256',context)
+        for wrong in ({'id':'other','files_sha256':{'app.py':'sha'}},{'id':'generation','files_sha256':{'app.py':'changed'}}):
+            with self.assertRaises(ValueError):browser_interface.validate(snapshot,wrong)
+        invalid=copy.deepcopy(snapshot);invalid['controls'][0]['value']='must not cross boundary'
+        with self.assertRaises(ValueError):browser_interface.validate(invalid,{'id':'generation','files_sha256':{'app.py':'sha'}})
+        answers=[]
+        for case in PLAN['cases']:answers += [proposal(case),review(case)]
+        with patch.object(code_model,'request_json',side_effect=answers) as client:
+            self.assertEqual(browser_model.generate(document(),ui_interface=context),PLAN)
+        for call in client.call_args_list:
+            self.assertEqual(call.args[1]['ui_interface'],context)
+            self.assertEqual(call.args[1]['document']['content']['requirements'][0]['scenarios'],
+                [{k:v for k,v in call.args[1]['scenario'].items() if k!='requirement_id'}])
+            self.assertNotIn('files',call.args[1])
+
+    def test_standard_role_schema_and_name_prohibited_roles(self):
+        browser_plan.RoleTarget(by='role',value='searchbox',name='Search')
+        browser_plan.UnnamedTarget(by='role',value='paragraph')
+        browser_plan.TextTarget(by='label',value='Notice area')
+        browser_plan.CheckableTarget(by='role',value='radio',checked=True)
+        with self.assertRaises(ValueError):browser_plan.RoleTarget(by='role',value='button',checked=True)
+        with self.assertRaises(ValueError):browser_plan.ButtonTarget(by='role',value='button')
+        with self.assertRaises(ValueError):browser_plan.Expect(op='expect',target={'by':'role','value':'button','name':'Action'},property='checked',value=True)
+        with self.assertRaises(ValueError):browser_plan.Fill(op='fill',target={'by':'role','value':'button','name':'Action'},value='text')
+        with self.assertRaises(ValueError):browser_plan.RoleTarget(by='role',value='paragraph',name='Notice area')
+        with self.assertRaises(ValueError):browser_plan.UnnamedTarget(by='role',value='paragraph',name='Notice area')
+        schema=browser_plan.Case.model_json_schema()
+        self.assertIn('searchbox',schema['$defs']['RoleTarget']['properties']['value']['enum'])
+        self.assertNotIn('name',schema['$defs']['UnnamedTarget']['properties'])
+
+    def test_interface_and_coverage_are_bound_to_every_approved_step(self):
+        self.assertEqual(verification_plan.validate(PLAN,document(),IMPLEMENTATION),PLAN)
+        for change in (lambda p:p['cases'].pop(), lambda p:p['cases'][0]['coverage'].pop(),
+                       lambda p:p['cases'][0]['coverage'][0].update(step_indices=[99]),
+                       lambda p:p['cases'][0]['coverage'][0].update(step_indices=[3])):
+            bad=copy.deepcopy(PLAN);change(bad)
+            with self.assertRaises(ValueError):verification_plan.validate(bad,document(),IMPLEMENTATION)
+        with self.assertRaises(ValueError):verification_plan.validate(PLAN,document(),{'runtime':'python-3.12-stdlib','reason':'API'})
+        with self.assertRaises(ValueError):verification_plan.validate({'schema_version':1,'cases':[]},document(),IMPLEMENTATION)
+
+    def test_no_arbitrary_programs_urls_selectors_or_weak_expected_types(self):
+        for step in ({'op':'evaluate','code':'return true'}, {'op':'goto','url':'https://example.com'},
+                     {'op':'click','target':{'by':'css','value':'*'}},
+                     {'op':'expect','target':{'by':'role','value':'button'},'property':'count','value':True},
+                     {'op':'expect','target':{'by':'role','value':'heading'},'property':'text','value':1}):
+            bad=copy.deepcopy(PLAN);bad['cases'][0]['steps'][0]=step
+            with self.assertRaises(ValueError):verification_plan.validate(bad,document())
+
+    def test_public_permissions_and_restricted_direct_api_denial(self):
+        public=document();public['content']['requirements'][0]['scenarios'][2]['expected']='Public screen can display the number 401 without credentials'
+        verification_plan.validate(PLAN,public)
+        doc=document();doc['content']['requirements'][0]['scenarios'][2]['expected']='HTTP 403 forbidden for anonymous callers'
+        with self.assertRaises(ValueError):verification_plan.validate(PLAN,doc)
+        plan=copy.deepcopy(PLAN);case=plan['cases'][2];case['access']='restricted'
+        with self.assertRaises(ValueError):verification_plan.validate(plan,doc)
+        case['steps'].append({'op':'http','request':{'method':'GET','path':'/restricted','headers':{},'body':None,
+            'expected':{'status':403,'content_type':'application/json','format':'json','body':{'error':'forbidden'}}}})
+        case['coverage'][0]['step_indices'].append(3)
+        normalized=verification_plan.validate(plan,doc)
+        self.assertEqual(verification_plan.validate(normalized,doc),normalized)
+        self.assertIn('body',normalized['cases'][2]['steps'][-1]['request'])
+        self.assertIsNone(normalized['cases'][2]['steps'][-1]['request']['body'])
+        case['steps'][-1]['request']['path']='http://other.example/'
+        with self.assertRaises(ValueError):verification_plan.validate(plan,doc)
+
+    def test_server_recomputes_values_console_failures_missing_actions_and_screenshot_hash(self):
+        self.assertTrue(all(r['passed'] for r in verification_plan.evaluate(PLAN,observations())))
+        bad=observations();bad['cases'][0]['responses'][4]['actual']='999'
+        self.assertFalse(verification_plan.evaluate(PLAN,bad)[0]['passed'])
+        bad=observations();bad['cases'][0]['console_errors']=['Uncaught TypeError']
+        self.assertFalse(verification_plan.evaluate(PLAN,bad)[0]['passed'])
+        bad=observations();bad['cases'][0]['responses'][0]['box']=None
+        self.assertFalse(verification_plan.evaluate(PLAN,bad)[0]['passed'])
+        empty=observations();empty['cases'][1]['responses'][-1]['box']=None
+        self.assertTrue(verification_plan.evaluate(PLAN,empty)[1]['passed'])
+        bad=observations();bad['cases'][0]['responses'][0]['error']='Observation timeout'
+        self.assertFalse(verification_plan.evaluate(PLAN,bad)[0]['passed'])
+        for change in (lambda p:p['cases'][0]['responses'].pop(),
+                       lambda p:p['cases'][0]['responses'][0].update(passed=True),
+                       lambda p:p['cases'][0]['screenshot'].update(sha256='old')):
+            bad=observations();change(bad)
+            with self.assertRaises(ValueError):verification_plan.evaluate(PLAN,bad)
+
+    def test_generated_case_and_review_use_approval_only_and_keep_feedback(self):
+        answers=[]
+        for case in PLAN['cases']:answers += [proposal(case),review(case)]
+        with patch.object(code_model,'request_json',side_effect=answers) as client:
+            self.assertEqual(browser_model.generate(document()),PLAN)
+        for call in client.call_args_list:
+            self.assertEqual(call.args[1]['document']['content']['requirements'][0]['scenarios'],
+                [{k:v for k,v in call.args[1]['scenario'].items() if k!='requirement_id'}])
+            self.assertNotIn('files',call.args[1]);self.assertNotIn('implementation',call.args[1])
+        reviewed=client.call_args_list[1].args[1]['case']['procedures']
+        self.assertEqual([s for block in reviewed for s in block['steps']],PLAN['cases'][0]['steps'])
+        self.assertNotIn('observations',reviewed[0])
+        ordinary=client.call_args_list[0].kwargs['schema']
+        restricted=client.call_args_list[4].kwargs['schema']
+        self.assertNotIn('access',ordinary['anyOf'][0]['properties'])
+        self.assertIn('access',restricted['anyOf'][0]['required'])
+        self.assertEqual(restricted['anyOf'][0]['properties']['access']['enum'],['public','restricted'])
+        checked=next(s for s in ordinary['$defs']['Expect']['anyOf'] if s['properties']['property']['enum']==['checked'])
+        self.assertEqual(checked['properties']['value']['type'],'boolean')
+        self.assertEqual(checked['properties']['target'],{'$ref':'#/$defs/CheckableTarget'})
+        rejected=[proposal(PLAN['cases'][0]),review(PLAN['cases'][0],'missing','The approved reset state is not covered')]*2
+        with patch.object(code_model,'request_json',side_effect=rejected) as client:
+            with self.assertRaises(model.ModelError):browser_model.generate(document())
+            self.assertIsNotNone(client.call_args_list[2].args[1]['previous_proposal'])
+        with patch.object(code_model,'request_json',return_value={'error':'Unsupported device input'}):
+            with self.assertRaises(model.ModelError):browser_model.generate(document())
+
+    def test_procedure_compiler_preserves_obligations_without_model_selected_ordinals(self):
+        case=PLAN['cases'][0];scenario=verification_plan.scenarios(document())[case['id']]
+        self.assertEqual(browser_model.compile_case(proposal(case),case['id'],scenario),case)
+        wrong=proposal(case);wrong['procedures'][1]['steps'][-1]['value']='999'
+        compiled=browser_model.compile_case(wrong,case['id'],scenario)
+        self.assertEqual(compiled['steps'][6]['value'],'999')
+        for change in (lambda p:p['procedures'].pop(),
+                       lambda p:p['procedures'][0].update(source_step=99),
+                       lambda p:p['procedures'][0].update(steps=[]),
+                       lambda p:p['procedures'][0].update(steps=[{'op':'click'}])):
+            bad=proposal(case);change(bad)
+            with self.assertRaises(ValueError):browser_model.compile_case(bad,case['id'],scenario)
+
+    def test_symbolic_text_samples_preserve_plan_and_enforce_approved_lengths(self):
+        plan=copy.deepcopy(PLAN);plan['cases'][0]['steps'][2]['value']={'$sample_text':17}
+        doc=document();doc['content']['requirements'][0]['scenarios'][0]['steps'][1]='Fill 17 characters'
+        verification_plan.validate(plan,doc)
+        self.assertEqual(len(browser_plan.concrete(plan['cases'][0])['steps'][2]['value']),17)
+        self.assertIsInstance(plan['cases'][0]['steps'][2]['value'],dict)
+        doc['content']['requirements'][0]['scenarios'][0]['steps'][1]='Fill 18 characters'
+        with self.assertRaises(ValueError):verification_plan.validate(plan,doc)
+
+
+if __name__=='__main__':unittest.main()

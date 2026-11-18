@@ -30,7 +30,14 @@ trap 'exit 130' INT TERM
 if [[ "$action" == repair ]]; then
   timeout --kill-after=10s 660s "${cli[@]}" repair "$session" "$token" > "$output/repair.json"
 else
-  timeout --kill-after=10s 660s "${cli[@]}" prepare "$session" "$token" > "$output/manifest.json"
+  timeout 15s "${cli[@]}" interface-source "$session" "$token" > "$output/interface-source.json"
+  interface=$(python3 -c 'import json,sys; print((json.load(sys.stdin).get("implementation") or {}).get("interface",""))' < "$output/interface-source.json")
+  if [[ "$interface" == browser-ui || "$interface" == browser-static ]]; then
+    timeout --kill-after=10s 180s bash scripts/run-ui-interface.sh "$output/interface-source.json" "$output/interface" > "$output/interface.json"
+    timeout --kill-after=10s 660s "${compose[@]}" exec -T backend python -m dev_agent.verification prepare-ui "$session" "$token" < "$output/interface.json" > "$output/manifest.json"
+  else
+    timeout --kill-after=10s 660s "${cli[@]}" prepare "$session" "$token" > "$output/manifest.json"
+  fi
   timeout 15s "${cli[@]}" execution-input "$session" "$token" > "$output/generation.json"
   set +e
   timeout --kill-after=10s 240s bash scripts/run-generated.sh "$output/generation.json" "$output/execution" > "$output/execution.log" 2>&1
@@ -38,8 +45,12 @@ else
   set -e
   # A broken build/startup cannot serve HTTP. Preserve that failure before trying an observer.
   execution_stage=$(cat "$output/execution/stage.txt" 2>/dev/null || true)
+  observer_limit=180
+  if [[ $(python3 -c 'import json,sys; print(json.load(sys.stdin)["plan"]["schema_version"])' < "$output/manifest.json") == 5 ]]; then
+    observer_limit=420
+  fi
   if [[ $execution_code == 0 || ( $execution_code == 1 && $execution_stage == tests ) ]]; then
-    if ! timeout --kill-after=10s 180s bash scripts/run-verification.sh "$output/manifest.json" "$output/runner" > "$output/observations.json"; then
+    if ! timeout --kill-after=10s "${observer_limit}s" bash scripts/run-verification.sh "$output/manifest.json" "$output/runner" > "$output/observations.json"; then
       rm -f "$output/observations.json"
       # A genuine build/test failure still needs repair if the observer could not run.
       [[ $execution_code != 0 ]] || exit 1

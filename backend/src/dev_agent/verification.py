@@ -43,6 +43,7 @@ def initialize(db):
         generation_id uuid NOT NULL REFERENCES code_generation(id) ON DELETE CASCADE,
         issue_counts jsonb NOT NULL, status text NOT NULL DEFAULT 'pending', error text,
         created_at timestamptz NOT NULL DEFAULT now(), finished_at timestamptz)""")
+    db.execute("ALTER TABLE verification_attempt ADD COLUMN IF NOT EXISTS planning_trace jsonb NOT NULL DEFAULT '[]'")
 
 
 def recover(db):
@@ -54,6 +55,9 @@ def recover(db):
         WHERE r.generation_id=g.id AND r.status='pending' AND s.status='held' AND g.status='pending'""")
     db.execute("""UPDATE verification_attempt a SET status='held', log=COALESCE(a.log,''), finished_at=now()
         FROM verification_session s WHERE s.id=a.session_id AND s.status='held' AND a.status='pending'""")
+    db.execute("""UPDATE execution_run e SET status='failed',error='verification_interrupted',finished_at=clock_timestamp()
+        FROM verification_session s WHERE s.status='held' AND e.status='running'
+        AND e.token=s.token AND e.generation_id=s.current_generation_id""")
     db.execute("""UPDATE verification_repair r SET status='failed', error='interrupted', finished_at=now()
         FROM verification_session s WHERE s.id=r.session_id AND s.status='held' AND r.status='pending'""")
 
@@ -84,7 +88,7 @@ def previous_plan(db, source):
         ORDER BY s.created_at""", (source['document_id'],)).fetchall()
     for candidate in candidates:
         try:
-            verification_plan.validate(candidate['plan'], source['document'])
+            verification_plan.validate(candidate['plan'], source['document'], source['implementation'])
         except ValueError:
             continue
         return candidate
@@ -140,7 +144,7 @@ def detail(project_id: int, generation_id: UUID, session_id: UUID):
         try:
             source = current(db, project_id, row["current_generation_id"])
             if row["plan"] is not None:
-                verification_plan.validate(row["plan"], source["document"])
+                verification_plan.validate(row["plan"], source["document"], source['implementation'])
             result["current"] = True
         except (HTTPException, ValueError):
             result["current"] = False
@@ -231,19 +235,46 @@ def claim(session_id):
             db.execute("SELECT pg_advisory_unlock(%s)", (interview.LOCK,))
 
 
-def prepare(session_id, token):
+def interface_source(session_id,token):
+    with interview.connection() as db,db.transaction():
+        _,source=claimed(db,session_id,token,'running')
+        return source
+
+
+def prepare(session_id, token, ui_snapshot=None):
     with interview.connection() as db, db.transaction():
         row, source = claimed(db, session_id, token, "running")
         plan = row["plan"]
+    snapshot=None
+    if ui_snapshot is not None:
+        from dev_agent import browser_interface
+        if (source['implementation'] or {}).get('interface') not in ('browser-ui','browser-static'):
+            raise ValueError('Interface discovery is only supported for UI generations')
+        snapshot=browser_interface.validate(ui_snapshot,source)
     if plan is None:
-        plan = verification_model.generate(source["document"])
-    plan = verification_plan.validate(plan, source["document"])
+        interface=(source['implementation'] or {}).get('interface')
+        def audit(event):
+            payload=json.dumps(event['payload'],ensure_ascii=False)
+            if len(payload.encode())>32768:
+                event={**event,'payload':{'sha256':hashlib.sha256(payload.encode()).hexdigest(),
+                    'truncated':True,'preview':payload[:8000]}}
+            event=json.loads(json.dumps(event,ensure_ascii=False).replace('\\u0000','\\\\0'))
+            with interview.connection() as db,db.transaction():
+                active,_=claimed(db,session_id,token,'running')
+                trace=db.execute('SELECT planning_trace FROM verification_attempt WHERE id=%s FOR UPDATE',(active['work_id'],)).fetchone()['planning_trace']
+                db.execute('UPDATE verification_attempt SET planning_trace=%s WHERE id=%s',
+                           (Jsonb((trace+[event])[-20:]),active['work_id']))
+        if snapshot is not None:
+            audit({'stage':'interface','payload':snapshot})
+        options={'ui_interface':browser_interface.model_context(snapshot)} if snapshot is not None else {}
+        plan = verification_model.generate(source["document"],interface=interface,audit=audit,**options) if interface in ('browser-ui','browser-static') else verification_model.generate(source['document'])
+    plan = verification_plan.validate(plan, source["document"],source['implementation'])
     with interview.connection() as db, db.transaction():
         row, source = claimed(db, session_id, token, "running")
         if row["plan"] is not None and row["plan"] != plan:
             raise ValueError("Verification criteria are immutable")
         fingerprint = verification_plan.digest(plan)
-        db.execute("UPDATE verification_session SET plan=%s,plan_sha256=%s WHERE id=%s", (Jsonb(plan), fingerprint, session_id))
+        db.execute("UPDATE verification_session SET plan=%s,plan_sha256=%s,lease_until=clock_timestamp()+interval '20 minutes' WHERE id=%s", (Jsonb(plan), fingerprint, session_id))
         db.execute("UPDATE verification_attempt SET plan_sha256=%s WHERE id=%s", (fingerprint, row["work_id"]))
         return {"generation": source, "plan": plan, "plan_sha256": fingerprint,
                 "attempt_id": str(row["work_id"]), "session_id": str(session_id)}
@@ -262,8 +293,13 @@ def finish_in_database(db, session_id, token, evidence, *, execution_defect=None
             or not row["plan"] or type(evidence["exit_code"]) is not int or not 0 <= evidence["exit_code"] <= 255
             or not isinstance(evidence["log"], str) or len(evidence["log"].encode()) > 1048576):
         raise ValueError("Execution evidence does not match the claimed code and test versions")
-    verification_plan.validate(row["plan"], source["document"])
+    verification_plan.validate(row["plan"], source["document"],source['implementation'])
     results = verification_plan.evaluate(row["plan"], evidence["observations"])
+    incomplete = row['plan']['schema_version']==5 and any(
+        not result['passed'] and any(response['error'] and
+            (step['op'] not in ('expect','http') or (step['op']=='expect' and response['count']!=1))
+            for step,response in zip(case['steps'],result['responses']))
+        for case,result in zip(row['plan']['cases'],results))
     passed = evidence["exit_code"] == 0 and all(item["passed"] for item in results)
     source_scenarios = verification_plan.scenarios(source["document"])
     for case, result in zip(row["plan"]["cases"], results):
@@ -277,8 +313,11 @@ def finish_in_database(db, session_id, token, evidence, *, execution_defect=None
                   "document_id": str(source["document_id"]), "document_version": source["document_version"],
                   "generation_id": str(source["id"]), "files_sha256": source["files_sha256"],
                   "test_version": row["plan_sha256"], "attempt_id": str(row["work_id"]),
-                  "reproduction": verification_plan.materialize_case(case, sampled=row["plan"]["schema_version"] >= 2)["steps"],
+                  "reproduction": case['steps'] if row['plan']['schema_version']==5 else verification_plan.materialize_case(case, sampled=row["plan"]["schema_version"] >= 2)["steps"],
                   "actual": result["responses"], "exit_code": evidence["exit_code"], "execution_log_attempt_id": str(row["work_id"])}
+        if row['plan']['schema_version']==5:
+            report['console_errors']=result['console_errors']
+            report['screenshot_sha256']=result['screenshot']['sha256']
         result["defect"] = report
         db.execute("""INSERT INTO verification_issue(document_id,scenario_id,report) VALUES (%s,%s,%s)
             ON CONFLICT(document_id,scenario_id) DO UPDATE SET report=excluded.report,resolved=false""",
@@ -290,9 +329,11 @@ def finish_in_database(db, session_id, token, evidence, *, execution_defect=None
     exhausted = db.execute("""SELECT 1 FROM verification_issue WHERE document_id=%s AND scenario_id=ANY(%s)
         AND attempts>=3""", (source["document_id"], failed_ids)).fetchone()
     exhausted = exhausted or execution_exhausted
-    status = "passed" if passed else "held" if exhausted or not failed_ids else "repair_queued"
-    error = None if passed or status == "repair_queued" else "repair_limit" if exhausted else "runner_failed"
+    incomplete = incomplete and execution_defect is None
+    status = "passed" if passed else "held" if exhausted or not failed_ids or incomplete else "repair_queued"
+    error = None if passed or status == "repair_queued" else "repair_limit" if exhausted else 'observation_incomplete' if incomplete else "runner_failed"
     help_text = None if status != "held" else "결함과 수정 기록을 검토하세요. 동일 문제의 추가 자동 수정은 차단되며 운영자 도움이 필요합니다."
+    if incomplete:help_text='화면 대상 연결 또는 조작을 완료하지 못했습니다. 검사 계획 오류와 앱 결함을 구분해야 하므로 코드 자동 수정을 보류했습니다. 승인 조건과 관측 기록을 유지합니다.'
     db.execute("""UPDATE verification_attempt SET status=%s,results=%s,log=%s,exit_code=%s,finished_at=now() WHERE id=%s""",
                ("passed" if passed else "failed", Jsonb(results), evidence["log"].replace("\x00", "\\0"),
                 execution_defect["exit_code"] if execution_defect else evidence["exit_code"], row["work_id"]))
@@ -311,6 +352,8 @@ def repair(session_id, token):
                                                       [item["report"] for item in defects])
     if artifacts.validate(files, implementation) != artifacts.validate(source["files"], source["implementation"]):
         raise ValueError("A repair cannot change the execution runtime")
+    if (implementation or {}).get('interface')!=(source['implementation'] or {}).get('interface'):
+        raise ValueError('A repair cannot replace the application interface')
     if files == source["files"]:
         raise ValueError("Repair returned unchanged files; inspect the failure before retrying")
     digests = {name: hashlib.sha256(text.encode()).hexdigest() for name, text in files.items()}
@@ -365,6 +408,12 @@ def main():
         try:
             if action == "prepare":
                 result = prepare(session_id, token)
+            elif action == 'interface-source':
+                result = interface_source(session_id,token)
+            elif action == 'prepare-ui':
+                raw=sys.stdin.buffer.read(150_001)
+                if len(raw)>150_000:raise ValueError('Interface snapshot is too large')
+                result=prepare(session_id,token,json.loads(raw))
             elif action == 'execution-input':
                 from dev_agent import execution_feedback
                 result = execution_feedback.begin(session_id, token)
