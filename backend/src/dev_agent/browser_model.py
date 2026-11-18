@@ -315,10 +315,12 @@ def validate_throughout(condition,proposal):
     if any(s['op']!='expect' for s in templates):raise ValueError('Throughout conditions require constant UI observations')
     boundaries=[i for i,s in enumerate(steps) if s['op']!='expect']
     intervals=list(zip([-1]+boundaries,boundaries+[len(steps)]))
+    def observation_key(step):
+        return verification_plan.digest(browser_plan.Expect.model_validate(step).model_dump())
     for template in templates:
-        key=verification_plan.digest(template)
+        key=observation_key(template)
         missing=[i for i,(start,end) in enumerate(intervals) if not any(
-            verification_plan.digest(s)==key for s in steps[start+1:end])]
+            observation_key(s)==key for s in steps[start+1:end])]
         if missing:raise ValueError(f'Throughout condition {condition["condition_index"]} lacks the same observation in initial/after-action intervals {missing}')
 
 

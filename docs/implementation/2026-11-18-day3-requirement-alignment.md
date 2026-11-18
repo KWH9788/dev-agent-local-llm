@@ -36,7 +36,7 @@ v5는 잘못된 exact text 계획을 실행 전에 보류했지만 램프의 지
 
 ### 최종 확인
 
-- macOS Docker29.4.2·Compose5.1.3 전용 `interview-test-day3`에서 `python -m unittest discover -s tests -p 'test_*.py'` 전체140개·17.571초·종료0. 지속 관측 구간, 초기 이름 후보, exact text 모순, 구획/참조 누락, 보완 후 나머지 시나리오 진행과 기존 DB·승인·수정 제한을 포함한다. 이후 변경은 HTTP 모형 응답의 새 계약 확인과 문서/감사기이며 전체 연결은 필수 CI로 확인한다.
+- macOS Docker29.4.2·Compose5.1.3 전용 `interview-test-day3`에서 `python -m unittest discover -s tests -p 'test_*.py'` 전체140개·17.746초·종료0. 지속 관측 구간, 초기 이름 후보, exact text 모순, 구획/참조 누락, 보완 후 나머지 시나리오 진행과 기존 DB·승인·수정 제한을 포함한다. HTTP 모형 응답도 새 계약을 확인한다. 최종 지속 관측 비교는 생략/명시 null을 같은 스키마 값으로 정규화한다. 원래 실제 램프 제안·검토3건을 DGX 안에서 최종 코드로 재판정해 같은 계획/해시를 확인했으며 모델을 재호출하지 않았다. 의미 누락 판정은 바뀌지 않는다. 전체 연결은 필수 CI로 확인한다.
 - Docker frontend 빌드의9개 검사·빌드 성공. `COMPOSE_PROJECT_NAME=interview-test-day3 POSTGRES_PASSWORD=local-test-only BROWSER_TEST_EVIDENCE=/tmp/day3-alignment-browser-v3 python3 tests/e2e/browser_docker.py`의 실제 Python/Node Chromium14개가 정상·결함·대상 경계를 모두 예상대로 판별했다. 이후 브라우저 실행기 변경은 없다.
 - 같은 정상 앱·같은 새 계획으로 이전 브라우저 실행기만 바꿔 실행하면6·7·8번째 조작/관측 오류, 현재 실행기는0개다. 같은 PNG 해시라도 실행 판정은 다를 수 있어 화면만으로 성공을 판정하지 않았다. 이전 스키마 변수 충돌도 컨테이너 메모리에서 재현해 UnboundLocalError, 현재 코드는 같은 보완 회귀 통과를 확인했다.
 - 실제 지정 Qwen 추론은 기존 램프/설정 패널 소스·승인본을 재사용한 직접 제품 계획/격리 실행 경로다. [12건 요약](evidence/2026-11-18-day3-alignment-summary.json)과 [독립 개발 감사기](../../tests/e2e/day3_alignment_audit.py)에6개 개발 프로토콜의 성공·보류·미실행을 전부 남겼다. 앱 소스 해시는 모든 버전에서 같으며 새 앱 생성 성공률·웹 전체 실기·블라인드 평가로 주장하지 않는다. 원시 자료는 같은 DGX에 보존했다. 모델 호출 전 입력 경로 오류와 오래된 검사 이미지로 번들 거부된 환경 오류도 별도 로그에 보존했다.

@@ -25,6 +25,8 @@ class BrowserPlanTests(unittest.TestCase):
                               {'source_step':2,'steps':[action,copy.deepcopy(observed)]}]}
         condition={'condition_index':1,'observations':[{'source_step':1,'step_index':1}]}
         browser_model.validate_throughout(condition,source)
+        source['procedures'][0]['steps'][2]['target']['bind']=None
+        browser_model.validate_throughout(condition,source)
         for block,index in ((0,0),(0,2),(1,1)):
             missing=copy.deepcopy(source);missing['procedures'][block]['steps'][index]['value']=False
             with self.assertRaisesRegex(ValueError,'intervals'):browser_model.validate_throughout(condition,missing)
