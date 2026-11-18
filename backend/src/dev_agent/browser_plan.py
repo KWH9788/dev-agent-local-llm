@@ -92,7 +92,7 @@ Operation=Annotated[Click | Fill | Select | Press | Expect | Http,Field(discrimi
 
 class Coverage(Strict):
     source_step: int = Field(ge=1)
-    step_indices: list[int] = Field(min_length=1,max_length=40)
+    step_indices: list[Annotated[int,Field(ge=1,le=40)]] = Field(min_length=1,max_length=40)
     rationale: str = Field(min_length=1,max_length=2000)
 
 

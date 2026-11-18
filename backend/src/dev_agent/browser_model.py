@@ -48,6 +48,16 @@ def generate(document):
     cases=[]
     schema=browser_plan.Case.model_json_schema()
     definitions=schema.pop('$defs')
+    expected=definitions['Expect']
+    variants=[]
+    for properties,value_type in ((['text','value'],'string'),(['visible','enabled','checked'],'boolean'),(['count'],'integer')):
+        variant=copy.deepcopy(expected)
+        variant['properties']['property']={'type':'string','enum':properties}
+        variant['properties']['value']={'type':value_type}
+        if value_type=='string':variant['properties']['value']['maxLength']=8192
+        if value_type=='integer':variant['properties']['value'].update(minimum=0,maximum=1000)
+        variants.append(variant)
+    definitions['Expect']={'anyOf':variants}
     error={'type':'object','properties':{'error':{'type':'string','minLength':1}},
            'required':['error'],'additionalProperties':False}
     review_schema={'type':'object','properties':{'issues':{'type':'array','maxItems':30,
@@ -56,8 +66,17 @@ def generate(document):
         for identifier,scenario in verification_plan.scenarios(document).items():
             focused=copy.deepcopy(schema)
             focused['properties']['id']={'type':'string','const':identifier}
-            focused['properties']['coverage'].update(minItems=len(scenario['steps']),maxItems=len(scenario['steps']))
-            if scenario['kind']=='permission':focused['required'].append('access')
+            entries=[]
+            for i in range(1,len(scenario['steps'])+1):
+                entry=copy.deepcopy(definitions['Coverage'])
+                entry['properties']['source_step']={'type':'integer','const':i}
+                entries.append(entry)
+            focused['properties']['coverage']={'type':'array','minItems':len(entries),'maxItems':len(entries),
+                                               'prefixItems':entries,'items':False}
+            if scenario['kind']=='permission':
+                focused['required'].append('access')
+                focused['properties']['access']={'type':'string','enum':['public','restricted']}
+            else:focused['properties'].pop('access')
             output={'$defs':definitions,'anyOf':[focused,error]}
             feedback=None
             for attempt in range(2):

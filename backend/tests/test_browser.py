@@ -85,6 +85,12 @@ class BrowserPlanTests(unittest.TestCase):
         for call in client.call_args_list:
             self.assertEqual(call.args[1]['document'],document())
             self.assertNotIn('files',call.args[1]);self.assertNotIn('implementation',call.args[1])
+        ordinary=client.call_args_list[0].kwargs['schema']
+        restricted=client.call_args_list[4].kwargs['schema']
+        self.assertNotIn('access',ordinary['anyOf'][0]['properties'])
+        self.assertIn('access',restricted['anyOf'][0]['required'])
+        self.assertEqual(restricted['anyOf'][0]['properties']['access']['enum'],['public','restricted'])
+        self.assertEqual(ordinary['$defs']['Expect']['anyOf'][1]['properties']['value']['type'],'boolean')
         rejected=[PLAN['cases'][0],{'issues':['The approved reset state is not covered']}]*2
         with patch.object(code_model,'request_json',side_effect=rejected) as client:
             with self.assertRaises(model.ModelError):browser_model.generate(document())
