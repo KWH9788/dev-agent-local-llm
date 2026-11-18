@@ -32,12 +32,23 @@ def manifest(runtime,variant):
                 ['Observe initial screen','Direct unauthenticated API denial','Observe no private mounts in customer process'],1)]}
     js=source['static/js/main.js']
     if variant=='bad-event':js=js.replace('value.textContent=Number(value.textContent)+Number(amount.value);','value.textContent=Number(value.textContent);')
-    elif variant=='dynamic-control':
+    elif variant in ('dynamic-control','bound-control','bound-replaced','bound-ambiguous'):
         js=js.replace("error.textContent='';};", "error.textContent='';document.querySelector('#add').textContent='Added';};",1)
         js=js.replace("amount.value='1';error.textContent='';", "amount.value='1';error.textContent='';document.querySelector('#add').textContent='Add';")
         plan['cases'][0]['steps'][5]['target']['name']='Added'
         doc['content']['requirements'][0]['description']+=' A valid addition renames Add to Added; Reset restores Add.'
         doc['content']['requirements'][0]['scenarios'][0]['steps'][1]='Enter 2 and click Add then Added'
+        if variant!='dynamic-control':
+            plan['cases'][0]['steps'][5]['target']['name']='Add'
+            for step in plan['cases'][0]['steps']:
+                if step.get('target',{}).get('name')=='Add':step['target']['bind']='initial'
+            plan['cases'][0]['steps'].insert(5,{'op':'expect','target':{'by':'role','value':'button','name':'Add','bind':'initial'},
+                'property':'text','value':'Added'})
+            plan['cases'][0]['coverage'][1]['step_indices']=[3,4,5,6,7,8]
+            plan['cases'][0]['coverage'][2]['step_indices']=[9,10,11]
+        if variant=='bound-replaced':js=js.replace("document.querySelector('#add').textContent='Added';",
+            "const old=document.querySelector('#add');const replacement=old.cloneNode(true);replacement.onclick=old.onclick;old.replaceWith(replacement);replacement.textContent='Added';")
+        if variant=='bound-ambiguous':source['static/index.html']=source['static/index.html'].replace('</body>','<button>Add</button></body>')
     elif variant=='hidden-output':source['static/styles/main.css']+='\noutput{display:none}'
     elif variant in ('selection-fixed','selection-broken'):
         source['static/index.html']='''<!doctype html><html><body><h1>Choose a signal</h1>

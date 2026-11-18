@@ -1,5 +1,6 @@
 """Internal interpreter/DB fixtures, never supplied to the product's model context."""
 import copy
+import re
 from dev_agent import code_model
 from ui_fixture import STATIC
 
@@ -22,7 +23,7 @@ def amount(expected):return expect('label','Amount','value',str(expected))
 def fill(text):return action('fill','label','Amount',**{'value':text})
 
 
-PLAN={'schema_version':5,'cases':[
+PLAN={'schema_version':6,'cases':[
     {'id':'REQ-001:1','steps':[value(0),amount(1),fill('2'),click('Add'),value(2),click('Add'),value(4),click('Reset'),value(0),amount(1)],
      'coverage':[{'source_step':1,'step_indices':[1,2],'rationale':'Initial output and amount'},
                  {'source_step':2,'step_indices':[3,4,5,6,7],'rationale':'Both additions change the observed value'},
@@ -73,6 +74,12 @@ def files(broken=False):
 
 
 def review(case,status='covered',reason='Synthetic independent review of the frozen interpreter plan'):
-    return {'procedures':[{'source_step':block['source_step'],'status':status,
+    expected=content()['requirements'][0]['scenarios'][int(case['id'].split(':')[-1])-1]['expected']
+    parts=[part for part in re.split(r'(?<=[.!?;])\s+|\n+',expected) if part.strip()]
+    observations=[{'source_step':block['source_step'],'step_index':i}
+        for block in proposal(case)['procedures'] for i,step in enumerate(block['steps'],1) if step['op'] in ('expect','http')]
+    return {'expected_conditions':[{'condition_index':i,'scope':'specific','status':status,'reason':reason,'observations':observations}
+            for i in range(1,len(parts)+1)],
+        'procedures':[{'source_step':block['source_step'],'status':status,
         'checked_steps':[i for i,step in enumerate(block['steps'],1) if step['op'] in ('expect','http')],
         'reason':reason} for block in proposal(case)['procedures']]}

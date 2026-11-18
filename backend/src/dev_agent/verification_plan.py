@@ -114,7 +114,7 @@ def body_lengths(value):
 
 
 def validate(payload, document, implementation=None):
-    browser=isinstance(payload,dict) and payload.get('schema_version')==5
+    browser=isinstance(payload,dict) and payload.get('schema_version') in (5,6)
     if implementation is not None:
         ui=implementation.get('interface') in ('browser-ui','browser-static')
         if ui!=browser:
@@ -166,7 +166,7 @@ def validate(payload, document, implementation=None):
 
 def evaluate(plan, evidence):
     """Compute outcomes from responses. Never accept a model's pass/fail flag."""
-    if plan['schema_version']==5:
+    if plan['schema_version'] in (5,6):
         from dev_agent import browser_plan
         return browser_plan.evaluate(plan,evidence)
     if not isinstance(evidence, dict) or set(evidence) != {"cases"} or not isinstance(evidence["cases"], list):

@@ -175,7 +175,7 @@ class BrowserStateTests(unittest.TestCase):
         import io,zipfile
         with zipfile.ZipFile(io.BytesIO(delivery.bundle(self.project,self.generation).body)) as archive:
             evidence=json.loads(archive.read('verification.json'))
-            self.assertEqual(evidence['plan']['schema_version'],5)
+            self.assertEqual(evidence['plan']['schema_version'],6)
             self.assertTrue(evidence['attempts'][0]['results'][0]['screenshot']['sha256'])
         delivery.stop_preview(self.project,self.generation,preview['id'])
 

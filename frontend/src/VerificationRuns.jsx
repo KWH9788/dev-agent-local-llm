@@ -54,7 +54,7 @@ export default function VerificationRuns({ projectId, generation, available, dis
       <p role="status">{labels[record.status]}</p>
       {!record.current && <p className="failure">현재 승인본·코드·검사 기준을 충족하는 기록이 아닙니다. 현재 버전의 통과 근거로 사용할 수 없습니다.</p>}
       <p>현재 검사 생성본 {record.current_generation_id} · 검사 버전 {record.plan_sha256 ?? '준비 중'}</p>
-      {record.plan && <p>검사 방식 · {record.plan.schema_version === 5 ? '독립 Chromium 브라우저' : '독립 HTTP 응답'}</p>}
+      {record.plan && <p>검사 방식 · {[5, 6].includes(record.plan.schema_version) ? '독립 Chromium 브라우저' : '독립 HTTP 응답'}</p>}
       {record.help && <p className="failure">{record.help}</p>}
       {record.error && <p className="failure">{record.error}</p>}
       {['queued', 'repair_queued'].includes(record.status) && <>

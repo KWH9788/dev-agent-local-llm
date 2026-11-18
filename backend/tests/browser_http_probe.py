@@ -25,7 +25,7 @@ else:
     root=f"/{fixture['project_id']}/generations/{fixture['generation_id']}/verifications/{fixture['session_id']}"
     row=request(root)
     assert row['status']=='passed',{'status':row['status'],'error':row['error']}
-    assert row['plan']['schema_version']==5 and row['current']
+    assert row['plan']['schema_version']==6 and row['current']
     assert len(row['attempts'])==2 and len(row['repairs'])==1
     assert row['attempts'][0]['plan_sha256']==row['attempts'][1]['plan_sha256']==row['plan_sha256']
     assert {r['id'] for r in row['attempts'][0]['results'] if not r['passed']}=={'REQ-001:1','REQ-001:3'}

@@ -20,6 +20,30 @@ def target(page,spec):
     return page.get_by_text(spec['value'],exact=True)
 
 
+class InitialButton:
+    """Pin one initial DOM node; a rename is allowed, replacement is not silently rebound."""
+    def __init__(self,page,spec):
+        locator=target(page,spec)
+        self.initial_count=locator.count()
+        self.node=locator.element_handle() if self.initial_count==1 else None
+
+    def count(self):
+        if self.node is None:raise ValueError('Initial button must resolve to exactly one DOM element')
+        return 1 if self.node.evaluate('element => element.isConnected') else 0
+
+    def wait_for(self,state):
+        if self.count()!=1:raise ValueError('Initial button is missing, ambiguous or detached')
+        self.node.wait_for_element_state(state)
+
+    def bounding_box(self,timeout=None):return self.node.bounding_box()
+    def inner_text(self,timeout=None):return self.node.inner_text()
+    def is_enabled(self,timeout=None):return self.node.is_enabled()
+
+    def __getattr__(self,name):
+        if self.count()!=1:raise ValueError('Initial button is missing, ambiguous or detached')
+        return getattr(self.node,name)
+
+
 def read(page,locator,spec,prop):
     count=locator.count()
     if prop=='count':return count
@@ -53,6 +77,12 @@ def main():
         try:
             try:page.goto('http://127.0.0.1:8080',timeout=20000)
             except Error as error:errors.append(str(error)[:1000])
+            bound={}
+            for step in case['steps']:
+                spec=step.get('target',{})
+                if spec.get('bind')=='initial':
+                    key=json.dumps(spec,sort_keys=True)
+                    if key not in bound:bound[key]=InitialButton(page,spec)
             for step in case['steps']:
                 row={'op':step['op'],'actual':None,'error':'','count':None,'box':None}
                 locator=None
@@ -60,7 +90,8 @@ def main():
                     op=step['op']
                     if op=='http':row['actual']=observe(step['request'])
                     else:
-                        locator=target(page,step['target'])
+                        spec=step['target']
+                        locator=bound[json.dumps(spec,sort_keys=True)] if spec.get('bind')=='initial' else target(page,spec)
                         if op=='expect':
                             deadline=time.monotonic()+3
                             while True:
@@ -85,7 +116,7 @@ def main():
                         try:
                             row['count']=locator.count()
                             if row['count']==1 and locator.is_visible():row['box']=locator.bounding_box(timeout=500)
-                        except Error as error:
+                        except (Error,ValueError) as error:
                             row['error']=(row['error'] or str(error))[:1000]
                     responses.append(row)
             png=page.screenshot(timeout=10000)

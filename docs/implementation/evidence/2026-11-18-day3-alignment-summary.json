@@ -1,0 +1,1146 @@
+{
+  "classification": "Observed development regressions; not blind evaluation or general success rate",
+  "runs": [
+    {
+      "app": "lamp",
+      "generation_id": "56bd3da4-b1be-48e0-88eb-c1fa6619aa41",
+      "outcome": "accepted_plan",
+      "plan_sha256": "e65d6469de5f847b0008eab166c379a90236a27e19e6a2b008dde955c7fefd23",
+      "elapsed_seconds": 41.989,
+      "model_calls": 6,
+      "protocol_run": "alignment-v1",
+      "protocol_sha256": [
+        "72b5828cf30db3f4b963031ae25096073b9ae3da363d637788409abf83fee296"
+      ],
+      "reviews": [
+        {
+          "scenario_id": "REQ-001:1",
+          "conditions": []
+        },
+        {
+          "scenario_id": "REQ-001:2",
+          "conditions": []
+        },
+        {
+          "scenario_id": "REQ-001:3",
+          "conditions": []
+        }
+      ],
+      "files_sha256": {
+        "app.py": "6c6323b5b72c1d3368a25e3413e95db870e9acabd46c820064ed21969d50885e",
+        "README.md": "4d970f3e1eebc59fa5a96107ec49a9a6cd4ba760778fe20b06e9d1d25ea6344b",
+        "test_app.py": "ffe2ec70c82380a3416cf1c57eb27de813e59a3cc7f69358803e77c5c745431f",
+        "static/main.js": "f958eb01d5588419a7d5ba184c6843e59b8393db7d245ec30cad8f56d38279e7",
+        "static/main.css": "adea817e498959da9dc0e7334a49fe87524497ec6a62ba2a28c9307f886871cb",
+        "static/index.html": "b67154a9095af50d189db4b1ecf32ab1fedfe15a02724053ee11b2bcd21a202c"
+      },
+      "session_id": "ec145b35-3899-4fde-a561-f8801df5fb2f",
+      "attempt_id": "7e0238f9-f176-4c21-ab9a-f90d355ac400",
+      "document_id": "22f889c9-f2f2-4c27-bd2a-8263b4397058",
+      "document_version": 1,
+      "cases": [
+        {
+          "id": "REQ-001:1",
+          "operations": 7,
+          "audit": {
+            "all_approved_actions": true,
+            "state_after_every_action": true,
+            "enabled_initially_and_after_every_action": false
+          },
+          "audit_passed": false,
+          "browser_passed": true,
+          "failed_operation_indices": [],
+          "screenshot_sha256": "5ce5667013ede7c3470bd82ca078cb41ad3e2562cfdc369fd020a6d49442e5f7"
+        },
+        {
+          "id": "REQ-001:2",
+          "operations": 11,
+          "audit": {
+            "all_approved_actions": true,
+            "state_after_every_action": true,
+            "enabled_initially_and_after_every_action": false
+          },
+          "audit_passed": false,
+          "browser_passed": true,
+          "failed_operation_indices": [],
+          "screenshot_sha256": "76a44573e1a6009f0773dc0eccff7c42d6b2fa961f8837a8cb4997fc87c5ce96"
+        },
+        {
+          "id": "REQ-001:3",
+          "operations": 4,
+          "audit": {
+            "public_action_and_state": true
+          },
+          "audit_passed": true,
+          "browser_passed": true,
+          "failed_operation_indices": [],
+          "screenshot_sha256": "76a44573e1a6009f0773dc0eccff7c42d6b2fa961f8837a8cb4997fc87c5ce96"
+        }
+      ],
+      "whole_app_verified": false
+    },
+    {
+      "app": "settings",
+      "generation_id": "80f7ea5c-a6c8-42ec-83c2-8c140e28421c",
+      "outcome": "accepted_plan",
+      "plan_sha256": "eab8ab2cf353f9f417ec656d5ac0ffd8be73eeb8ad97e7e580f320c8a5d7a2f5",
+      "elapsed_seconds": 114.471,
+      "model_calls": 8,
+      "protocol_run": "alignment-v1",
+      "protocol_sha256": [
+        "72b5828cf30db3f4b963031ae25096073b9ae3da363d637788409abf83fee296"
+      ],
+      "reviews": [
+        {
+          "scenario_id": "REQ-001:1",
+          "conditions": []
+        },
+        {
+          "scenario_id": "REQ-001:2",
+          "conditions": []
+        },
+        {
+          "scenario_id": "REQ-001:3",
+          "conditions": []
+        },
+        {
+          "scenario_id": "REQ-001:3",
+          "conditions": []
+        }
+      ],
+      "files_sha256": {
+        "app.py": "6c6323b5b72c1d3368a25e3413e95db870e9acabd46c820064ed21969d50885e",
+        "README.md": "f5e8f5a5c3f2c37687b79feb03d3cae312317ca74d0720573e1688f75a54c696",
+        "test_app.py": "2e6bbea4c22803b09ee27291e7c586cd86f18d7ca9708d8261a3581c2a78767f",
+        "static/main.js": "1eab94bbfe6884fcbd935f237f7a8295e5f3e6c709ee34456e6d486c0b3797da",
+        "static/main.css": "8f857cfbeb8f87a58856e5bf7a8893b3ab90b17e530fa74c609947fd6ed0240d",
+        "static/index.html": "51dd11dafe5f5b246790bc515a2706c058d3b99548f8bca0e4b34f45122a3de0"
+      },
+      "session_id": "c77f68f1-c6fe-481c-a8d9-62a516be5660",
+      "attempt_id": "1fa50fc7-6b74-43e0-8846-28bdc29ec88e",
+      "document_id": "036ff131-2259-4604-9c3b-0d43dedb2816",
+      "document_version": 1,
+      "cases": [
+        {
+          "id": "REQ-001:1",
+          "operations": 14,
+          "audit": {
+            "initial": true,
+            "toggle_both_states": true,
+            "apply_name": true,
+            "reset_all": true
+          },
+          "audit_passed": true,
+          "browser_passed": false,
+          "failed_operation_indices": [
+            5,
+            6,
+            7
+          ],
+          "screenshot_sha256": "bd03601731d38d6733389247db08f7a45fcd2e7777d22fa1fde26d5a86e9f72f"
+        },
+        {
+          "id": "REQ-001:2",
+          "operations": 21,
+          "audit": {
+            "prepare_prior_state": true,
+            "empty_input": true,
+            "empty_preserves_state_and_error": true,
+            "whitespace_input": true,
+            "whitespace_preserves_state_and_error": true,
+            "reset_all_and_error": true
+          },
+          "audit_passed": true,
+          "browser_passed": false,
+          "failed_operation_indices": [
+            6
+          ],
+          "screenshot_sha256": "bd03601731d38d6733389247db08f7a45fcd2e7777d22fa1fde26d5a86e9f72f"
+        },
+        {
+          "id": "REQ-001:3",
+          "operations": 21,
+          "audit": {
+            "public_operations": true
+          },
+          "audit_passed": true,
+          "browser_passed": false,
+          "failed_operation_indices": [
+            7,
+            10,
+            13,
+            16,
+            17
+          ],
+          "screenshot_sha256": "bd03601731d38d6733389247db08f7a45fcd2e7777d22fa1fde26d5a86e9f72f"
+        }
+      ],
+      "whole_app_verified": false
+    },
+    {
+      "app": "lamp",
+      "generation_id": "56bd3da4-b1be-48e0-88eb-c1fa6619aa41",
+      "outcome": "held",
+      "elapsed_seconds": 61.088,
+      "model_calls": 4,
+      "protocol_run": "alignment-v2",
+      "error_category": "invalid_browser_plan",
+      "protocol_sha256": [
+        "9adab44f70fa57e12f55f2843a1829b952594832b61df5ff016f4b0d8741cec6"
+      ],
+      "reviews": [
+        {
+          "scenario_id": "REQ-001:1",
+          "conditions": [
+            {
+              "condition_index": null,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 1
+            },
+            {
+              "condition_index": null,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 1
+            },
+            {
+              "condition_index": null,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 1
+            },
+            {
+              "condition_index": null,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 6
+            }
+          ]
+        },
+        {
+          "scenario_id": "REQ-001:1",
+          "conditions": [
+            {
+              "condition_index": null,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 1
+            },
+            {
+              "condition_index": null,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 1
+            },
+            {
+              "condition_index": null,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 1
+            },
+            {
+              "condition_index": null,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "app": "settings",
+      "generation_id": "80f7ea5c-a6c8-42ec-83c2-8c140e28421c",
+      "outcome": "held",
+      "elapsed_seconds": 80.239,
+      "model_calls": 4,
+      "protocol_run": "alignment-v2",
+      "error_category": "cannot access local variable 'error' where it is not associated with a value",
+      "protocol_sha256": [
+        "9adab44f70fa57e12f55f2843a1829b952594832b61df5ff016f4b0d8741cec6"
+      ],
+      "reviews": [
+        {
+          "scenario_id": "REQ-001:1",
+          "conditions": [
+            {
+              "condition_index": null,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 3
+            },
+            {
+              "condition_index": null,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 2
+            },
+            {
+              "condition_index": null,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 1
+            },
+            {
+              "condition_index": null,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 3
+            }
+          ]
+        },
+        {
+          "scenario_id": "REQ-001:1",
+          "conditions": [
+            {
+              "condition_index": null,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 3
+            },
+            {
+              "condition_index": null,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 2
+            },
+            {
+              "condition_index": null,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 1
+            },
+            {
+              "condition_index": null,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "app": "lamp",
+      "generation_id": "56bd3da4-b1be-48e0-88eb-c1fa6619aa41",
+      "outcome": "held",
+      "elapsed_seconds": 60.507,
+      "model_calls": 4,
+      "protocol_run": "alignment-v3",
+      "error_category": "invalid_browser_plan",
+      "protocol_sha256": [
+        "6165dc345da0eb16212526143085914fc55e466105c4645ebe4c7adbb78a7097"
+      ],
+      "reviews": [
+        {
+          "scenario_id": "REQ-001:1",
+          "conditions": [
+            {
+              "condition_index": null,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 1
+            },
+            {
+              "condition_index": null,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 1
+            },
+            {
+              "condition_index": null,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 1
+            },
+            {
+              "condition_index": null,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 6
+            }
+          ]
+        },
+        {
+          "scenario_id": "REQ-001:1",
+          "conditions": [
+            {
+              "condition_index": null,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 1
+            },
+            {
+              "condition_index": null,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 1
+            },
+            {
+              "condition_index": null,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 1
+            },
+            {
+              "condition_index": null,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "app": "settings",
+      "generation_id": "80f7ea5c-a6c8-42ec-83c2-8c140e28421c",
+      "outcome": "held",
+      "elapsed_seconds": 141.843,
+      "model_calls": 8,
+      "protocol_run": "alignment-v3",
+      "error_category": "invalid_browser_plan",
+      "protocol_sha256": [
+        "6165dc345da0eb16212526143085914fc55e466105c4645ebe4c7adbb78a7097"
+      ],
+      "reviews": [
+        {
+          "scenario_id": "REQ-001:1",
+          "conditions": [
+            {
+              "condition_index": null,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 3
+            },
+            {
+              "condition_index": null,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 2
+            },
+            {
+              "condition_index": null,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 1
+            },
+            {
+              "condition_index": null,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 3
+            }
+          ]
+        },
+        {
+          "scenario_id": "REQ-001:2",
+          "conditions": [
+            {
+              "condition_index": null,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 6
+            },
+            {
+              "condition_index": null,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 4
+            }
+          ]
+        },
+        {
+          "scenario_id": "REQ-001:3",
+          "conditions": [
+            {
+              "condition_index": null,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 4
+            }
+          ]
+        },
+        {
+          "scenario_id": "REQ-001:3",
+          "conditions": [
+            {
+              "condition_index": null,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "app": "lamp",
+      "generation_id": "56bd3da4-b1be-48e0-88eb-c1fa6619aa41",
+      "outcome": "accepted_plan",
+      "plan_sha256": "fb92f0e1f1ea040e19d9c13f9b62051c9bf921034fe07a7cbc27d6cf00845421",
+      "elapsed_seconds": 108.008,
+      "model_calls": 8,
+      "protocol_run": "alignment-v4",
+      "protocol_sha256": [
+        "b34d37e551c3ff873e4c06367ef2ded917928c9c9e853b63550013a1f19001d2"
+      ],
+      "reviews": [
+        {
+          "scenario_id": "REQ-001:1",
+          "conditions": [
+            {
+              "condition_index": 1,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 3
+            },
+            {
+              "condition_index": 2,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 6
+            }
+          ]
+        },
+        {
+          "scenario_id": "REQ-001:2",
+          "conditions": [
+            {
+              "condition_index": 1,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 1
+            },
+            {
+              "condition_index": 2,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 1
+            },
+            {
+              "condition_index": 3,
+              "scope": null,
+              "status": "missing",
+              "reference_count": 0
+            },
+            {
+              "condition_index": 4,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 2
+            }
+          ]
+        },
+        {
+          "scenario_id": "REQ-001:2",
+          "conditions": [
+            {
+              "condition_index": 1,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 2
+            },
+            {
+              "condition_index": 2,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 2
+            },
+            {
+              "condition_index": 3,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 10
+            },
+            {
+              "condition_index": 4,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 2
+            }
+          ]
+        },
+        {
+          "scenario_id": "REQ-001:3",
+          "conditions": [
+            {
+              "condition_index": 1,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 3
+            }
+          ]
+        }
+      ],
+      "files_sha256": {
+        "app.py": "6c6323b5b72c1d3368a25e3413e95db870e9acabd46c820064ed21969d50885e",
+        "README.md": "4d970f3e1eebc59fa5a96107ec49a9a6cd4ba760778fe20b06e9d1d25ea6344b",
+        "test_app.py": "ffe2ec70c82380a3416cf1c57eb27de813e59a3cc7f69358803e77c5c745431f",
+        "static/main.js": "f958eb01d5588419a7d5ba184c6843e59b8393db7d245ec30cad8f56d38279e7",
+        "static/main.css": "adea817e498959da9dc0e7334a49fe87524497ec6a62ba2a28c9307f886871cb",
+        "static/index.html": "b67154a9095af50d189db4b1ecf32ab1fedfe15a02724053ee11b2bcd21a202c"
+      },
+      "session_id": "2333c4b5-3cf9-49a3-9c64-8e376fea6fec",
+      "attempt_id": "6aa9a7b5-8cb0-435a-a85b-4819cd62c7af",
+      "document_id": "22f889c9-f2f2-4c27-bd2a-8263b4397058",
+      "document_version": 1,
+      "cases": [
+        {
+          "id": "REQ-001:1",
+          "operations": 11,
+          "audit": {
+            "all_approved_actions": true,
+            "state_after_every_action": true,
+            "enabled_initially_and_after_every_action": true
+          },
+          "audit_passed": true,
+          "browser_passed": true,
+          "failed_operation_indices": [],
+          "screenshot_sha256": "5ce5667013ede7c3470bd82ca078cb41ad3e2562cfdc369fd020a6d49442e5f7"
+        },
+        {
+          "id": "REQ-001:2",
+          "operations": 20,
+          "audit": {
+            "all_approved_actions": true,
+            "state_after_every_action": true,
+            "enabled_initially_and_after_every_action": true
+          },
+          "audit_passed": true,
+          "browser_passed": true,
+          "failed_operation_indices": [],
+          "screenshot_sha256": "76a44573e1a6009f0773dc0eccff7c42d6b2fa961f8837a8cb4997fc87c5ce96"
+        },
+        {
+          "id": "REQ-001:3",
+          "operations": 4,
+          "audit": {
+            "public_action_and_state": true
+          },
+          "audit_passed": true,
+          "browser_passed": true,
+          "failed_operation_indices": [],
+          "screenshot_sha256": "76a44573e1a6009f0773dc0eccff7c42d6b2fa961f8837a8cb4997fc87c5ce96"
+        }
+      ],
+      "whole_app_verified": true
+    },
+    {
+      "app": "settings",
+      "generation_id": "80f7ea5c-a6c8-42ec-83c2-8c140e28421c",
+      "outcome": "accepted_plan",
+      "plan_sha256": "e70a9095cd1d43e42697a1f3102417f985247215536e0ae8ff3fa01f796ae0e9",
+      "elapsed_seconds": 145.325,
+      "model_calls": 8,
+      "protocol_run": "alignment-v4",
+      "protocol_sha256": [
+        "b34d37e551c3ff873e4c06367ef2ded917928c9c9e853b63550013a1f19001d2"
+      ],
+      "reviews": [
+        {
+          "scenario_id": "REQ-001:1",
+          "conditions": [
+            {
+              "condition_index": 1,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 3
+            },
+            {
+              "condition_index": 2,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 2
+            },
+            {
+              "condition_index": 3,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 1
+            },
+            {
+              "condition_index": 4,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 3
+            }
+          ]
+        },
+        {
+          "scenario_id": "REQ-001:2",
+          "conditions": [
+            {
+              "condition_index": 1,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 6
+            },
+            {
+              "condition_index": 2,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 4
+            }
+          ]
+        },
+        {
+          "scenario_id": "REQ-001:3",
+          "conditions": [
+            {
+              "condition_index": 1,
+              "scope": null,
+              "status": "missing",
+              "reference_count": 6
+            }
+          ]
+        },
+        {
+          "scenario_id": "REQ-001:3",
+          "conditions": [
+            {
+              "condition_index": 1,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 8
+            }
+          ]
+        }
+      ],
+      "files_sha256": {
+        "app.py": "6c6323b5b72c1d3368a25e3413e95db870e9acabd46c820064ed21969d50885e",
+        "README.md": "f5e8f5a5c3f2c37687b79feb03d3cae312317ca74d0720573e1688f75a54c696",
+        "test_app.py": "2e6bbea4c22803b09ee27291e7c586cd86f18d7ca9708d8261a3581c2a78767f",
+        "static/main.js": "1eab94bbfe6884fcbd935f237f7a8295e5f3e6c709ee34456e6d486c0b3797da",
+        "static/main.css": "8f857cfbeb8f87a58856e5bf7a8893b3ab90b17e530fa74c609947fd6ed0240d",
+        "static/index.html": "51dd11dafe5f5b246790bc515a2706c058d3b99548f8bca0e4b34f45122a3de0"
+      },
+      "session_id": "35512110-313f-4fbb-89ab-93506eb97fda",
+      "attempt_id": "f495331c-a94d-40cf-bb43-ad8b70eab02f",
+      "document_id": "036ff131-2259-4604-9c3b-0d43dedb2816",
+      "document_version": 1,
+      "cases": [
+        {
+          "id": "REQ-001:1",
+          "operations": 14,
+          "audit": {
+            "initial": true,
+            "toggle_both_states": true,
+            "apply_name": true,
+            "reset_all": true
+          },
+          "audit_passed": true,
+          "browser_passed": false,
+          "failed_operation_indices": [
+            6,
+            7
+          ],
+          "screenshot_sha256": "bd03601731d38d6733389247db08f7a45fcd2e7777d22fa1fde26d5a86e9f72f"
+        },
+        {
+          "id": "REQ-001:2",
+          "operations": 21,
+          "audit": {
+            "prepare_prior_state": true,
+            "empty_input": true,
+            "empty_preserves_state_and_error": true,
+            "whitespace_input": true,
+            "whitespace_preserves_state_and_error": true,
+            "reset_all_and_error": true
+          },
+          "audit_passed": true,
+          "browser_passed": false,
+          "failed_operation_indices": [
+            6,
+            11,
+            16
+          ],
+          "screenshot_sha256": "bd03601731d38d6733389247db08f7a45fcd2e7777d22fa1fde26d5a86e9f72f"
+        },
+        {
+          "id": "REQ-001:3",
+          "operations": 18,
+          "audit": {
+            "public_operations": true
+          },
+          "audit_passed": true,
+          "browser_passed": true,
+          "failed_operation_indices": [],
+          "screenshot_sha256": "bd03601731d38d6733389247db08f7a45fcd2e7777d22fa1fde26d5a86e9f72f"
+        }
+      ],
+      "whole_app_verified": false
+    },
+    {
+      "app": "lamp",
+      "generation_id": "56bd3da4-b1be-48e0-88eb-c1fa6619aa41",
+      "outcome": "accepted_plan",
+      "plan_sha256": "960b133cc1930c50df2013380aff52e12da0520b6a2e6514c638d46d1d968184",
+      "elapsed_seconds": 69.596,
+      "model_calls": 6,
+      "protocol_run": "alignment-v5",
+      "protocol_sha256": [
+        "97b6d0e0e90408c1f8399f5e3da7f51ac1fe4baaf1eeba211f67782ccf930cbe"
+      ],
+      "reviews": [
+        {
+          "scenario_id": "REQ-001:1",
+          "conditions": [
+            {
+              "condition_index": 1,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 3
+            },
+            {
+              "condition_index": 2,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 2
+            }
+          ]
+        },
+        {
+          "scenario_id": "REQ-001:2",
+          "conditions": [
+            {
+              "condition_index": 1,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 1
+            },
+            {
+              "condition_index": 2,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 1
+            },
+            {
+              "condition_index": 3,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 4
+            },
+            {
+              "condition_index": 4,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 2
+            }
+          ]
+        },
+        {
+          "scenario_id": "REQ-001:3",
+          "conditions": [
+            {
+              "condition_index": 1,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 4
+            }
+          ]
+        }
+      ],
+      "files_sha256": {
+        "app.py": "6c6323b5b72c1d3368a25e3413e95db870e9acabd46c820064ed21969d50885e",
+        "README.md": "4d970f3e1eebc59fa5a96107ec49a9a6cd4ba760778fe20b06e9d1d25ea6344b",
+        "test_app.py": "ffe2ec70c82380a3416cf1c57eb27de813e59a3cc7f69358803e77c5c745431f",
+        "static/main.js": "f958eb01d5588419a7d5ba184c6843e59b8393db7d245ec30cad8f56d38279e7",
+        "static/main.css": "adea817e498959da9dc0e7334a49fe87524497ec6a62ba2a28c9307f886871cb",
+        "static/index.html": "b67154a9095af50d189db4b1ecf32ab1fedfe15a02724053ee11b2bcd21a202c"
+      },
+      "session_id": "3727e117-76fc-4fbc-9ede-33962bec9ac9",
+      "attempt_id": "7b4097eb-53c2-429b-ad06-9422677b0669",
+      "document_id": "22f889c9-f2f2-4c27-bd2a-8263b4397058",
+      "document_version": 1,
+      "cases": [
+        {
+          "id": "REQ-001:1",
+          "operations": 7,
+          "audit": {
+            "all_approved_actions": true,
+            "state_after_every_action": true,
+            "enabled_initially_and_after_every_action": false
+          },
+          "audit_passed": false,
+          "browser_passed": true,
+          "failed_operation_indices": [],
+          "screenshot_sha256": "5ce5667013ede7c3470bd82ca078cb41ad3e2562cfdc369fd020a6d49442e5f7"
+        },
+        {
+          "id": "REQ-001:2",
+          "operations": 14,
+          "audit": {
+            "all_approved_actions": true,
+            "state_after_every_action": true,
+            "enabled_initially_and_after_every_action": false
+          },
+          "audit_passed": false,
+          "browser_passed": true,
+          "failed_operation_indices": [],
+          "screenshot_sha256": "76a44573e1a6009f0773dc0eccff7c42d6b2fa961f8837a8cb4997fc87c5ce96"
+        },
+        {
+          "id": "REQ-001:3",
+          "operations": 5,
+          "audit": {
+            "public_action_and_state": true
+          },
+          "audit_passed": true,
+          "browser_passed": true,
+          "failed_operation_indices": [],
+          "screenshot_sha256": "76a44573e1a6009f0773dc0eccff7c42d6b2fa961f8837a8cb4997fc87c5ce96"
+        }
+      ],
+      "whole_app_verified": false
+    },
+    {
+      "app": "settings",
+      "generation_id": "80f7ea5c-a6c8-42ec-83c2-8c140e28421c",
+      "outcome": "held",
+      "elapsed_seconds": 86.299,
+      "model_calls": 4,
+      "protocol_run": "alignment-v5",
+      "error_category": "invalid_browser_plan",
+      "protocol_sha256": [
+        "97b6d0e0e90408c1f8399f5e3da7f51ac1fe4baaf1eeba211f67782ccf930cbe"
+      ],
+      "reviews": [
+        {
+          "scenario_id": "REQ-001:1",
+          "conditions": [
+            {
+              "condition_index": 1,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 3
+            },
+            {
+              "condition_index": 2,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 2
+            },
+            {
+              "condition_index": 3,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 1
+            },
+            {
+              "condition_index": 4,
+              "scope": null,
+              "status": "covered",
+              "reference_count": 3
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "app": "lamp",
+      "generation_id": "56bd3da4-b1be-48e0-88eb-c1fa6619aa41",
+      "outcome": "accepted_plan",
+      "plan_sha256": "b623d6ae683eab5388681e4c270b396ca198c2d8ccda871e1fc6ec81e573ca1d",
+      "elapsed_seconds": 102.563,
+      "model_calls": 8,
+      "protocol_run": "alignment-v6",
+      "protocol_sha256": [
+        "9edcd975a4cf92b4c29085286889eb399973e5bd7350677d972eb1ebbd52eb41"
+      ],
+      "reviews": [
+        {
+          "scenario_id": "REQ-001:1",
+          "conditions": [
+            {
+              "condition_index": 1,
+              "scope": "specific",
+              "status": "covered",
+              "reference_count": 3
+            },
+            {
+              "condition_index": 2,
+              "scope": "specific",
+              "status": "covered",
+              "reference_count": 4
+            }
+          ]
+        },
+        {
+          "scenario_id": "REQ-001:2",
+          "conditions": [
+            {
+              "condition_index": 1,
+              "scope": "specific",
+              "status": "covered",
+              "reference_count": 2
+            },
+            {
+              "condition_index": 2,
+              "scope": "specific",
+              "status": "covered",
+              "reference_count": 2
+            },
+            {
+              "condition_index": 3,
+              "scope": "specific",
+              "status": "missing",
+              "reference_count": 0
+            },
+            {
+              "condition_index": 4,
+              "scope": "specific",
+              "status": "missing",
+              "reference_count": 0
+            }
+          ]
+        },
+        {
+          "scenario_id": "REQ-001:2",
+          "conditions": [
+            {
+              "condition_index": 1,
+              "scope": "specific",
+              "status": "covered",
+              "reference_count": 2
+            },
+            {
+              "condition_index": 2,
+              "scope": "specific",
+              "status": "covered",
+              "reference_count": 2
+            },
+            {
+              "condition_index": 3,
+              "scope": "specific",
+              "status": "covered",
+              "reference_count": 10
+            },
+            {
+              "condition_index": 4,
+              "scope": "specific",
+              "status": "covered",
+              "reference_count": 4
+            }
+          ]
+        },
+        {
+          "scenario_id": "REQ-001:3",
+          "conditions": [
+            {
+              "condition_index": 1,
+              "scope": "specific",
+              "status": "covered",
+              "reference_count": 4
+            }
+          ]
+        }
+      ],
+      "files_sha256": {
+        "app.py": "6c6323b5b72c1d3368a25e3413e95db870e9acabd46c820064ed21969d50885e",
+        "README.md": "4d970f3e1eebc59fa5a96107ec49a9a6cd4ba760778fe20b06e9d1d25ea6344b",
+        "test_app.py": "ffe2ec70c82380a3416cf1c57eb27de813e59a3cc7f69358803e77c5c745431f",
+        "static/main.js": "f958eb01d5588419a7d5ba184c6843e59b8393db7d245ec30cad8f56d38279e7",
+        "static/main.css": "adea817e498959da9dc0e7334a49fe87524497ec6a62ba2a28c9307f886871cb",
+        "static/index.html": "b67154a9095af50d189db4b1ecf32ab1fedfe15a02724053ee11b2bcd21a202c"
+      },
+      "session_id": "a43bc166-58b2-4b38-b096-a552c0f5c008",
+      "attempt_id": "76773480-9edc-427f-b35e-12619a29dfb6",
+      "document_id": "22f889c9-f2f2-4c27-bd2a-8263b4397058",
+      "document_version": 1,
+      "cases": [
+        {
+          "id": "REQ-001:1",
+          "operations": 7,
+          "audit": {
+            "all_approved_actions": true,
+            "state_after_every_action": true,
+            "enabled_initially_and_after_every_action": false
+          },
+          "audit_passed": false,
+          "browser_passed": true,
+          "failed_operation_indices": [],
+          "screenshot_sha256": "5ce5667013ede7c3470bd82ca078cb41ad3e2562cfdc369fd020a6d49442e5f7"
+        },
+        {
+          "id": "REQ-001:2",
+          "operations": 20,
+          "audit": {
+            "all_approved_actions": true,
+            "state_after_every_action": true,
+            "enabled_initially_and_after_every_action": true
+          },
+          "audit_passed": true,
+          "browser_passed": true,
+          "failed_operation_indices": [],
+          "screenshot_sha256": "76a44573e1a6009f0773dc0eccff7c42d6b2fa961f8837a8cb4997fc87c5ce96"
+        },
+        {
+          "id": "REQ-001:3",
+          "operations": 5,
+          "audit": {
+            "public_action_and_state": true
+          },
+          "audit_passed": true,
+          "browser_passed": true,
+          "failed_operation_indices": [],
+          "screenshot_sha256": "76a44573e1a6009f0773dc0eccff7c42d6b2fa961f8837a8cb4997fc87c5ce96"
+        }
+      ],
+      "whole_app_verified": false
+    },
+    {
+      "app": "settings",
+      "generation_id": "80f7ea5c-a6c8-42ec-83c2-8c140e28421c",
+      "outcome": "held",
+      "elapsed_seconds": 85.734,
+      "model_calls": 4,
+      "protocol_run": "alignment-v6",
+      "error_category": "invalid_browser_plan",
+      "protocol_sha256": [
+        "9edcd975a4cf92b4c29085286889eb399973e5bd7350677d972eb1ebbd52eb41"
+      ],
+      "reviews": [
+        {
+          "scenario_id": "REQ-001:1",
+          "conditions": [
+            {
+              "condition_index": 1,
+              "scope": "specific",
+              "status": "covered",
+              "reference_count": 3
+            },
+            {
+              "condition_index": 2,
+              "scope": "specific",
+              "status": "covered",
+              "reference_count": 2
+            },
+            {
+              "condition_index": 3,
+              "scope": "specific",
+              "status": "covered",
+              "reference_count": 1
+            },
+            {
+              "condition_index": 4,
+              "scope": "specific",
+              "status": "covered",
+              "reference_count": 3
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "captured_at": "2026-11-18T07:23:29.880470+00:00",
+  "raw_artifacts_location": "DGX dedicated /tmp/dev-agent-day3.2kUshRpL/alignment-v1 through alignment-v6; raw source/responses not exported",
+  "audit_sha256": "977bdf2aba60c39e1190386de66457091edf1d6fa46049ad8a0df2a8f8c3e6cd",
+  "limits": [
+    "Direct product planner and isolated browser runner; no production DB writes or synthetic user approval",
+    "Previously observed development cases; not blind or overall success rate",
+    "Final v6 lamp browser observations passed but persistent-condition audit failed; settings planning held",
+    "Scope classification and semantic completeness remain unresolved; Day 3 is incomplete"
+  ]
+}

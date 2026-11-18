@@ -1,6 +1,7 @@
 """Plan and review browser checks from approval, without implementation source or tests."""
 import copy
 import json
+import re
 import time
 
 from dev_agent import browser_plan, code_model, model, verification_plan
@@ -13,9 +14,13 @@ target은 by=role/label/text, value=역할 또는 라벨/텍스트다. role에�
 checkbox/radio/switch 역할은 checked 불리언 필터를 지원한다. 그룹의 선택 상태는 이 필터와 count로
 실제 조건에 맞는 전체 대상을 관측할 수 있다. 특정 선택지 수를 추측하거나 검사 조건을 생략하지 않는다.
 role/text/name은 exact 이름으로 찾는다. 같은 대상을 여럿 찾는 조작은 실패하므로 의미가 명확한 대상을 고른다.
-일반 버튼은 승인된 현재 표시 이름을 name에 지정한다. 버튼의 글자 상태는 text/visible로 확인한다.
+일반 버튼은 role=button으로 찾고 버튼 글자 상태는 text/visible로 확인한다.
+버튼 target의 bind를 명시한다. 초기 화면에 있는 버튼은 bind="initial"과 초기 name을 사용한다.
+나중에 생기거나 교체되는 버튼은 bind=null이며 해당 시점의 현재 name으로 찾는다.
+이 옵션은 시나리오 시작 시 exact role/name으로 찾은 단일 DOM 버튼을 보관한다. 모든 시점에 초기 name을
+그대로 사용하며 이후 표시 글자는 expect text로 검사한다. 나중에 생기거나 교체되는 요소에는 쓰지 않는다.
 동작이 전환된다는 이유만으로 승인된 버튼을 switch/checkbox 역할로 추측하지 않는다.
-승인본이 버튼으로 설명한 조작은 해당 현재 표시 이름의 button 또는 text 대상을 사용한다.
+승인본이 버튼으로 설명한 조작은 위 연결 규칙의 button 대상을 사용한다.
 checked는 checkbox/radio/switch 등 체크 가능한 역할의 상태이며 일반 button에는 사용하지 않는다.
 value는 입력·선택 컨트롤 값이고 제목·안내·출력 숫자의 표시 내용은 text로 확인한다.
 승인본이 접근 가능한 이름만 지정하고 HTML 역할을 지정하지 않았다면 by=label로 찾는다.
@@ -23,12 +28,17 @@ value는 입력·선택 컨트롤 값이고 제목·안내·출력 숫자의 표
 op는 click/check/uncheck(target), fill/select/press(target,value), expect(target,property,value),
 http(request)만 허용한다. 임의 JS·CSS 선택자·셸·외부 URL은 실행할 수 없다.
 expect property는 text/value/visible/enabled/checked/count다. text/value의 값은 문자열,
+by=text로 text를 검사하면 target.value와 기대 text가 같아야 한다. 이름이 바뀐 대상을 과거 text로
+찾지 않는다. 상태가 바뀌는 요소의 정체성은 role/label 또는 초기 버튼 연결로 보존한다.
 visible/enabled/checked는 불리언, count는 정수다. text는 표시 텍스트 전체를 공백 정규화해 비교한다.
 fill의 value는 문자열 또는 {"$sample_text":승인된 글자수}다. 길이 표본을 직접 세지 않는다.
 click만 하고 기능을 확인했다고 하지 않는다. 초기 상태·각 조작 뒤 결과·오류 뒤 상태 보존·초기화를
 승인된 steps와 expected에서 빠짐없이 expect로 확인한다. 정상 상태가 기대값의 근거는 아니다.
 한 절차 안에 여러 입력·결과 조건이 있으면 모두 별도로 실행·관측한다.
 procedures는 승인 steps마다 source_step(1부터), steps, rationale 블록을 작성한다.
+approved_procedures의 approved_text가 각 블록이 수행할 원문이다. 첫 절차에 화면 열기와 조작이 함께
+있으면 초기 화면 관측 후 그 조작까지 같은 블록에서 수행한다. 초기 관측만으로 첫 절차를 대체하지 않는다.
+복합 절차의 모든 조작·반복을 그 블록에서 끝내며 뒤 절차로 밀거나 마지막 절차를 누락하지 않는다.
 각 steps는 실제 실행 순서의 조작과 기대 검사이며 마지막 항목은 반드시 expect/http다.
 각 조작 뒤 필요한 expect를 같은 순서에 배치한다. 별도 관측 배열이나 중복 항목을 만들 필요는 없다.
 절차 사이의 상태는 유지된다. 실행기는 블록을 순서대로 펼치고 실제 실행 순번은 시스템이 계산한다.
@@ -59,6 +69,10 @@ contradictory다. checked_steps는 해당 절차의 실제 steps 순번(1부터)
 reason에 실제 대상·값·순서와 승인 조건의 일치/누락/모순을 설명한다. 번호 반복만으로 covered라 하지 않는다.
 긍정적인 설명은 covered로 분류한다. 수정이 필요한 실제 문제만 missing/contradictory로 분류한다.
 case.procedures는 승인 절차 source_step별 블록이며 각 steps는 실제 실행 순서의 조작과 기대 검사다.
+approved_procedures의 각 approved_text와 같은 번호 블록을 직접 대조한다. 초기 상태 관측만 있는
+블록이 승인된 조작·반복·초기화를 대신할 수 없다. 다른 블록에 조작이 있어도 이 절차 누락은 missing이다.
+bind="initial" 버튼은 초기 exact role/name으로 연결한 동일 DOM 요소다. name은 이후 표시 상태가
+아니므로 변경된 버튼 text 기대값과 초기 name이 다르다는 이유로 모순이라 하지 않는다.
 앞 expect 후에 다음 조작과 expect로 이어진다. 각 expect의 target/property/value가 해당 시점의
 승인 조건을 검사하는지 대조한다. 블록 사이의 상태 변화와 시점을 구분하며 다른 블록의 값을 섞지 않는다.
 true/false만 보고 앱 상태를 단정하지 말고 실제 target·property·value를 함께 해석한다.
@@ -73,6 +87,18 @@ true/false만 보고 앱 상태를 단정하지 말고 실제 target·property·
 기대값과 다른 결과가 나올 수 있다는 추측은 올바른 검사 계획을 거부할 이유가 아니다.
 초기 인터페이스 표지는 조작 이후의 상태를 증명하지 않는다. 입력창의 버튼용 visible_text가 비어
 있는 것은 입력값/출력값을 관측했다는 뜻이 아니다. 해당 필드는 버튼 표시명 전용이다.
+approved_expected_conditions는 시스템이 scenario.expected 원문 전체를 문장 구획으로 나눈 목록이다.
+expected_conditions는 목록의 각 condition_index마다 status, reason과
+observations(source_step, step_index)을 작성한다. 한 구획 안의 복합 조건도 전부 대조한다. observations는 실제
+expect/http 순번이다. 각 조건의 대상·값·시점이 확인돼야 covered다. '계속/항상/각 조작 뒤' 같은
+지속 조건은 초기 관측 한 번으로 확인할 수 없다. 필요한 각 시점의 검사가 빠지면 missing이다.
+조건마다 scope도 판정한다. 시나리오 전체에 걸쳐 같은 상태를 유지해야 하는 불변 조건은 throughout,
+특정 시점·조작 후 또는 서로 다른 상태의 조건은 specific이다. 조건부 유지와 값의 변화는 specific이다.
+throughout의 observations는 지속돼야 할 expect 템플릿을 인용한다. 같은 target/property/value의
+검사가 초기와 모든 조작 뒤에 있어야 한다. 표시명으로 바뀌는 요소는 동일 초기 연결을 사용한다.
+명세에 지속 조건이 있는데 specific으로 바꿔 검사를 생략하지 않는다.
+case의 각 steps에는 시스템이 계산한 블록 내부 step_index가 표시돼 있다. 참조는 이 번호를
+사용하며 전체 case의 누적 순번과 혼동하거나 직접 항목 수를 다시 세지 않는다.
 '''
 
 INTERFACE='''
@@ -99,6 +125,18 @@ def generate(document,audit=None,ui_interface=None):
     cases=[]
     schema=browser_plan.Case.model_json_schema()
     definitions=schema.pop('$defs')
+    definitions['ButtonTarget']['required'].append('bind')
+    initial_names=initial_button_names(ui_interface) if ui_interface is not None else None
+    if initial_names is not None:
+        button=definitions['ButtonTarget']
+        current=copy.deepcopy(button);current['properties']['bind']={'type':'null'}
+        variants=[current]
+        if initial_names:
+            initial=copy.deepcopy(button)
+            initial['properties']['bind']={'type':'string','const':'initial'}
+            initial['properties']['name']['enum']=initial_names
+            variants.append(initial)
+        definitions['ButtonTarget']={'anyOf':variants}
     expected=definitions['Expect']
     def role_subset(name,roles):
         value=copy.deepcopy(definitions['RoleTarget'])
@@ -125,10 +163,11 @@ def generate(document,audit=None,ui_interface=None):
         if value_type=='integer':variant['properties']['value'].update(minimum=0,maximum=1000)
         variants.append(variant)
     definitions['Expect']={'anyOf':variants}
-    error={'type':'object','properties':{'error':{'type':'string','minLength':1}},
+    error_schema={'type':'object','properties':{'error':{'type':'string','minLength':1}},
            'required':['error'],'additionalProperties':False}
     try:
         for identifier,scenario in verification_plan.scenarios(document).items():
+            approved_procedures=[{'source_step':i,'approved_text':text} for i,text in enumerate(scenario['steps'],1)]
             focused_document=copy.deepcopy(document)
             requirement=next(item for item in focused_document['content']['requirements'] if item['id']==scenario['requirement_id'])
             requirement['scenarios']=[{key:value for key,value in scenario.items() if key!='requirement_id'}]
@@ -146,34 +185,46 @@ def generate(document,audit=None,ui_interface=None):
             if scenario['kind']=='permission':
                 focused['required'].append('access')
                 focused['properties']['access']={'type':'string','enum':['public','restricted']}
-            output={'$defs':definitions,'anyOf':[focused,error]}
+            output={'$defs':definitions,'anyOf':[focused,error_schema]}
             feedback=None
             for attempt in range(2):
                 answer=request('proposal',PROMPT,{'document':focused_document,'scenario_id':identifier,
-                    'scenario':scenario,'previous_proposal':feedback},output)
+                    'scenario':scenario,'approved_procedures':approved_procedures,'previous_proposal':feedback},output)
                 if set(answer)=={'error'} and isinstance(answer['error'],str):
                     raise model.ModelError('unsupported_browser_verification: '+answer['error'][:2000])
                 try:
                     case=compile_case(answer,identifier,scenario)
+                    if initial_names is not None:
+                        for step in case['steps']:
+                            target=step.get('target',{})
+                            if target.get('bind')=='initial' and target['name'] not in initial_names:
+                                raise ValueError('Initial button name is not in the executed initial interface; use an observed initial name or a current lookup')
                     partial={'content':{'requirements':[{'id':scenario['requirement_id'],'scenarios':[scenario]}]}}
-                    browser_plan.validate({'schema_version':5,'cases':[{**case,'id':scenario['requirement_id']+':1'}]},partial)
+                    browser_plan.validate({'schema_version':6,'cases':[{**case,'id':scenario['requirement_id']+':1'}]},partial)
                     review=request('review',REVIEW,{'document':focused_document,'scenario_id':identifier,
-                        'scenario':scenario,'case':answer},review_schema(answer))
-                    validate_review(review,answer)
+                        'scenario':scenario,'approved_procedures':approved_procedures,
+                        'approved_expected_conditions':expected_conditions(scenario),'case':review_case(answer)},review_schema(answer,scenario))
+                    validate_review(review,answer,scenario)
                 except ValueError as error:
                     if attempt==1:raise
                     feedback={'case':answer,'error':str(error)[:4000]}
                     continue
                 cases.append(case)
                 break
-        return browser_plan.validate({'schema_version':5,'cases':cases},document)
+        return browser_plan.validate({'schema_version':6,'cases':cases},document)
     except ValueError as error:
         raise model.ModelError('invalid_browser_plan: '+str(error)[:2000]) from None
 
 
-def review_schema(proposal):
+def review_schema(proposal,scenario):
     entries=[]
+    references=[]
     for block in proposal['procedures']:
+        indices=[i for i,s in enumerate(block['steps'],1) if s['op'] in ('expect','http')]
+        references.append({'type':'object','properties':{
+            'source_step':{'type':'integer','const':block['source_step']},
+            'step_index':{'type':'integer','enum':indices}},
+            'required':['source_step','step_index'],'additionalProperties':False})
         entries.append({'type':'object','properties':{
             'source_step':{'type':'integer','const':block['source_step']},
             'status':{'type':'string','enum':['covered','missing','contradictory']},
@@ -181,12 +232,45 @@ def review_schema(proposal):
                 'enum':[i for i,s in enumerate(block['steps'],1) if s['op'] in ('expect','http')]}},
             'reason':{'type':'string','minLength':1,'maxLength':2000}},
             'required':['source_step','status','checked_steps','reason'],'additionalProperties':False})
+    condition={'type':'object','properties':{
+        'condition_index':{'type':'integer'},
+        'scope':{'type':'string','enum':['specific','throughout']},
+        'status':{'type':'string','enum':['covered','missing','contradictory']},
+        'reason':{'type':'string','minLength':1,'maxLength':2000},
+        'observations':{'type':'array','maxItems':40,'items':{'anyOf':references}}},
+        'required':['condition_index','scope','status','reason','observations'],'additionalProperties':False}
+    conditions=[]
+    for row in expected_conditions(scenario):
+        entry=copy.deepcopy(condition)
+        entry['properties']['condition_index']={'type':'integer','const':row['condition_index']}
+        conditions.append(entry)
     return {'type':'object','properties':{'procedures':{'type':'array','minItems':len(entries),'maxItems':len(entries),
-        'prefixItems':entries,'items':False}},'required':['procedures'],'additionalProperties':False}
+        'prefixItems':entries,'items':False},'expected_conditions':{'type':'array','minItems':len(conditions),
+            'maxItems':len(conditions),'prefixItems':conditions,'items':False}},
+        'required':['procedures','expected_conditions'],'additionalProperties':False}
 
 
-def validate_review(review,proposal):
-    if set(review)!={'procedures'} or not isinstance(review['procedures'],list) or len(review['procedures'])!=len(proposal['procedures']):
+def initial_button_names(ui_interface):
+    return sorted({c['aria_label'] or c['label'] or c['visible_text'] for c in ui_interface['controls']
+                   if c['role']=='button' and (c['aria_label'] or c['label'] or c['visible_text'])})
+
+
+def expected_conditions(scenario):
+    # This is a lossless text partition, not semantic extraction or an expected test answer.
+    parts=[text.strip() for text in re.split(r'(?<=[.!?。！？;；])\s+|\n+',scenario['expected']) if text.strip()]
+    if not 1<=len(parts)<=100:raise ValueError('Expected result exceeds the bounded review partition limit')
+    return [{'condition_index':i,'approved_text':text} for i,text in enumerate(parts,1)]
+
+
+def review_case(proposal):
+    result=copy.deepcopy(proposal)
+    for block in result['procedures']:
+        block['steps']=[{'step_index':i,**step} for i,step in enumerate(block['steps'],1)]
+    return result
+
+
+def validate_review(review,proposal,scenario):
+    if set(review)!={'procedures','expected_conditions'} or not isinstance(review['procedures'],list) or len(review['procedures'])!=len(proposal['procedures']):
         raise ValueError('Every approved procedure needs a content review')
     problems=[]
     for row,block in zip(review['procedures'],proposal['procedures']):
@@ -200,7 +284,42 @@ def validate_review(review,proposal):
         if row['status']!='covered':problems.append(row)
         elif not any(block['steps'][i-1]['op'] in ('expect','http') for i in row['checked_steps']):
             raise ValueError('Covered review must cite actual expected observations, not only IDs or actions')
+    conditions=review['expected_conditions']
+    if not isinstance(conditions,list) or len(conditions)!=len(expected_conditions(scenario)):
+        raise ValueError('Every expected condition needs a content review')
+    for index,row in enumerate(conditions,1):
+        if (not isinstance(row,dict) or set(row)!={'condition_index','scope','status','reason','observations'}
+                or type(row['condition_index']) is not int or row['condition_index']!=index
+                or row['scope'] not in ('specific','throughout')
+                or row['status'] not in ('covered','missing','contradictory')
+                or not isinstance(row['reason'],str) or not row['reason'].strip() or len(row['reason'])>2000
+                or not isinstance(row['observations'],list) or len(row['observations'])>40):
+            raise ValueError('Invalid expected condition review')
+        for ref in row['observations']:
+            if (not isinstance(ref,dict) or set(ref)!={'source_step','step_index'}
+                    or type(ref['source_step']) is not int or not 1<=ref['source_step']<=len(proposal['procedures'])
+                    or type(ref['step_index']) is not int):
+                raise ValueError('Invalid expected condition observation reference')
+            block=proposal['procedures'][ref['source_step']-1]['steps'];index=ref['step_index']
+            if not 1<=index<=len(block) or block[index-1]['op'] not in ('expect','http'):
+                raise ValueError('Expected conditions must cite actual expected observations')
+        if row['status']!='covered':problems.append(row)
+        elif not row['observations']:raise ValueError('Covered expected condition requires observation references')
+        elif row['scope']=='throughout':validate_throughout(row,proposal)
     if problems:raise ValueError('Content review: '+json.dumps(problems,ensure_ascii=False))
+
+
+def validate_throughout(condition,proposal):
+    steps=[step for block in proposal['procedures'] for step in block['steps']]
+    templates=[proposal['procedures'][r['source_step']-1]['steps'][r['step_index']-1] for r in condition['observations']]
+    if any(s['op']!='expect' for s in templates):raise ValueError('Throughout conditions require constant UI observations')
+    boundaries=[i for i,s in enumerate(steps) if s['op']!='expect']
+    intervals=list(zip([-1]+boundaries,boundaries+[len(steps)]))
+    for template in templates:
+        key=verification_plan.digest(template)
+        missing=[i for i,(start,end) in enumerate(intervals) if not any(
+            verification_plan.digest(s)==key for s in steps[start+1:end])]
+        if missing:raise ValueError(f'Throughout condition {condition["condition_index"]} lacks the same observation in initial/after-action intervals {missing}')
 
 
 def compile_case(proposal,identifier,scenario):
