@@ -67,7 +67,7 @@ def passed_verification(db, source):
     if not session or session['status'] != 'passed' or session['error']:
         raise HTTPException(409, '현재 코드의 독립 검사가 통과해야 합니다.')
     try:
-        plan = verification_plan.validate(session['plan'], source['document'])
+        plan = verification_plan.validate(session['plan'], source['document'],source['implementation'])
         if verification_plan.digest(plan) != session['plan_sha256']:
             raise ValueError('Plan hash mismatch')
     except (ValueError, TypeError):

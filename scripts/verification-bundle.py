@@ -18,12 +18,14 @@ runtime = validate(generation["files"], generation["implementation"])
 if generation["status"] != "completed" or generation["files_sha256"] != {
         name: hashlib.sha256(text.encode()).hexdigest() for name, text in generation["files"].items()}:
     raise SystemExit("Generation files or hashes are invalid")
-plan = validate_plan(manifest["plan"], generation["document"])
+plan = validate_plan(manifest["plan"], generation["document"],generation['implementation'])
 if digest(plan) != manifest["plan_sha256"]:
     raise SystemExit("Verification plan hash mismatch")
 action = sys.argv[1]
 if action == "runtime":
     print(runtime)
+elif action == 'interface':
+    print('browser' if plan['schema_version']==5 else 'http')
 elif action == "extract":
     for name,text in application_files(generation['files'],runtime).items():
         path=Path('/output/application')/name
@@ -32,7 +34,12 @@ elif action == "extract":
 elif action == "count":
     print(len(plan["cases"]))
 elif action == "case":
-    print(json.dumps(materialize_case(plan["cases"][int(sys.argv[2])], sampled=plan["schema_version"] >= 2), ensure_ascii=False))
+    case=plan['cases'][int(sys.argv[2])]
+    if plan['schema_version']==5:
+        from dev_agent.browser_plan import concrete
+        case=concrete(case)
+    else:case=materialize_case(case,sampled=plan['schema_version']>=2)
+    print(json.dumps(case,ensure_ascii=False))
 elif action == "evidence":
     output = Path("/output")
     observations = {"cases": [json.loads((output / f"case-{index}.json").read_text()) for index in range(len(plan["cases"]))]}

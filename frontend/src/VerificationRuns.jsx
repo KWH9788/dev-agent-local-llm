@@ -54,6 +54,7 @@ export default function VerificationRuns({ projectId, generation, available, dis
       <p role="status">{labels[record.status]}</p>
       {!record.current && <p className="failure">현재 승인본·코드·검사 기준을 충족하는 기록이 아닙니다. 현재 버전의 통과 근거로 사용할 수 없습니다.</p>}
       <p>현재 검사 생성본 {record.current_generation_id} · 검사 버전 {record.plan_sha256 ?? '준비 중'}</p>
+      {record.plan && <p>검사 방식 · {record.plan.schema_version === 5 ? '독립 Chromium 브라우저' : '독립 HTTP 응답'}</p>}
       {record.help && <p className="failure">{record.help}</p>}
       {record.error && <p className="failure">{record.error}</p>}
       {['queued', 'repair_queued'].includes(record.status) && <>
@@ -64,10 +65,14 @@ export default function VerificationRuns({ projectId, generation, available, dis
         <p>생성본 {attempt.generation_id} · 종료 코드 {attempt.exit_code ?? '실행 전'}</p>
         {attempt.results?.map(result => <details key={result.id}>
           <summary>{result.id} · {result.passed ? '통과' : '실패'}</summary>
-          <p>승인된 기대 결과와 재현 요청</p>
+          <p>승인된 기대 결과와 재현 조작·요청</p>
           <pre className="execution-log">{JSON.stringify(record.plan?.cases.find(item => item.id === result.id), null, 2)}</pre>
           {result.check_ids && <p>세부 검사 ID (응답 순서): {result.check_ids.join(', ')}</p>}
-          <p>실제 응답</p><pre className="execution-log">{JSON.stringify(result.responses, null, 2)}</pre>
+          <p>실제 관측</p><pre className="execution-log">{JSON.stringify(result.responses, null, 2)}</pre>
+          {result.console_errors?.length > 0 && <><p>브라우저 오류</p><pre className="execution-log">{JSON.stringify(result.console_errors, null, 2)}</pre></>}
+          {result.screenshot && <details><summary>관측 화면 · {result.screenshot.sha256}</summary>
+            <img alt={`${result.id} 실제 검사 화면`} src={`data:image/png;base64,${result.screenshot.png_base64}`} style={{ maxWidth: '100%' }} />
+          </details>}
           {result.defect && <><p>결함 보고서</p><pre className="execution-log">{JSON.stringify(result.defect, null, 2)}</pre></>}
         </details>)}
         <pre className="execution-log">{attempt.log || '실행 로그 대기 중'}</pre>

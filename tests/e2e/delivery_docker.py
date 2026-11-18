@@ -60,7 +60,7 @@ try:
         '--security-opt','no-new-privileges','--shm-size','256m',
         '-e','PREVIEW_URL='+preview,'-e','DEVELOPMENT_ORIGIN='+base,
         '-v',str(Path('tests/e2e/ui_preview_browser.py').resolve())+':/probe.py:ro',
-        'dev-agent-browser-test:1.56.0','/probe.py'],check=True,timeout=90)
+        'dev-agent-browser:1.56.0','/probe.py'],check=True,timeout=90)
     # Both fixtures have /notes and enforce JSON API key rejection.
     req=urllib.request.Request(preview+'/notes',headers={'X-API-Key':'demo-key'})
     try:
@@ -104,7 +104,7 @@ try:
         '--security-opt','no-new-privileges','--shm-size','256m',
         '-e','PREVIEW_URL='+preview,'-e','DEVELOPMENT_ORIGIN='+base,
         '-v',str(Path('tests/e2e/ui_preview_browser.py').resolve())+':/probe.py:ro',
-        'dev-agent-browser-test:1.56.0','/probe.py'],check=True,timeout=90)
+        'dev-agent-browser:1.56.0','/probe.py'],check=True,timeout=90)
 finally:
     request(path+f'/previews/{second}/stop',{})
     time.sleep(4)

@@ -35,6 +35,8 @@ docker run --rm -v "$PWD:/source:ro" python:3.12-slim-bookworm@sha256:34386ef0cb
 "${compose[@]}" exec -T backend python -m unittest discover -s tests -p test_approval.py -v
 "${compose[@]}" exec -T backend python -m unittest discover -s tests -p test_generation.py -v
 "${compose[@]}" exec -T backend python -m unittest discover -s tests -p test_ui_assets.py -v
+"${compose[@]}" exec -T backend python -m unittest discover -s tests -p test_browser.py -v
+"${compose[@]}" exec -T backend python -m unittest discover -s tests -p test_browser_state.py -v
 "${compose[@]}" exec -T backend python -m unittest discover -s tests -p test_execution.py -v
 "${compose[@]}" exec -T backend python -m unittest discover -s tests -p test_verification.py -v
 "${compose[@]}" exec -T backend python -m unittest discover -s tests -p test_day1.py -v
@@ -76,7 +78,11 @@ for runtime in python-3.12-stdlib node-22-stdlib; do
 done
 "${compose[@]}" exec -T backend python tests/execution_repair_http_probe.py http://frontend seed python-3.12-stdlib verify > "$scratch/repair-build.json"
 wait_probe "${compose[@]}" exec -T backend python tests/execution_repair_http_probe.py http://frontend read python-3.12-stdlib < "$scratch/repair-build.json"
-docker build -t dev-agent-browser-test:1.56.0 -f infra/tests/browser.Dockerfile .
+docker build -t dev-agent-browser:1.56.0 -f infra/browser/Dockerfile .
+"${compose[@]}" exec -T backend python tests/browser_http_probe.py http://frontend seed > "$scratch/browser.json"
+wait_probe "${compose[@]}" exec -T backend python tests/browser_http_probe.py http://frontend read < "$scratch/browser.json"
+python3 tests/e2e/browser_delivery.py "$scratch/browser.json"
+python3 tests/e2e/browser_docker.py
 for runtime in python-3.12-stdlib node-22-stdlib; do
   python3 tests/e2e/delivery_docker.py "$scratch/verification-$runtime.json"
 done
@@ -94,5 +100,6 @@ done
 for runtime in python-3.12-stdlib node-22-stdlib; do
   "${compose[@]}" exec -T backend python tests/verification_http_probe.py http://frontend delivered < "$scratch/verification-$runtime.json"
 done
+"${compose[@]}" exec -T backend python tests/browser_http_probe.py http://frontend delivered < "$scratch/browser.json"
 rm -rf "$scratch"
 echo "PASS: requirement drafts, interview storage, model boundaries, concurrency, HTTP and recreation ($mode)"

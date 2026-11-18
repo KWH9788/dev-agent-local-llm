@@ -1,0 +1,20 @@
+{
+  "classification": "Developer cases frozen before live inference; not blind evaluation or customer approval",
+  "settings_reference": "2026-11-18-day2-ui.json: settings.accepted_generation; already observed positive app, verifier does not receive its source",
+  "quiz": {
+    "purpose": "두 문제의 선택형 퀴즈를 풀고 점수를 확인하는 메모리 웹 화면",
+    "roles": [{"name": "참가자", "permissions": ["로그인 없이 모든 퀴즈 기능 사용"]}],
+    "in_scope": ["두 문제 선택·제출", "점수와 피드백", "다음 문제", "초기화"],
+    "out_of_scope": ["계정", "서버 업무 API", "영구 저장", "브라우저 저장", "외부 API", "기기 기능"],
+    "open_questions": [],
+    "requirements": [{
+      "title": "선택형 두 문제 퀴즈",
+      "description": "표시 문구는 아래 영어를 그대로 사용한다. 앱 주제목은 Mini Quiz. 첫 문제의 제목은 2 + 3?이며 라디오 선택지는 4, 5, 6이고 정답은 5다. 다음 문제 제목은 3 + 4?이며 선택지는 6, 7, 8이고 정답은 7이다. 선택지 이름을 실제 라디오에 연결한다. 접근 가능한 이름 Score인 출력 영역은 점수 숫자만 표시하며 초기 0이다. 접근 가능한 이름 Message인 안내 영역은 초기 빈 텍스트다. Submit 버튼은 현재 선택을 제출한다. 정답이면 점수가 1 증가하고 Correct 안내를 표시하며 같은 문제의 재제출을 막기 위해 Submit을 비활성화한다. 오답이면 점수와 문제를 유지하고 Try again 안내를 표시하며 다시 선택·제출할 수 있다. 선택 없이 Submit하면 Choose an answer 안내를 보이고 점수·문제를 유지한다. Next 버튼은 현재 문제의 정답 제출 전에는 비활성화된다. 첫 문제 정답 후 Next는 두 번째 문제로 이동해 선택·안내를 비우고 Submit을 활성화한다. 두 번째 문제 정답 후 점수는 2이고 안내는 Finished이며 Submit과 Next가 모두 비활성화된다. Reset 버튼은 언제나 첫 문제·점수 0·선택 없음·빈 안내·Submit 활성·Next 비활성으로 되돌린다. 새로 연 화면도 같은 초기 상태다.",
+      "scenarios": [
+        {"kind": "normal", "steps": ["화면을 연다", "5를 선택하고 Submit한다", "Next로 이동한 뒤 7을 선택하고 Submit한다", "Reset을 누른다"], "expected": "초기 첫 문제, 점수 0, 빈 안내, Submit 활성·Next 비활성이다. 첫 정답 후 점수 1·Correct·Submit 비활성·Next 활성이다. 다음 문제에는 선택·안내가 비어 있고 Submit 활성이다. 두 번째 정답 후 점수 2·Finished·Submit과 Next 비활성이다. Reset은 초기 상태 전체를 복원한다."},
+        {"kind": "exception", "steps": ["선택 없이 Submit한다", "4를 선택하고 Submit한다", "Reset을 누른다"], "expected": "빈 선택은 Choose an answer, 오답은 Try again을 표시하며 각각 첫 문제와 점수 0을 유지한다. 두 경우 모두 재선택·제출이 가능하고 Next는 비활성이다. Reset 후 안내와 선택을 지우고 초기 상태로 돌아간다."},
+        {"kind": "permission", "steps": ["로그인·키 없이 화면을 열어 5를 선택하고 Submit한다"], "expected": "인증 화면이나 비밀키 없이 첫 정답을 제출할 수 있고 Score 1과 Correct를 표시한다."}
+      ]
+    }]
+  }
+}

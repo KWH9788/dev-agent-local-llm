@@ -84,7 +84,7 @@ def previous_plan(db, source):
         ORDER BY s.created_at""", (source['document_id'],)).fetchall()
     for candidate in candidates:
         try:
-            verification_plan.validate(candidate['plan'], source['document'])
+            verification_plan.validate(candidate['plan'], source['document'], source['implementation'])
         except ValueError:
             continue
         return candidate
@@ -140,7 +140,7 @@ def detail(project_id: int, generation_id: UUID, session_id: UUID):
         try:
             source = current(db, project_id, row["current_generation_id"])
             if row["plan"] is not None:
-                verification_plan.validate(row["plan"], source["document"])
+                verification_plan.validate(row["plan"], source["document"], source['implementation'])
             result["current"] = True
         except (HTTPException, ValueError):
             result["current"] = False
@@ -236,14 +236,15 @@ def prepare(session_id, token):
         row, source = claimed(db, session_id, token, "running")
         plan = row["plan"]
     if plan is None:
-        plan = verification_model.generate(source["document"])
-    plan = verification_plan.validate(plan, source["document"])
+        interface=(source['implementation'] or {}).get('interface')
+        plan = verification_model.generate(source["document"],interface=interface) if interface in ('browser-ui','browser-static') else verification_model.generate(source['document'])
+    plan = verification_plan.validate(plan, source["document"],source['implementation'])
     with interview.connection() as db, db.transaction():
         row, source = claimed(db, session_id, token, "running")
         if row["plan"] is not None and row["plan"] != plan:
             raise ValueError("Verification criteria are immutable")
         fingerprint = verification_plan.digest(plan)
-        db.execute("UPDATE verification_session SET plan=%s,plan_sha256=%s WHERE id=%s", (Jsonb(plan), fingerprint, session_id))
+        db.execute("UPDATE verification_session SET plan=%s,plan_sha256=%s,lease_until=clock_timestamp()+interval '20 minutes' WHERE id=%s", (Jsonb(plan), fingerprint, session_id))
         db.execute("UPDATE verification_attempt SET plan_sha256=%s WHERE id=%s", (fingerprint, row["work_id"]))
         return {"generation": source, "plan": plan, "plan_sha256": fingerprint,
                 "attempt_id": str(row["work_id"]), "session_id": str(session_id)}
@@ -262,7 +263,7 @@ def finish_in_database(db, session_id, token, evidence, *, execution_defect=None
             or not row["plan"] or type(evidence["exit_code"]) is not int or not 0 <= evidence["exit_code"] <= 255
             or not isinstance(evidence["log"], str) or len(evidence["log"].encode()) > 1048576):
         raise ValueError("Execution evidence does not match the claimed code and test versions")
-    verification_plan.validate(row["plan"], source["document"])
+    verification_plan.validate(row["plan"], source["document"],source['implementation'])
     results = verification_plan.evaluate(row["plan"], evidence["observations"])
     passed = evidence["exit_code"] == 0 and all(item["passed"] for item in results)
     source_scenarios = verification_plan.scenarios(source["document"])
@@ -277,8 +278,11 @@ def finish_in_database(db, session_id, token, evidence, *, execution_defect=None
                   "document_id": str(source["document_id"]), "document_version": source["document_version"],
                   "generation_id": str(source["id"]), "files_sha256": source["files_sha256"],
                   "test_version": row["plan_sha256"], "attempt_id": str(row["work_id"]),
-                  "reproduction": verification_plan.materialize_case(case, sampled=row["plan"]["schema_version"] >= 2)["steps"],
+                  "reproduction": case['steps'] if row['plan']['schema_version']==5 else verification_plan.materialize_case(case, sampled=row["plan"]["schema_version"] >= 2)["steps"],
                   "actual": result["responses"], "exit_code": evidence["exit_code"], "execution_log_attempt_id": str(row["work_id"])}
+        if row['plan']['schema_version']==5:
+            report['console_errors']=result['console_errors']
+            report['screenshot_sha256']=result['screenshot']['sha256']
         result["defect"] = report
         db.execute("""INSERT INTO verification_issue(document_id,scenario_id,report) VALUES (%s,%s,%s)
             ON CONFLICT(document_id,scenario_id) DO UPDATE SET report=excluded.report,resolved=false""",
@@ -311,6 +315,8 @@ def repair(session_id, token):
                                                       [item["report"] for item in defects])
     if artifacts.validate(files, implementation) != artifacts.validate(source["files"], source["implementation"]):
         raise ValueError("A repair cannot change the execution runtime")
+    if (implementation or {}).get('interface')!=(source['implementation'] or {}).get('interface'):
+        raise ValueError('A repair cannot replace the application interface')
     if files == source["files"]:
         raise ValueError("Repair returned unchanged files; inspect the failure before retrying")
     digests = {name: hashlib.sha256(text.encode()).hexdigest() for name, text in files.items()}

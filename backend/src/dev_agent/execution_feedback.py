@@ -40,7 +40,7 @@ def queue_failure(db, run):
     if db.execute('SELECT 1 FROM verification_session WHERE status=ANY(%s)',(list(verification.ACTIVE),)).fetchone():
         return
     _,exhausted = report(db,source,run)
-    # Reuse a valid immutable HTTP plan; a technical failure never changes it.
+    # Reuse valid immutable criteria; a technical failure never changes them.
     previous = verification.previous_plan(db,source)
     db.execute('''INSERT INTO verification_session(id,root_generation_id,current_generation_id,status,plan,plan_sha256,error,help)
         VALUES (%s,%s,%s,%s,%s,%s,%s,%s)''',
@@ -56,7 +56,7 @@ def begin(session_id, token):
         # Every verification run checks the actual current files, including repaired generated tests.
         run_id=uuid4()
         db.execute('''INSERT INTO execution_run(id,generation_id,status,stage,token,lease_until)
-            VALUES (%s,%s,'running','preparing',%s,clock_timestamp()+interval '8 minutes')''',
+            VALUES (%s,%s,'running','preparing',%s,clock_timestamp()+interval '12 minutes')''',
             (run_id,source['id'],token))
         return dict(source,execution={'id':str(run_id),'token':str(token)})
 
@@ -83,7 +83,7 @@ def finish(session_id, token, data):
                        (log,code,row['work_id']))
             return {'status':'held'}
         defect,exhausted=report(db,source,run)
-        # Preserve any independently observed HTTP defects in this same attempt before scheduling repair.
+        # Preserve independently observed app defects before scheduling repair.
         observed=data.get('observations')
         if observed is not None:
             result = verification.finish_in_database(db,session_id,token,observed,execution_defect=defect,execution_exhausted=exhausted)

@@ -1,0 +1,92 @@
+"""Trusted bounded browser interpreter. The application cannot read this process or input."""
+import base64
+import hashlib
+import json
+import sys
+import time
+from urllib.parse import urlsplit
+
+from playwright.sync_api import sync_playwright, Error
+from http_probe import observe
+
+
+def target(page,spec):
+    if spec['by']=='role':
+        args={'exact':True}
+        if 'name' in spec:args['name']=spec['name']
+        return page.get_by_role(spec['value'],**args)
+    if spec['by']=='label':return page.get_by_label(spec['value'],exact=True)
+    return page.get_by_text(spec['value'],exact=True)
+
+
+def read(locator,prop):
+    count=locator.count()
+    if prop=='count':return count
+    if prop=='visible' and count==0:return False
+    if count!=1:return None
+    if prop=='text':return locator.inner_text(timeout=500)[:8192]
+    if prop=='value':return locator.input_value(timeout=500)[:8192]
+    if prop=='visible':return locator.is_visible()
+    if prop=='enabled':return locator.is_enabled(timeout=500)
+    return locator.is_checked(timeout=500)
+
+
+def main():
+    case=json.load(sys.stdin)
+    errors=[];responses=[]
+    with sync_playwright() as p:
+        browser=p.chromium.launch()
+        context=browser.new_context(viewport={'width':960,'height':640},service_workers='block',accept_downloads=False)
+        def guard(route):
+            url=urlsplit(route.request.url)
+            if url.scheme=='http' and url.netloc=='127.0.0.1:8080':route.continue_()
+            else:
+                errors.append('Blocked destination: '+route.request.url[:500]);route.abort()
+        context.route('**/*',guard)
+        page=context.new_page();page.set_default_timeout(3000)
+        page.on('pageerror',lambda error:errors.append(str(error)[:1000]))
+        page.on('console',lambda message:errors.append(message.text[:1000]) if message.type=='error' else None)
+        try:
+            try:page.goto('http://127.0.0.1:8080',timeout=20000)
+            except Error as error:errors.append(str(error)[:1000])
+            for step in case['steps']:
+                row={'op':step['op'],'actual':None,'error':'','count':None,'box':None}
+                locator=None
+                try:
+                    op=step['op']
+                    if op=='http':row['actual']=observe(step['request'])
+                    else:
+                        locator=target(page,step['target'])
+                        if op=='expect':
+                            deadline=time.monotonic()+3
+                            while True:
+                                row['actual']=read(locator,step['property'])
+                                value=step['value'];actual=row['actual']
+                                if step['property']=='text' and isinstance(actual,str):
+                                    value=' '.join(value.split());actual=' '.join(actual.split())
+                                if type(actual) is type(value) and actual==value:break
+                                if time.monotonic()>=deadline:
+                                    row['error']='Observation timeout: '+step['property'];break
+                                time.sleep(.1)
+                        elif op=='fill':locator.fill(step['value'])
+                        elif op=='select':locator.select_option(step['value'])
+                        elif op=='press':locator.press(' ' if step['value']=='Space' else step['value'])
+                        else:getattr(locator,op)()
+                except (Error,ValueError) as error:row['error']=str(error)[:1000]
+                finally:
+                    if locator is not None:
+                        try:
+                            row['count']=locator.count()
+                            if row['count']==1 and locator.is_visible():row['box']=locator.bounding_box(timeout=500)
+                        except Error as error:
+                            row['error']=(row['error'] or str(error))[:1000]
+                    responses.append(row)
+            png=page.screenshot(timeout=10000)
+            if len(png)>200000:raise ValueError('Screenshot exceeds the evidence size limit')
+            value={'id':case['id'],'responses':responses,'console_errors':[e.replace('\x00','\\0')[:1000] for e in errors[:30]],
+                   'screenshot':{'sha256':hashlib.sha256(png).hexdigest(),'png_base64':base64.b64encode(png).decode()}}
+            print(json.dumps(value,ensure_ascii=False))
+        finally:context.close();browser.close()
+
+
+if __name__=='__main__':main()

@@ -1,0 +1,208 @@
+"""Bounded UI operations and server-side comparison of observed browser state."""
+import base64
+import copy
+import hashlib
+import json
+import math
+import re
+from typing import Annotated, Literal
+
+from pydantic import Field, field_validator, model_validator
+from dev_agent.verification_plan import Strict, Step as HttpStep, digest, scenarios, required_lengths, materialize_body
+
+
+class Target(Strict):
+    by: Literal['role','label','text']
+    value: str = Field(min_length=1,max_length=500)
+    name: str | None = Field(default=None,min_length=1,max_length=500)
+
+    @model_validator(mode='after')
+    def valid_target(self):
+        roles={'button','textbox','spinbutton','heading','status','alert','checkbox','switch','combobox',
+               'option','link','tab','tabpanel','radio','radiogroup','progressbar','dialog','list','listitem','group'}
+        if self.by=='role' and self.value not in roles:
+            raise ValueError('Unsupported accessible role')
+        if self.by!='role' and self.name is not None:
+            raise ValueError('Only role targets have an optional accessible name')
+        return self
+
+
+class Click(Strict):
+    op: Literal['click','check','uncheck']
+    target: Target
+
+
+class TextSample(Strict):
+    sample_text: int = Field(ge=1,le=9999,alias='$sample_text')
+
+
+class Fill(Strict):
+    op: Literal['fill']
+    target: Target
+    value: str | TextSample
+
+
+class Select(Strict):
+    op: Literal['select']
+    target: Target
+    value: str = Field(max_length=8192)
+
+
+class Press(Strict):
+    op: Literal['press']
+    target: Target
+    value: Literal['Enter','Space','Tab','Escape','ArrowUp','ArrowDown','ArrowLeft','ArrowRight']
+
+
+class Expect(Strict):
+    op: Literal['expect']
+    target: Target
+    property: Literal['text','value','visible','enabled','checked','count']
+    value: str | bool | int
+
+    @model_validator(mode='after')
+    def expected_type(self):
+        expected_type=str if self.property in ('text','value') else int if self.property=='count' else bool
+        if type(self.value) is not expected_type or (isinstance(self.value,str) and len(self.value)>8192):
+            raise ValueError('Expected value must match the observed property type')
+        if self.property=='count' and not 0<=self.value<=1000:
+            raise ValueError('Count is outside the observation limit')
+        return self
+
+
+class Http(Strict):
+    op: Literal['http']
+    request: HttpStep
+
+
+Operation=Annotated[Click | Fill | Select | Press | Expect | Http,Field(discriminator='op')]
+
+
+class Coverage(Strict):
+    source_step: int = Field(ge=1)
+    step_indices: list[int] = Field(min_length=1,max_length=40)
+    rationale: str = Field(min_length=1,max_length=2000)
+
+
+class Case(Strict):
+    id: str
+    steps: list[Operation] = Field(min_length=1,max_length=40)
+    coverage: list[Coverage] = Field(min_length=1,max_length=100)
+    access: Literal['public','restricted'] | None = None
+
+
+class Plan(Strict):
+    schema_version: Literal[5]
+    cases: list[Case] = Field(min_length=1,max_length=200)
+
+
+def case_dict(payload):
+    value=Case.model_validate(payload).model_dump(by_alias=True)
+    if value['access'] is None:value.pop('access')
+    for step in value['steps']:
+        if 'target' in step and step['target']['name'] is None:step['target'].pop('name')
+    return value
+
+
+def concrete(case):
+    value=copy.deepcopy(case)
+    for step in value['steps']:
+        if step['op']=='fill':step['value']=materialize_body(step['value'])
+        if step['op']=='http':step['request']=materialize_body(step['request'])
+    return value
+
+
+def validate(payload,document):
+    plan=Plan.model_validate(payload).model_dump(by_alias=True)
+    plan['cases']=[case_dict(case) for case in plan['cases']]
+    source=scenarios(document)
+    ids=[case['id'] for case in plan['cases']]
+    if len(ids)!=len(set(ids)) or set(ids)!=set(source):
+        raise ValueError('Every approved scenario must appear exactly once')
+    if sum(len(c['steps']) for c in plan['cases'])>300 or len(json.dumps(plan))>200000:
+        raise ValueError('Browser plan exceeds the execution limit')
+    for case in plan['cases']:
+        scenario=source[case['id']]
+        coverage=case['coverage']
+        if [c['source_step'] for c in coverage]!=list(range(1,len(scenario['steps'])+1)):
+            raise ValueError('Every approved source step needs ordered browser references')
+        for entry in coverage:
+            indices=entry['step_indices']
+            if (not entry['rationale'].strip() or len(set(indices))!=len(indices)
+                    or any(i<1 or i>len(case['steps']) for i in indices)
+                    or not any(case['steps'][i-1]['op'] in ('expect','http') for i in indices)):
+                raise ValueError('Each source step needs executed observations, not only actions')
+        if not any(step['op']=='expect' for step in case['steps']):
+            raise ValueError('A browser case must observe actual UI state')
+        approved=[check['request'] for check in scenario.get('http_checks',[])]
+        if approved and digest([s['request'] for s in case['steps'] if s['op']=='http'])!=digest(approved):
+            raise ValueError('Every approved HTTP check must remain unchanged and ordered')
+        lengths={len(s['value']) for s in concrete(case)['steps'] if s['op']=='fill'}
+        if not set(required_lengths(scenario)).issubset(lengths):
+            raise ValueError('Approved input length samples are missing')
+        if scenario['kind']=='permission':
+            if 'access' not in case:
+                raise ValueError('Permission cases must distinguish public access and API denial')
+            denials=[s for s in case['steps'] if s['op']=='http' and s['request']['expected']['status'] in (401,403,404)]
+            approved={int(v) for v in re.findall(r'(?:HTTP|status(?:\s+code)?|상태\s*코드)\s*[:=]?\s*(401|403|404)(?!\d)',scenario['expected'],re.I)}
+            if case['access']=='restricted' and (not denials or (approved and any(s['request']['expected']['status'] not in approved for s in denials))):
+                raise ValueError('Restricted permission requires an approved direct API denial')
+            if case['access']=='public' and (approved or any(s['op']=='http' and any(h.lower() in ('authorization','x-api-key','cookie') for h in s['request']['headers']) for s in case['steps'])):
+                raise ValueError('Public access must be exercised without credentials or approved denial')
+        elif 'access' in case:
+            raise ValueError('Access classification belongs to permission cases only')
+    return plan
+
+
+def screenshot(value):
+    if not isinstance(value,dict) or set(value)!={'sha256','png_base64'} or not isinstance(value['png_base64'],str) or len(value['png_base64'])>270000:
+        raise ValueError('Missing bounded browser screenshot')
+    try:raw=base64.b64decode(value['png_base64'],validate=True)
+    except ValueError:raise ValueError('Invalid screenshot encoding') from None
+    if not raw.startswith(b'\x89PNG\r\n\x1a\n') or len(raw)>200000 or hashlib.sha256(raw).hexdigest()!=value['sha256']:
+        raise ValueError('Screenshot bytes do not match the evidence hash')
+
+
+def evaluate(plan,evidence):
+    from dev_agent import verification_plan
+    if not isinstance(evidence,dict) or set(evidence)!={'cases'} or not isinstance(evidence['cases'],list) or len(evidence['cases'])!=len(plan['cases']):
+        raise ValueError('Unexecuted browser scenarios cannot pass')
+    results=[]
+    for case,row in zip(plan['cases'],evidence['cases']):
+        if not isinstance(row,dict) or set(row)!={'id','responses','console_errors','screenshot'} or row['id']!=case['id']:
+            raise ValueError('Browser evidence scenario mismatch')
+        screenshot(row['screenshot'])
+        errors=row['console_errors']
+        if not isinstance(errors,list) or len(errors)>30 or any(not isinstance(e,str) or len(e)>1000 for e in errors):
+            raise ValueError('Invalid browser console observations')
+        if not isinstance(row['responses'],list) or len(row['responses'])!=len(case['steps']):
+            raise ValueError('Unexecuted browser operations cannot pass')
+        matches=[]
+        for step,actual in zip(concrete(case)['steps'],row['responses']):
+            if (not isinstance(actual,dict) or set(actual)!={'op','actual','error','count','box'} or actual['op']!=step['op']
+                    or not isinstance(actual['error'],str) or len(actual['error'])>1000
+                    or len(json.dumps(actual))>70000
+                    or (actual['count'] is not None and (type(actual['count']) is not int or not 0<=actual['count']<=1000))):
+                raise ValueError('Invalid browser operation observation')
+            box=actual['box']
+            if box is not None and (not isinstance(box,dict) or set(box)!={'x','y','width','height'}
+                    or any(type(v) not in (int,float) or not math.isfinite(v) or abs(v)>1000000 for v in box.values())):
+                raise ValueError('Invalid observed target position')
+            match=not actual['error']
+            if step['op']=='http':
+                http_plan={'schema_version':1,'cases':[{'id':case['id'],'steps':[step['request']]}]}
+                http_evidence={'cases':[{'id':case['id'],'responses':[actual['actual']]}]}
+                match=match and verification_plan.evaluate(http_plan,http_evidence)[0]['passed']
+            elif step['op']=='expect':
+                expected=step['value'];observed=actual['actual']
+                if step['property']=='text' and isinstance(observed,str):
+                    observed=' '.join(observed.split());expected=' '.join(expected.split())
+                match=match and type(observed) is type(expected) and observed==expected
+                match=match and (actual['count']==1 or step['property'] in ('count','visible'))
+            else:
+                if actual['actual'] is not None:raise ValueError('Actions cannot submit a pass/fail claim')
+                match=match and actual['count']==1
+            matches.append(match)
+        results.append({'id':case['id'],'passed':all(matches) and not errors,'responses':row['responses'],
+                        'console_errors':errors,'screenshot':row['screenshot']})
+    return results

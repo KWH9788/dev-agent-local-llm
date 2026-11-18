@@ -1,0 +1,95 @@
+import base64
+import copy
+import hashlib
+import unittest
+from unittest.mock import patch
+
+from dev_agent import browser_model,browser_plan,code_model,model,verification_plan
+from browser_fixture import PLAN,IMPLEMENTATION,document
+
+PNG=base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZlS8AAAAASUVORK5CYII=')
+
+
+def observations(plan=PLAN):
+    return {'cases':[{'id':case['id'],'responses':[{'op':s['op'],'actual':s['value'] if s['op']=='expect' else None,
+        'error':'','count':1,'box':None} for s in case['steps']], 'console_errors':[],
+        'screenshot':{'png_base64':base64.b64encode(PNG).decode(),'sha256':hashlib.sha256(PNG).hexdigest()}}
+        for case in plan['cases']]}
+
+
+class BrowserPlanTests(unittest.TestCase):
+    def test_interface_and_coverage_are_bound_to_every_approved_step(self):
+        self.assertEqual(verification_plan.validate(PLAN,document(),IMPLEMENTATION),PLAN)
+        for change in (lambda p:p['cases'].pop(), lambda p:p['cases'][0]['coverage'].pop(),
+                       lambda p:p['cases'][0]['coverage'][0].update(step_indices=[99]),
+                       lambda p:p['cases'][0]['coverage'][0].update(step_indices=[3])):
+            bad=copy.deepcopy(PLAN);change(bad)
+            with self.assertRaises(ValueError):verification_plan.validate(bad,document(),IMPLEMENTATION)
+        with self.assertRaises(ValueError):verification_plan.validate(PLAN,document(),{'runtime':'python-3.12-stdlib','reason':'API'})
+        with self.assertRaises(ValueError):verification_plan.validate({'schema_version':1,'cases':[]},document(),IMPLEMENTATION)
+
+    def test_no_arbitrary_programs_urls_selectors_or_weak_expected_types(self):
+        for step in ({'op':'evaluate','code':'return true'}, {'op':'goto','url':'https://example.com'},
+                     {'op':'click','target':{'by':'css','value':'*'}},
+                     {'op':'expect','target':{'by':'role','value':'button'},'property':'count','value':True},
+                     {'op':'expect','target':{'by':'role','value':'heading'},'property':'text','value':1}):
+            bad=copy.deepcopy(PLAN);bad['cases'][0]['steps'][0]=step
+            with self.assertRaises(ValueError):verification_plan.validate(bad,document())
+
+    def test_public_permissions_and_restricted_direct_api_denial(self):
+        public=document();public['content']['requirements'][0]['scenarios'][2]['expected']='Public screen can display the number 401 without credentials'
+        verification_plan.validate(PLAN,public)
+        doc=document();doc['content']['requirements'][0]['scenarios'][2]['expected']='HTTP 403 forbidden for anonymous callers'
+        with self.assertRaises(ValueError):verification_plan.validate(PLAN,doc)
+        plan=copy.deepcopy(PLAN);case=plan['cases'][2];case['access']='restricted'
+        with self.assertRaises(ValueError):verification_plan.validate(plan,doc)
+        case['steps'].append({'op':'http','request':{'method':'GET','path':'/restricted','headers':{},'body':None,
+            'expected':{'status':403,'content_type':'application/json','format':'json','body':{'error':'forbidden'}}}})
+        case['coverage'][0]['step_indices'].append(3)
+        normalized=verification_plan.validate(plan,doc)
+        self.assertEqual(verification_plan.validate(normalized,doc),normalized)
+        self.assertIn('body',normalized['cases'][2]['steps'][-1]['request'])
+        self.assertIsNone(normalized['cases'][2]['steps'][-1]['request']['body'])
+        case['steps'][-1]['request']['path']='http://other.example/'
+        with self.assertRaises(ValueError):verification_plan.validate(plan,doc)
+
+    def test_server_recomputes_values_console_failures_missing_actions_and_screenshot_hash(self):
+        self.assertTrue(all(r['passed'] for r in verification_plan.evaluate(PLAN,observations())))
+        bad=observations();bad['cases'][0]['responses'][4]['actual']='999'
+        self.assertFalse(verification_plan.evaluate(PLAN,bad)[0]['passed'])
+        bad=observations();bad['cases'][0]['console_errors']=['Uncaught TypeError']
+        self.assertFalse(verification_plan.evaluate(PLAN,bad)[0]['passed'])
+        bad=observations();bad['cases'][0]['responses'][0]['error']='Observation timeout'
+        self.assertFalse(verification_plan.evaluate(PLAN,bad)[0]['passed'])
+        for change in (lambda p:p['cases'][0]['responses'].pop(),
+                       lambda p:p['cases'][0]['responses'][0].update(passed=True),
+                       lambda p:p['cases'][0]['screenshot'].update(sha256='old')):
+            bad=observations();change(bad)
+            with self.assertRaises(ValueError):verification_plan.evaluate(PLAN,bad)
+
+    def test_generated_case_and_review_use_approval_only_and_keep_feedback(self):
+        answers=[]
+        for case in PLAN['cases']:answers += [case,{'issues':[]}]
+        with patch.object(code_model,'request_json',side_effect=answers) as client:
+            self.assertEqual(browser_model.generate(document()),PLAN)
+        for call in client.call_args_list:
+            self.assertEqual(call.args[1]['document'],document())
+            self.assertNotIn('files',call.args[1]);self.assertNotIn('implementation',call.args[1])
+        rejected=[PLAN['cases'][0],{'issues':['The approved reset state is not covered']}]*2
+        with patch.object(code_model,'request_json',side_effect=rejected) as client:
+            with self.assertRaises(model.ModelError):browser_model.generate(document())
+            self.assertIsNotNone(client.call_args_list[2].args[1]['previous_proposal'])
+        with patch.object(code_model,'request_json',return_value={'error':'Unsupported device input'}):
+            with self.assertRaises(model.ModelError):browser_model.generate(document())
+
+    def test_symbolic_text_samples_preserve_plan_and_enforce_approved_lengths(self):
+        plan=copy.deepcopy(PLAN);plan['cases'][0]['steps'][2]['value']={'$sample_text':17}
+        doc=document();doc['content']['requirements'][0]['scenarios'][0]['steps'][1]='Fill 17 characters'
+        verification_plan.validate(plan,doc)
+        self.assertEqual(len(browser_plan.concrete(plan['cases'][0])['steps'][2]['value']),17)
+        self.assertIsInstance(plan['cases'][0]['steps'][2]['value'],dict)
+        doc['content']['requirements'][0]['scenarios'][0]['steps'][1]='Fill 18 characters'
+        with self.assertRaises(ValueError):verification_plan.validate(plan,doc)
+
+
+if __name__=='__main__':unittest.main()

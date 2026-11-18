@@ -6,16 +6,7 @@ import socket
 import sys
 import time
 
-case = json.load(sys.stdin)
-deadline = time.monotonic() + 20
-while time.monotonic() < deadline:
-    try:
-        with socket.create_connection(("127.0.0.1", 8080), timeout=0.5):
-            break
-    except OSError:
-        time.sleep(0.2)
-responses = []
-for step in case["steps"]:
+def observe(step):
     connection = http.client.HTTPConnection("127.0.0.1", 8080, timeout=2)
     actual = {"status": 0, "content_type": "", "body": "", "error": ""}
     try:
@@ -31,5 +22,14 @@ for step in case["steps"]:
         actual["error"] = str(error)[:1000]
     finally:
         connection.close()
-    responses.append(actual)
-print(json.dumps({"id": case["id"], "responses": responses}, ensure_ascii=False))
+    return actual
+
+
+if __name__=='__main__':
+    case=json.load(sys.stdin)
+    deadline=time.monotonic()+20
+    while time.monotonic()<deadline:
+        try:
+            with socket.create_connection(('127.0.0.1',8080),timeout=.5):break
+        except OSError:time.sleep(.2)
+    print(json.dumps({'id':case['id'],'responses':[observe(step) for step in case['steps']]},ensure_ascii=False))

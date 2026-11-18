@@ -39,7 +39,7 @@ else
   # A broken build/startup cannot serve HTTP. Preserve that failure before trying an observer.
   execution_stage=$(cat "$output/execution/stage.txt" 2>/dev/null || true)
   if [[ $execution_code == 0 || ( $execution_code == 1 && $execution_stage == tests ) ]]; then
-    if ! timeout --kill-after=10s 180s bash scripts/run-verification.sh "$output/manifest.json" "$output/runner" > "$output/observations.json"; then
+    if ! timeout --kill-after=10s 420s bash scripts/run-verification.sh "$output/manifest.json" "$output/runner" > "$output/observations.json"; then
       rm -f "$output/observations.json"
       # A genuine build/test failure still needs repair if the observer could not run.
       [[ $execution_code != 0 ]] || exit 1
