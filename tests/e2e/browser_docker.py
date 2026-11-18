@@ -13,6 +13,7 @@ cases=[('python-3.12-stdlib','fixed',set()),('python-3.12-stdlib','bad-event',{'
        ('python-3.12-stdlib','external',{'REQ-001:1','REQ-001:2','REQ-001:3'}),
        ('python-3.12-stdlib','missing-control',{'REQ-001:1','REQ-001:2'})]
 cases += [('python-3.12-stdlib','dynamic-control',set()),
+          ('python-3.12-stdlib','compiled-literal',set()),
           ('python-3.12-stdlib','bound-control',set()),
           ('python-3.12-stdlib','bound-replaced',{'REQ-001:1'}),
           ('python-3.12-stdlib','bound-ambiguous',{'REQ-001:1','REQ-001:2','REQ-001:3'}),

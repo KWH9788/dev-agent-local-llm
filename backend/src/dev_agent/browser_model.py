@@ -28,7 +28,8 @@ value는 입력·선택 컨트롤 값이고 제목·안내·출력 숫자의 표
 op는 click/check/uncheck(target), fill/select/press(target,value), expect(target,property,value),
 http(request)만 허용한다. 임의 JS·CSS 선택자·셸·외부 URL은 실행할 수 없다.
 expect property는 text/value/visible/enabled/checked/count다. text/value의 값은 문자열,
-by=text로 text를 검사하면 target.value와 기대 text가 같아야 한다. 이름이 바뀐 대상을 과거 text로
+by=text로 text를 검사할 때는 target.value에 기대 문자열을 한 번만 쓰고 step의 value는 생략한다.
+시스템이 같은 문자열을 명시적 text 기대값으로 펼친다. 이름이 바뀐 대상을 과거 text로
 찾지 않는다. 상태가 바뀌는 요소의 정체성은 role/label 또는 초기 버튼 연결로 보존한다.
 visible/enabled/checked는 불리언, count는 정수다. text는 표시 텍스트 전체를 공백 정규화해 비교한다.
 fill의 value는 문자열 또는 {"$sample_text":승인된 글자수}다. 길이 표본을 직접 세지 않는다.
@@ -138,6 +139,12 @@ def generate(document,audit=None,ui_interface=None):
             variants.append(initial)
         definitions['ButtonTarget']={'anyOf':variants}
     expected=definitions['Expect']
+    label_target=copy.deepcopy(definitions['TextTarget'])
+    label_target['properties']['by']={'type':'string','const':'label'}
+    definitions['LabelTarget']=label_target
+    named_target=copy.deepcopy(expected['properties']['target'])
+    for reference in named_target['anyOf']:
+        if reference.get('$ref')=='#/$defs/TextTarget':reference['$ref']='#/$defs/LabelTarget'
     def role_subset(name,roles):
         value=copy.deepcopy(definitions['RoleTarget'])
         value['properties']['value']={'type':'string','enum':sorted(roles)}
@@ -158,10 +165,18 @@ def generate(document,audit=None,ui_interface=None):
         variant=copy.deepcopy(expected)
         variant['properties']['property']={'type':'string','enum':properties}
         variant['properties']['value']={'type':value_type}
+        if properties==['text']:variant['properties']['target']=named_target
         if target:variant['properties']['target']=target
         if value_type=='string':variant['properties']['value']['maxLength']=8192
         if value_type=='integer':variant['properties']['value'].update(minimum=0,maximum=1000)
         variants.append(variant)
+    literal=copy.deepcopy(expected)
+    literal['properties'].pop('value');literal['required'].remove('value')
+    literal['properties']['property']={'type':'string','const':'text'}
+    literal['properties']['target']={'type':'object','properties':{
+        'by':{'type':'string','const':'text'},'value':{'type':'string','minLength':1,'maxLength':500}},
+        'required':['by','value'],'additionalProperties':False}
+    variants.append(literal)
     definitions['Expect']={'anyOf':variants}
     error_schema={'type':'object','properties':{'error':{'type':'string','minLength':1}},
            'required':['error'],'additionalProperties':False}
@@ -265,7 +280,7 @@ def expected_conditions(scenario):
 def review_case(proposal):
     result=copy.deepcopy(proposal)
     for block in result['procedures']:
-        block['steps']=[{'step_index':i,**step} for i,step in enumerate(block['steps'],1)]
+        block['steps']=[{'step_index':i,**complete_step(step)} for i,step in enumerate(block['steps'],1)]
     return result
 
 
@@ -316,12 +331,19 @@ def validate_throughout(condition,proposal):
     boundaries=[i for i,s in enumerate(steps) if s['op']!='expect']
     intervals=list(zip([-1]+boundaries,boundaries+[len(steps)]))
     def observation_key(step):
-        return verification_plan.digest(browser_plan.Expect.model_validate(step).model_dump())
+        return verification_plan.digest(browser_plan.Expect.model_validate(complete_step(step)).model_dump())
     for template in templates:
         key=observation_key(template)
         missing=[i for i,(start,end) in enumerate(intervals) if not any(
             observation_key(s)==key for s in steps[start+1:end])]
         if missing:raise ValueError(f'Throughout condition {condition["condition_index"]} lacks the same observation in initial/after-action intervals {missing}')
+
+
+def complete_step(step):
+    if (isinstance(step,dict) and step.get('op')=='expect' and step.get('property')=='text'
+            and isinstance(step.get('target'),dict) and step['target'].get('by')=='text' and 'value' not in step):
+        return {**step,'value':step['target'].get('value')}
+    return step
 
 
 def compile_case(proposal,identifier,scenario):
@@ -341,7 +363,7 @@ def compile_case(proposal,identifier,scenario):
                 or not isinstance(block['steps'][-1],dict) or block['steps'][-1].get('op') not in ('expect','http')):
             raise ValueError('Each ordered procedure needs actual observations and a rationale')
         start=len(steps)+1
-        steps.extend(block['steps'])
+        steps.extend(complete_step(step) for step in block['steps'])
         coverage.append({'source_step':index,'step_indices':list(range(start,len(steps)+1)), 'rationale':block['rationale']})
     case={'id':identifier,'steps':steps,'coverage':coverage}
     if 'access' in proposal:case['access']=proposal['access']
