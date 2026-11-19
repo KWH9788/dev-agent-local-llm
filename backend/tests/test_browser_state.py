@@ -12,8 +12,8 @@ from browser_fixture import PLAN,IMPLEMENTATION,content,files,proposal,review
 from test_browser import observations
 
 
-def seed(broken=True):
-    project=interview.create_project(interview.ProjectInput(request_id=uuid4(),title='Synthetic UI verifier state'))['id']
+def seed(broken=True, title='Synthetic UI verifier state'):
+    project=interview.create_project(interview.ProjectInput(request_id=uuid4(),title=title))['id']
     with patch.object(model,'generate',return_value='Synthetic approval interview'):
         interview.send_turn(project,interview.TurnInput(request_id=uuid4(),content='UI fixture requirements'))
     with patch.object(model,'generate',return_value=json.dumps(content())):

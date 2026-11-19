@@ -9,7 +9,7 @@ from fastapi import APIRouter, HTTPException
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict
 
-from dev_agent import artifacts, code_model, execution, generation, interview, verification_model, verification_plan
+from dev_agent import artifacts, code_model, execution, generation, interview, preview_feedback, verification_model, verification_plan
 
 router = APIRouter(prefix="/api/projects/{project_id}/generations/{generation_id}/verifications")
 ACTIVE = ("queued", "running", "repair_queued", "repairing")
@@ -206,8 +206,11 @@ def claim(session_id):
                 token = uuid4()
                 work_id = uuid4()
                 if action == "repair":
+                    feedback = preview_feedback.for_session(db, session_id)
+                    issue_ids = ([feedback["assessment"]["scenario_id"]] if feedback else
+                                 list(verification_plan.scenarios(source["document"])) + ["execution"])
                     issues = db.execute("""SELECT * FROM verification_issue WHERE document_id=%s AND NOT resolved
-                        AND scenario_id=ANY(%s) FOR UPDATE""", (source["document_id"], list(verification_plan.scenarios(source["document"])) + ["execution"])).fetchall()
+                        AND scenario_id=ANY(%s) FOR UPDATE""", (source["document_id"], issue_ids)).fetchall()
                     if not issues or any(issue["attempts"] >= 3 for issue in issues):
                         db.execute("""UPDATE verification_session SET status='held',error='repair_limit',
                             help='동일 문제의 자동 수정 3회를 소진했습니다. 결함·시도한 수정 검토와 운영자 도움이 필요합니다.',
@@ -245,6 +248,7 @@ def prepare(session_id, token, ui_snapshot=None):
     with interview.connection() as db, db.transaction():
         row, source = claimed(db, session_id, token, "running")
         plan = row["plan"]
+        feedback = preview_feedback.for_session(db, session_id)
     snapshot=None
     if ui_snapshot is not None:
         from dev_agent import browser_interface
@@ -269,6 +273,8 @@ def prepare(session_id, token, ui_snapshot=None):
         options={'ui_interface':browser_interface.model_context(snapshot)} if snapshot is not None else {}
         plan = verification_model.generate(source["document"],interface=interface,audit=audit,**options) if interface in ('browser-ui','browser-static') else verification_model.generate(source['document'])
     plan = verification_plan.validate(plan, source["document"],source['implementation'])
+    assessment = (preview_feedback.assess(feedback, source["document"], plan)
+                  if feedback and feedback["assessment"] is None else None)
     with interview.connection() as db, db.transaction():
         row, source = claimed(db, session_id, token, "running")
         if row["plan"] is not None and row["plan"] != plan:
@@ -276,6 +282,16 @@ def prepare(session_id, token, ui_snapshot=None):
         fingerprint = verification_plan.digest(plan)
         db.execute("UPDATE verification_session SET plan=%s,plan_sha256=%s,lease_until=clock_timestamp()+interval '20 minutes' WHERE id=%s", (Jsonb(plan), fingerprint, session_id))
         db.execute("UPDATE verification_attempt SET plan_sha256=%s WHERE id=%s", (fingerprint, row["work_id"]))
+        if assessment:
+            preview_feedback.record_assessment(db, feedback["id"], assessment)
+            if assessment["decision"] != "reproduce":
+                error = ("preview_requirements_change" if assessment["decision"] == "requirements_change"
+                         else "preview_unmapped")
+                db.execute("""UPDATE verification_session SET status='held',error=%s,
+                    help='미리보기 요청 내역을 확인하세요.',finished_at=now() WHERE id=%s""", (error, session_id))
+                db.execute("UPDATE verification_attempt SET status='held',finished_at=now() WHERE id=%s",
+                           (row["work_id"],))
+                return {"status": "held"}
         return {"generation": source, "plan": plan, "plan_sha256": fingerprint,
                 "attempt_id": str(row["work_id"]), "session_id": str(session_id)}
 
@@ -301,10 +317,24 @@ def finish_in_database(db, session_id, token, evidence, *, execution_defect=None
             for step,response in zip(case['steps'],result['responses']))
         for case,result in zip(row['plan']['cases'],results))
     passed = evidence["exit_code"] == 0 and all(item["passed"] for item in results)
+    feedback = preview_feedback.for_session(db, session_id)
+    preview_hold = None
+    if feedback:
+        if not feedback["assessment"] or feedback["assessment"]["decision"] != "reproduce":
+            raise ValueError("Preview report has no approved reproduction observation")
+        repaired = feedback["generation_id"] != source["id"]
+        reproduced = (not incomplete and evidence["exit_code"] == 0
+                      and preview_feedback.reproduced(feedback["assessment"], row["plan"], evidence["observations"]))
+        if not reproduced and not (repaired and passed):
+            preview_hold = ("preview_observation_incomplete" if incomplete else
+                            "preview_regression" if repaired else "preview_not_reproduced")
+        passed = passed and repaired
     source_scenarios = verification_plan.scenarios(source["document"])
     for case, result in zip(row["plan"]["cases"], results):
         if row["plan"]["schema_version"] == 3:
             result["check_ids"] = [check["id"] for check in source_scenarios[case["id"]]["http_checks"]]
+        if feedback and (preview_hold or case["id"] != feedback["assessment"]["scenario_id"]):
+            continue
         if result["passed"]:
             db.execute("UPDATE verification_issue SET resolved=true WHERE document_id=%s AND scenario_id=%s",
                        (source["document_id"], case["id"]))
@@ -318,6 +348,9 @@ def finish_in_database(db, session_id, token, evidence, *, execution_defect=None
         if row['plan']['schema_version'] in (5,6):
             report['console_errors']=result['console_errors']
             report['screenshot_sha256']=result['screenshot']['sha256']
+        if feedback:
+            report["preview_request_id"] = str(feedback["id"])
+            report["preview_observation_step"] = feedback["assessment"]["step"]
         result["defect"] = report
         db.execute("""INSERT INTO verification_issue(document_id,scenario_id,report) VALUES (%s,%s,%s)
             ON CONFLICT(document_id,scenario_id) DO UPDATE SET report=excluded.report,resolved=false""",
@@ -325,17 +358,18 @@ def finish_in_database(db, session_id, token, evidence, *, execution_defect=None
     if execution_defect:
         results.append({'id':'execution','passed':False,'responses':[], 'defect':execution_defect})
         passed = False
-    failed_ids = [item['id'] for item in results if not item['passed']]
+    failed_ids = [item['id'] for item in results if not item['passed'] and
+                  (not feedback or item['id'] == feedback["assessment"]["scenario_id"])]
     exhausted = db.execute("""SELECT 1 FROM verification_issue WHERE document_id=%s AND scenario_id=ANY(%s)
         AND attempts>=3""", (source["document_id"], failed_ids)).fetchone()
     exhausted = exhausted or execution_exhausted
     incomplete = incomplete and execution_defect is None
-    status = "passed" if passed else "held" if exhausted or not failed_ids or incomplete else "repair_queued"
-    error = None if passed or status == "repair_queued" else "repair_limit" if exhausted else 'observation_incomplete' if incomplete else "runner_failed"
+    status = "passed" if passed else "held" if preview_hold or exhausted or not failed_ids or incomplete else "repair_queued"
+    error = None if passed or status == "repair_queued" else preview_hold or ("repair_limit" if exhausted else 'observation_incomplete' if incomplete else "runner_failed")
     help_text = None if status != "held" else "결함과 수정 기록을 검토하세요. 동일 문제의 추가 자동 수정은 차단되며 운영자 도움이 필요합니다."
     if incomplete:help_text='화면 대상 연결 또는 조작을 완료하지 못했습니다. 검사 계획 오류와 앱 결함을 구분해야 하므로 코드 자동 수정을 보류했습니다. 승인 조건과 관측 기록을 유지합니다.'
     db.execute("""UPDATE verification_attempt SET status=%s,results=%s,log=%s,exit_code=%s,finished_at=now() WHERE id=%s""",
-               ("passed" if passed else "failed", Jsonb(results), evidence["log"].replace("\x00", "\\0"),
+               ("passed" if passed else "held" if preview_hold else "failed", Jsonb(results), evidence["log"].replace("\x00", "\\0"),
                 execution_defect["exit_code"] if execution_defect else evidence["exit_code"], row["work_id"]))
     db.execute("""UPDATE verification_session SET status=%s,error=%s,help=%s,
         finished_at=CASE WHEN %s IN ('passed','held') THEN now() ELSE NULL END WHERE id=%s""",
@@ -365,6 +399,9 @@ def repair(session_id, token):
         if not child:
             raise ValueError("Repair was interrupted")
         db.execute("UPDATE verification_repair SET status='completed',finished_at=now() WHERE id=%s", (row["work_id"],))
+        if preview_feedback.for_session(db, session_id):
+            db.execute("UPDATE app_preview SET status='stopped' WHERE generation_id=%s AND status IN ('queued','starting','ready')",
+                       (source["id"],))
         db.execute("UPDATE verification_session SET status='queued',current_generation_id=%s WHERE id=%s", (child["id"], session_id))
     return {"status": "queued", "generation_id": str(child["id"])}
 

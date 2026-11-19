@@ -8,7 +8,7 @@ from unittest.mock import patch
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
-from dev_agent import delivery, execution, generation, interview, verification, verification_model
+from dev_agent import code_model, delivery, execution, generation, interview, verification
 from dev_agent.main import connect
 import test_verification
 from verification_fixture import PLAN
@@ -51,6 +51,71 @@ class DeliveryTests(unittest.TestCase):
             verification_id=self.fixture.session_id,confirmed=True,observations=[
                 delivery.Observation(scenario_id=identifier,passed=True,note='실제 조작 결과 일치')
                 for identifier in delivery.verification_plan.scenarios(source['document'])])
+
+    def feedback(self, preview, **changes):
+        data = delivery.Feedback(request_id=self.fixture.session_id, preview_id=preview['id'],
+                                 kind='defect', note='빈 제목에 HTML 오류가 표시됩니다.')
+        return data.model_copy(update=changes)
+
+    def test_feedback_requires_open_current_preview_and_is_idempotent(self):
+        preview, token = self.preview()
+        data = self.feedback(preview)
+        self.denied(lambda: delivery.submit_feedback(self.project, self.generation, data))
+        delivery.worker('observed', preview['id'], token)
+        saved = delivery.submit_feedback(self.project, self.generation, data)
+        self.assertEqual(saved, delivery.submit_feedback(self.project, self.generation, data))
+        self.denied(lambda: delivery.submit_feedback(self.project, self.generation, self.feedback(preview, note='다른 내용')))
+        source = generation.get_generation(self.project, self.generation)
+        self.assertEqual(saved['files_sha256'], source['files_sha256'])
+        self.assertEqual(saved['document_id'], self.fixture.document['id'])
+        self.assertEqual(delivery.review(self.project, self.generation)['feedback'][0]['verification_status'], 'queued')
+
+    def test_explicit_requirement_change_never_enqueues_repair_and_survives_restart(self):
+        preview, token = self.preview()
+        delivery.worker('observed', preview['id'], token)
+        data = self.feedback(preview, kind='requirements_change', note='제목 길이 제한을 변경하고 싶습니다.')
+        delivery.submit_feedback(self.project, self.generation, data)
+        interview.initialize(connect)
+        row = delivery.review(self.project, self.generation)['feedback'][0]
+        self.assertEqual(row['kind'], 'requirements_change')
+        self.assertIsNone(row['verification_id'])
+        with self.assertRaises(ValueError):
+            verification.claim(row['id'])
+
+    def test_model_routes_scope_change_or_unknown_observation_to_hold(self):
+        preview, token = self.preview()
+        delivery.worker('observed', preview['id'], token)
+        for decision, step, expected in [('requirements_change', 0, 'preview_requirements_change'),
+                                         ('reproduce', 999, 'preview_unmapped')]:
+            self.fixture.session_id = uuid4()
+            delivery.submit_feedback(self.project, self.generation, self.feedback(preview))
+            with patch.object(code_model, 'request_json',
+                              return_value={'decision': decision, 'scenario_id': 'REQ-001:2', 'step': step}):
+                _, manifest = self.fixture.prepare()
+            self.assertEqual(manifest, {'status': 'held'})
+            self.assertEqual(delivery.review(self.project, self.generation)['feedback'][0]['error'], expected)
+
+    def test_no_repair_for_pass_unrelated_failure_or_failed_connection(self):
+        preview, token = self.preview()
+        delivery.worker('observed', preview['id'], token)
+        for issue in ('pass', 'unrelated_http_failure', 'connection_failed'):
+            self.fixture.session_id = uuid4()
+            delivery.submit_feedback(self.project, self.generation, self.feedback(preview))
+            with patch.object(code_model, 'request_json',
+                              return_value={'decision': 'reproduce', 'scenario_id': 'REQ-001:2', 'step': 1}):
+                owner, manifest = self.fixture.prepare()
+            evidence = self.fixture.evidence(owner, manifest)
+            cases = evidence['observations']['cases']
+            if issue == 'unrelated_http_failure':
+                cases[2]['responses'][0]['status'] = 200
+            if issue == 'connection_failed':
+                cases[1]['responses'][0].update(status=0, error='connection refused')
+            self.assertEqual(verification.finish(self.fixture.session_id, owner, evidence)['status'], 'held')
+            detail = verification.detail(self.project, self.generation, self.fixture.session_id)
+            self.assertEqual(detail['error'], 'preview_not_reproduced')
+            self.assertEqual(detail['repairs'], [])
+            with interview.connection() as db:
+                self.assertIsNone(db.execute('SELECT 1 FROM verification_issue').fetchone())
 
     def test_missing_failed_unobserved_and_partial_confirmation_are_rejected(self):
         self.denied(lambda:delivery.bundle(self.project,self.generation))

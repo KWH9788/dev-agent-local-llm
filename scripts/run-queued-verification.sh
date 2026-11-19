@@ -38,6 +38,10 @@ else
   else
     timeout --kill-after=10s 660s "${cli[@]}" prepare "$session" "$token" > "$output/manifest.json"
   fi
+  if [[ $(python3 -c 'import json,sys; print(json.load(sys.stdin).get("status",""))' < "$output/manifest.json") == held ]]; then
+    finished=1
+    exit 0
+  fi
   timeout 15s "${cli[@]}" execution-input "$session" "$token" > "$output/generation.json"
   set +e
   timeout --kill-after=10s 240s bash scripts/run-generated.sh "$output/generation.json" "$output/execution" > "$output/execution.log" 2>&1

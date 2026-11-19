@@ -57,9 +57,18 @@ if phase == "serve":
                 assert set(payload) == {"document", "scenario_id", "scenario", "boundary_samples"}
                 assert "files" not in payload["document"]
                 result = next(case for case in PLAN["cases"] if case["id"] == payload["scenario_id"])
+            elif "미리보기 제보를 승인 문서" in body["messages"][0]["content"]:
+                assert set(payload) == {"document", "report", "plan"}
+                assert payload["report"] == "Amount 2에서 Add를 누르면 Value가 0 그대로입니다."
+                assert payload["plan"]["schema_version"] == 6
+                result = {"decision": "reproduce", "scenario_id": "REQ-001:1", "step": 5}
             else:
                 assert "수정 담당" in body["messages"][0]["content"]
                 assert payload["defects"] and payload["defects"][0]["actual"]
+                if any('preview_request_id' in report for report in payload['defects']):
+                    assert len(payload['defects']) == 1
+                    assert payload['defects'][0]['preview_observation_step'] == 5
+                    assert 'report' not in payload
                 if payload['implementation'].get('interface')=='browser-static':
                     from browser_fixture import files as ui_files
                     files={name:text for name,text in ui_files().items() if name!='app.py'}

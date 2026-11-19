@@ -15,6 +15,7 @@ import zipfile
 
 base='http://127.0.0.1:'+os.environ.get('HTTP_PORT','18082')
 fixture=json.loads(Path(sys.argv[1]).read_text())
+submit_feedback = len(sys.argv) > 2 and sys.argv[2] == 'submit-feedback'
 root=f"/api/projects/{fixture['project_id']}/generations/{fixture['generation_id']}/verifications/{fixture['session_id']}"
 
 
@@ -28,12 +29,15 @@ def request(path,body=None,raw=False):
         raise
 
 
-record=request(root);assert record['status']=='passed'
-path=f"/api/projects/{fixture['project_id']}/generations/{record['current_generation_id']}/delivery"
+record = None if submit_feedback else request(root)
+assert submit_feedback or record['status']=='passed'
+generation = fixture['generation_id'] if submit_feedback else record['current_generation_id']
+path=f"/api/projects/{fixture['project_id']}/generations/{generation}/delivery"
 try:request(path+'/bundle',raw=True)
 except urllib.error.HTTPError as error:assert error.code==409
 else:raise AssertionError('Independent UI pass cannot bypass human confirmation')
 identifier=str(uuid4());request(path+'/previews',{'request_id':identifier})
+submitted = False
 try:
     for _ in range(90):
         state=request(path)
@@ -41,9 +45,23 @@ try:
         time.sleep(1)
     else:raise AssertionError('UI preview did not become ready')
     url='http://127.0.0.1:'+os.environ.get('PREVIEW_PORT','18089')
-    subprocess.run(['docker','run','--rm','--init','--network','host','--cap-drop','ALL','--security-opt','no-new-privileges',
-        '--shm-size','256m','-e','PREVIEW_URL='+url,'-v',str(Path('tests/e2e/browser_preview.py').resolve())+':/probe.py:ro',
-        'dev-agent-browser:1.56.0','/probe.py'],check=True,timeout=90)
+    browser=subprocess.run(['docker','run','--rm','--init','--network','host','--cap-drop','ALL','--security-opt','no-new-privileges',
+        '--shm-size','256m','-e','PREVIEW_URL='+url,'-e',f'PREVIEW_BROKEN={int(submit_feedback)}',
+        '-e','PRODUCT_URL='+base,
+        '-e','FIXED_GENERATION='+(generation if fixture.get('feedback_submitted') else ''),
+        '-v',str(Path('tests/e2e/browser_preview.py').resolve())+':/probe.py:ro',
+        'dev-agent-browser:1.56.0','/probe.py'],check=True,timeout=90,capture_output=submit_feedback,text=True)
+    if submit_feedback:
+        report=json.loads(browser.stdout)
+        fixture['session_id']=report['verification_id']
+        fixture['feedback_submitted']=True
+        assert report['generation_id']==generation and report['preview_id']==identifier
+        payload={key:report[key] for key in ('preview_id','kind','note')}
+        assert request(path+'/feedback', {**payload,'request_id':report['id']})['id']==report['id']
+        Path(sys.argv[1]).write_text(json.dumps(fixture))
+        submitted = True
+        print('PASS: Chromium preview and product feedback form -> version-bound defect and reapproval route')
+        sys.exit(0)
     for _ in range(30):
         state=request(path)
         assert not state['blockers'],state['blockers']
@@ -62,5 +80,10 @@ try:
                 shot=result['screenshot'];assert hashlib.sha256(base64.b64decode(shot['png_base64'])).hexdigest()==shot['sha256']
         assert all(hashlib.sha256(archive.read('app/'+name)).hexdigest()==sha for name,sha in manifest['files_sha256'].items())
     print('PASS: independent UI evidence + explicit synthetic final confirmation -> exact-code ZIP, screenshots and hashes')
+except subprocess.CalledProcessError as failure:
+    if failure.stderr:
+        print(failure.stderr,file=sys.stderr)
+    raise
 finally:
-    request(path+f'/previews/{identifier}/stop',{});time.sleep(4)
+    if not submitted:
+        request(path+f'/previews/{identifier}/stop',{});time.sleep(4)

@@ -87,6 +87,10 @@ docker build -t dev-agent-browser:1.56.0 -f infra/browser/Dockerfile .
 "${compose[@]}" exec -T backend python tests/browser_http_probe.py http://frontend seed > "$scratch/browser.json"
 wait_probe "${compose[@]}" exec -T backend python tests/browser_http_probe.py http://frontend read < "$scratch/browser.json"
 python3 tests/e2e/browser_delivery.py "$scratch/browser.json"
+"${compose[@]}" exec -T backend python tests/browser_http_probe.py http://frontend seed-feedback > "$scratch/browser-feedback.json"
+python3 tests/e2e/browser_delivery.py "$scratch/browser-feedback.json" submit-feedback
+wait_probe "${compose[@]}" exec -T backend python tests/browser_http_probe.py http://frontend feedback < "$scratch/browser-feedback.json"
+python3 tests/e2e/browser_delivery.py "$scratch/browser-feedback.json"
 python3 tests/e2e/browser_docker.py
 for runtime in python-3.12-stdlib node-22-stdlib; do
   python3 tests/e2e/delivery_docker.py "$scratch/verification-$runtime.json"
@@ -106,5 +110,6 @@ for runtime in python-3.12-stdlib node-22-stdlib; do
   "${compose[@]}" exec -T backend python tests/verification_http_probe.py http://frontend delivered < "$scratch/verification-$runtime.json"
 done
 "${compose[@]}" exec -T backend python tests/browser_http_probe.py http://frontend delivered < "$scratch/browser.json"
+"${compose[@]}" exec -T backend python tests/browser_http_probe.py http://frontend feedback-delivered < "$scratch/browser-feedback.json"
 rm -rf "$scratch"
 echo "PASS: requirement drafts, interview storage, model boundaries, concurrency, HTTP and recreation ($mode)"

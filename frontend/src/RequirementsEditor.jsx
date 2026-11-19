@@ -16,7 +16,7 @@ function storageKey(projectId, documentId) {
   return `requirements-${projectId}-edit-${documentId}-${editorSession}`;
 }
 
-export default function RequirementsEditor({ projectId, document, baseLatestVersion, latestVersion, disabled, onSaved, onCancel, onBusy }) {
+export default function RequirementsEditor({ projectId, document, baseLatestVersion, latestVersion, feedbackNote, disabled, onSaved, onCancel, onBusy }) {
   const key = storageKey(projectId, document.id);
   const restored = useRef(readSaved(key, null));
   const [content, setContent] = useState(() => restored.current?.content ?? structuredClone(document.content));
@@ -27,7 +27,9 @@ export default function RequirementsEditor({ projectId, document, baseLatestVers
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const active = useRef(true);
+  const heading = useRef(null);
   useEffect(() => () => { active.current = false; }, []);
+  useEffect(() => { if (feedbackNote) heading.current?.focus(); }, [feedbackNote]);
   useEffect(() => { save(key, { content, checksText, note, expectedVersion: expectedVersion.current, request: request.current }); }, [key, content, checksText, note]);
   function update(field, value) { setContent(previous => ({ ...previous, [field]: value })); }
   function roleAt(index, field, value) {
@@ -73,7 +75,8 @@ export default function RequirementsEditor({ projectId, document, baseLatestVers
     finally { if (active.current) setSaving(false); onBusy(false); }
   }
   return <form className="requirement-editor" onSubmit={submit} aria-label="요구사항 문서 편집">
-    <h3>v{document.version}을 바탕으로 새 버전 작성</h3>
+    <h3 ref={heading} tabIndex={-1}>v{document.version}을 바탕으로 새 버전 작성</h3>
+    {feedbackNote && <p>미리보기 변경 요청 · {feedbackNote}</p>}
     <p className="muted">저장하면 승인 전 새 버전이 됩니다. 입력은 이 브라우저에 임시 보관됩니다. 기존 요구사항 ID는 유지됩니다.</p>
     {latestVersion !== expectedVersion.current && <p className="failure" role="alert">새 버전이 저장됐습니다. 입력은 보관됩니다. 편집을 닫고 최신 버전과 비교하세요.</p>}
     <fieldset disabled={saving || disabled}>

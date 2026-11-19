@@ -20,7 +20,7 @@ const failureMessages = {
   internal_error: '코드 생성 중 오류가 발생했습니다.',
 };
 
-export default function CodeGeneration({ projectId, document, available, disabled }) {
+export default function CodeGeneration({ projectId, document, available, disabled, onRevise }) {
   const [rows, setRows] = useState([]);
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
@@ -66,7 +66,7 @@ export default function CodeGeneration({ projectId, document, available, disable
         <p>{row.implementation?.reason ?? '기술 선택 이유가 기록되기 전의 생성본입니다.'}</p>
         <button type="button" className="secondary" onClick={() => download(row.id)}>생성 파일 다운로드</button>
         <ExecutionRuns projectId={projectId} generation={row} available={available} disabled={disabled || pending || sending} />
-        <Delivery projectId={projectId} generation={row} available={available} disabled={disabled || pending || sending} />
+        <Delivery projectId={projectId} generation={row} available={available} disabled={disabled || pending || sending} onRevise={onRevise} />
         <VerificationRuns projectId={projectId} generation={row} available={available} disabled={disabled || pending || sending} />
       </>}
     </div>)}
