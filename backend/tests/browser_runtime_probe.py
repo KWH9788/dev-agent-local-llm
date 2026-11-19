@@ -59,6 +59,11 @@ def manifest(runtime,variant):
             scenario=verification_plan.scenarios(doc)[case['id']]
             plan['cases'][index]=browser_model.compile_case(raw,case['id'],scenario)
     elif variant=='hidden-output':source['static/styles/main.css']+='\noutput{display:none}'
+    elif variant=='unreadable-property':
+        # A technically valid label target resolves to output, which has no input value.
+        plan['cases'][0]['steps'][1]['target']={'by':'label','value':'Value'}
+    elif variant=='uneditable-control':
+        source['static/index.html']=source['static/index.html'].replace('id="amount"','readonly id="amount"')
     elif variant in ('selection-fixed','selection-broken'):
         source['static/index.html']='''<!doctype html><html><body><h1>Choose a signal</h1>
 <label><input type="radio" name="signal" value="alpha">Alpha</label>

@@ -37,7 +37,60 @@ class BrowserStateTests(unittest.TestCase):
         self.assertEqual(detail['error'],'observation_incomplete')
         self.assertFalse(detail['attempts'][0]['results'][0]['passed'])
         self.assertFalse(detail['repairs'])
+        with interview.connection() as db:
+            self.assertEqual(db.execute('SELECT count(*) AS n FROM verification_issue').fetchone()['n'],0)
         with self.assertRaises(ValueError):verification.claim(self.session)
+
+    def test_unreadable_property_on_a_unique_target_is_not_an_app_defect(self):
+        token,manifest=self.prepare()
+        proof=self.evidence(manifest)
+        proof['observations']['cases'][0]['responses'][1].update(actual=None,error='Node is not an input element')
+        outcome=verification.finish(self.session,token,proof)
+        self.assertEqual(outcome['status'],'held')
+        self.assertNotIn('defect',outcome['results'][0])
+        self.assertEqual(outcome['results'][0]['incomplete_steps'],[2])
+        with interview.connection() as db:
+            self.assertEqual(db.execute('SELECT count(*) AS n FROM verification_issue').fetchone()['n'],0)
+
+    def test_execution_defect_does_not_turn_incomplete_browser_observations_into_repair_input(self):
+        token,manifest=self.prepare()
+        run=execution_feedback.begin(self.session,token)
+        proof=self.evidence(manifest)
+        proof['observations']['cases'][0]['responses'][0].update(actual=None,count=0,box=None,error='Target not found')
+        outcome=execution_feedback.finish(self.session,token,{'run_id':run['execution']['id'],'stage':'tests','exit_code':1,
+            'log':'Actual generated test failed','observations':proof})
+        self.assertEqual(outcome['status'],'held')
+        detail=verification.detail(self.project,self.generation,self.session)
+        self.assertEqual(detail['error'],'observation_incomplete')
+        self.assertNotIn('defect',detail['attempts'][0]['results'][0])
+        self.assertFalse(detail['repairs'])
+        with interview.connection() as db:
+            issues=db.execute('SELECT scenario_id,attempts FROM verification_issue').fetchall()
+        self.assertEqual(issues,[{'scenario_id':'execution','attempts':0}])
+
+    def test_failed_action_does_not_attribute_later_values_to_the_requested_operation(self):
+        token,manifest=self.prepare()
+        proof=self.evidence(manifest)
+        proof['observations']['cases'][0]['responses'][2].update(error='Input is not editable')
+        proof['observations']['cases'][0]['console_errors']=['Synthetic console error after incomplete input']
+        outcome=verification.finish(self.session,token,proof)
+        self.assertEqual(outcome['status'],'held')
+        self.assertNotIn('defect',outcome['results'][0])
+        self.assertEqual(outcome['results'][0]['incomplete_steps'],list(range(3,11)))
+
+    def test_incomplete_recheck_preserves_prior_issue_report_and_repair_count(self):
+        token,manifest=self.prepare()
+        from psycopg.types.json import Jsonb
+        previous={'generation_id':'previous-code','actual':'Prior independently observed mismatch'}
+        with interview.connection() as db:
+            db.execute('INSERT INTO verification_issue(document_id,scenario_id,attempts,report) VALUES (%s,%s,2,%s)',
+                (self.document['id'],'REQ-001:1',Jsonb(previous)))
+        proof=self.evidence(manifest)
+        proof['observations']['cases'][0]['responses'][1].update(actual=None,error='Cannot read input value')
+        self.assertEqual(verification.finish(self.session,token,proof)['status'],'held')
+        with interview.connection() as db:
+            issue=db.execute('SELECT attempts,report,resolved FROM verification_issue').fetchone()
+        self.assertEqual(issue,{'attempts':2,'report':previous,'resolved':False})
 
     def test_held_verification_releases_only_its_own_interrupted_execution(self):
         token,manifest=self.prepare()
