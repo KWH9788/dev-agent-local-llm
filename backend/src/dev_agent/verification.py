@@ -295,11 +295,7 @@ def finish_in_database(db, session_id, token, evidence, *, execution_defect=None
         raise ValueError("Execution evidence does not match the claimed code and test versions")
     verification_plan.validate(row["plan"], source["document"],source['implementation'])
     results = verification_plan.evaluate(row["plan"], evidence["observations"])
-    incomplete = row['plan']['schema_version'] in (5,6) and any(
-        not result['passed'] and any(response['error'] and
-            (step['op'] not in ('expect','http') or (step['op']=='expect' and response['count']!=1))
-            for step,response in zip(case['steps'],result['responses']))
-        for case,result in zip(row['plan']['cases'],results))
+    incomplete = any(result.get('incomplete_steps') for result in results)
     passed = evidence["exit_code"] == 0 and all(item["passed"] for item in results)
     source_scenarios = verification_plan.scenarios(source["document"])
     for case, result in zip(row["plan"]["cases"], results):
@@ -308,6 +304,9 @@ def finish_in_database(db, session_id, token, evidence, *, execution_defect=None
         if result["passed"]:
             db.execute("UPDATE verification_issue SET resolved=true WHERE document_id=%s AND scenario_id=%s",
                        (source["document_id"], case["id"]))
+            continue
+        if result.get('incomplete_steps'):
+            # Keep the attempt evidence without asserting an app defect or consuming a repair.
             continue
         report = {"schema_version": 1, "scenario_id": case["id"], **source_scenarios[case["id"]],
                   "document_id": str(source["document_id"]), "document_version": source["document_version"],
@@ -329,11 +328,10 @@ def finish_in_database(db, session_id, token, evidence, *, execution_defect=None
     exhausted = db.execute("""SELECT 1 FROM verification_issue WHERE document_id=%s AND scenario_id=ANY(%s)
         AND attempts>=3""", (source["document_id"], failed_ids)).fetchone()
     exhausted = exhausted or execution_exhausted
-    incomplete = incomplete and execution_defect is None
     status = "passed" if passed else "held" if exhausted or not failed_ids or incomplete else "repair_queued"
-    error = None if passed or status == "repair_queued" else "repair_limit" if exhausted else 'observation_incomplete' if incomplete else "runner_failed"
+    error = None if passed or status == "repair_queued" else 'observation_incomplete' if incomplete else "repair_limit" if exhausted else "runner_failed"
     help_text = None if status != "held" else "결함과 수정 기록을 검토하세요. 동일 문제의 추가 자동 수정은 차단되며 운영자 도움이 필요합니다."
-    if incomplete:help_text='화면 대상 연결 또는 조작을 완료하지 못했습니다. 검사 계획 오류와 앱 결함을 구분해야 하므로 코드 자동 수정을 보류했습니다. 승인 조건과 관측 기록을 유지합니다.'
+    if incomplete:help_text='화면 대상·속성 관측 또는 조작을 완료하지 못했습니다. 실패한 조작 이후의 결과도 수정 근거로 확정하지 않습니다. 검사 오류와 앱 결함을 구분해야 하므로 코드 자동 수정을 보류했습니다. 승인 조건과 관측 기록을 유지합니다.'
     db.execute("""UPDATE verification_attempt SET status=%s,results=%s,log=%s,exit_code=%s,finished_at=now() WHERE id=%s""",
                ("passed" if passed else "failed", Jsonb(results), evidence["log"].replace("\x00", "\\0"),
                 execution_defect["exit_code"] if execution_defect else evidence["exit_code"], row["work_id"]))

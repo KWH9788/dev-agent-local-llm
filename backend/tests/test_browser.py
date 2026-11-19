@@ -18,6 +18,35 @@ def observations(plan=PLAN):
 
 
 class BrowserPlanTests(unittest.TestCase):
+    def test_empty_and_multiple_sets_are_complete_count_observations(self):
+        plan=copy.deepcopy(PLAN)
+        plan['cases'][0]['steps'][0].update(property='count',value=1)
+        for count in (0,2):
+            with self.subTest(count=count):
+                proof=observations(plan)
+                proof['cases'][0]['responses'][0].update(actual=count,count=count,box=None,error='Observation timeout: count')
+                result=verification_plan.evaluate(plan,proof)[0]
+                self.assertFalse(result['passed'])
+                self.assertEqual(result['incomplete_steps'],[])
+
+    def test_property_error_and_missing_value_cannot_be_evidence_of_an_app_defect(self):
+        for error in ('Node is not an input element',''):
+            proof=observations()
+            proof['cases'][0]['responses'][1].update(actual=None,error=error)
+            result=verification_plan.evaluate(PLAN,proof)[0]
+            self.assertFalse(result['passed'])
+            self.assertEqual(result['incomplete_steps'],[2])
+
+    def test_real_value_mismatch_is_complete_but_an_unreadable_target_is_not(self):
+        for update,expected in (({'actual':'999','error':'Observation timeout: text'},[]),
+                ({'actual':None,'count':2,'error':'Observation timeout: text'},[1]),
+                ({'actual':'0','error':'Execution context was destroyed'},[1]),
+                ({'actual':'0','box':None},[1])):
+            proof=observations();proof['cases'][0]['responses'][0].update(update)
+            result=verification_plan.evaluate(PLAN,proof)[0]
+            self.assertFalse(result['passed'])
+            self.assertEqual(result['incomplete_steps'],expected)
+
     def test_literal_text_is_authored_once_and_expanded_identically_for_review_and_execution(self):
         case=PLAN['cases'][0];raw=proposal(case);scenario=verification_plan.scenarios(document())[case['id']]
         literal={'op':'expect','target':{'by':'text','value':'Ready'},'property':'text'}

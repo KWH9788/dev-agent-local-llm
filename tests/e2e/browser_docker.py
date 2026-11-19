@@ -19,6 +19,8 @@ cases += [('python-3.12-stdlib','dynamic-control',set()),
           ('python-3.12-stdlib','bound-ambiguous',{'REQ-001:1','REQ-001:2','REQ-001:3'}),
           ('python-3.12-stdlib','hidden-output',{'REQ-001:1','REQ-001:2','REQ-001:3'}),
           ('python-3.12-stdlib','selection-fixed',set()),('python-3.12-stdlib','selection-broken',{'REQ-001:1'})]
+cases += [('python-3.12-stdlib','unreadable-property',{'REQ-001:1'}),
+          ('python-3.12-stdlib','uneditable-control',{'REQ-001:1','REQ-001:2'})]
 if os.environ.get('BROWSER_TEST_VARIANT'):
     cases=[c for c in cases if c[1]==os.environ['BROWSER_TEST_VARIANT']]
     assert cases,'Unknown internal browser test variant'
@@ -51,9 +53,14 @@ for index,(runtime,variant,expected_failures) in enumerate(cases):
         input=json.dumps({'plan':manifest['plan'],'evidence':evidence}).encode()))
     actual_failures={r['id'] for r in results if not r['passed']}
     assert actual_failures==expected_failures,(runtime,variant,actual_failures,expected_failures)
+    incomplete={r['id'] for r in results if r['incomplete_steps']}
+    expected_incomplete=expected_failures if variant in ('missing-control','bound-replaced','bound-ambiguous',
+        'unreadable-property','uneditable-control') else set()
+    assert incomplete==expected_incomplete,(variant,incomplete,expected_incomplete)
     assert all(r['screenshot']['sha256'] for r in results)
     assert any(s['box'] for r in results for s in r['responses'])
     if variant=='external':assert any('Blocked destination:' in message for r in results for message in r['console_errors'])
     if variant=='missing-control':assert any(s['error'] for r in results for s in r['responses'])
-    print(json.dumps({'runtime':runtime,'variant':variant,'detected':sorted(actual_failures),'passed':True}),flush=True)
+    print(json.dumps({'runtime':runtime,'variant':variant,'detected':sorted(actual_failures),
+                      'observation_incomplete':sorted(incomplete),'passed':True}),flush=True)
 print('PASS: real Python/Node browser observations, API denial, private mounts, positive and defect controls',flush=True)

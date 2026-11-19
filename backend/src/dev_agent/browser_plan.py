@@ -237,7 +237,7 @@ def evaluate(plan,evidence):
             raise ValueError('Invalid browser console observations')
         if not isinstance(row['responses'],list) or len(row['responses'])!=len(case['steps']):
             raise ValueError('Unexecuted browser operations cannot pass')
-        matches=[]
+        matches=[];incomplete_steps=[];action_incomplete=False
         for step,actual in zip(concrete(case)['steps'],row['responses']):
             if (not isinstance(actual,dict) or set(actual)!={'op','actual','error','count','box'} or actual['op']!=step['op']
                     or not isinstance(actual['error'],str) or len(actual['error'])>1000
@@ -268,7 +268,26 @@ def evaluate(plan,evidence):
             else:
                 if actual['actual'] is not None:raise ValueError('Actions cannot submit a pass/fail claim')
                 match=match and actual['count']==1 and visible_box
+            incomplete=action_incomplete
+            if step['op']=='expect':
+                # A value mismatch is different from an unreadable/ambiguous target.
+                prop=step['property'];observed=actual['actual']
+                value_type=str if prop in ('text','value') else int if prop=='count' else bool
+                readable=type(observed) is value_type
+                if prop=='count':readable=readable and observed==actual['count']
+                else:readable=readable and (actual['count']==1 or
+                    (prop=='visible' and actual['count']==0 and observed is False and step['value'] is False))
+                if prop in ('value','enabled','checked') or (prop=='text' and observed) or (prop=='visible' and observed is True):
+                    readable=readable and visible_box
+                error=actual['error']
+                mismatch_timeout=error=='Observation timeout: '+prop and observed!=step['value']
+                incomplete=incomplete or not readable or bool(error and not mismatch_timeout)
+            elif step['op']!='http':
+                action_incomplete=action_incomplete or not match
+                incomplete=incomplete or action_incomplete
+            if incomplete:incomplete_steps.append(len(matches)+1)
+            match=match and not incomplete
             matches.append(match)
         results.append({'id':case['id'],'passed':all(matches) and not errors,'responses':row['responses'],
-                        'console_errors':errors,'screenshot':row['screenshot']})
+                        'console_errors':errors,'screenshot':row['screenshot'],'incomplete_steps':incomplete_steps})
     return results
