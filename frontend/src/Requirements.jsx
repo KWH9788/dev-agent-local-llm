@@ -98,6 +98,11 @@ export default function Requirements({ projectId, disabled, onBusy, onFollowUp, 
     } catch (failure) { if (active.current) setError(failure.message); }
     finally { if (active.current) setActing(false); }
   }
+  function editDocument(feedbackNote) {
+    if (disabled || pending || sending || acting || editing || !document?.content) return;
+    setConfirmed(false);
+    setEditing({ document, latestVersion: review.latest_version, feedbackNote });
+  }
   const content = document?.content;
   const currentRow = rows.find(row => row.id === document?.id);
   const outdated = document?.source_turns.at(-1)?.sequence < latestSequence;
@@ -125,14 +130,15 @@ export default function Requirements({ projectId, disabled, onBusy, onFollowUp, 
         {!!review.blockers.length && <><p>다음 항목을 보완해야 현재 개발 기준으로 사용할 수 있습니다.</p><Items items={review.blockers} /></>}
         {!review.blockers.length && <p>형식·누락 검사를 통과했습니다. 내용의 정확성과 업무 규칙은 직접 검토해 주세요.</p>}
         {review.available_for_implementation && <p className="healthy">이 버전을 현재 승인본으로 조회할 수 있습니다.</p>}
-        <CodeGeneration key={document.id} projectId={projectId} document={document} available={review.available_for_implementation} disabled={disabled || !!editing} />
+        <CodeGeneration key={document.id} projectId={projectId} document={document} available={review.available_for_implementation} disabled={disabled || !!editing} onRevise={editDocument} />
         <button type="button" className="secondary" disabled={disabled || pending || sending || acting || !!editing || !content}
-          onClick={() => { setConfirmed(false); setEditing({ document, latestVersion: review.latest_version }); }}>이 버전 편집</button>
+          onClick={() => editDocument()}>이 버전 편집</button>
         <ApprovalAction version={document.version} review={review} confirmed={confirmed}
           disabled={acting || disabled || pending || sending} editing={!!editing} onConfirm={setConfirmed} onApprove={approve} />
       </div>}
       {editing && <RequirementsEditor key={editing.document.id} projectId={projectId} document={editing.document}
-        baseLatestVersion={editing.latestVersion} latestVersion={rows[0]?.version} disabled={disabled || sending || pending} onBusy={setActing}
+        baseLatestVersion={editing.latestVersion} latestVersion={rows[0]?.version} feedbackNote={editing.feedbackNote}
+        disabled={disabled || sending || pending} onBusy={setActing}
         onSaved={saved => { selected.current = saved.id; setEditing(null); load(); }} onCancel={() => setEditing(null)} />}
       {outdated && <p className="failure">이 초안에 반영되지 않은 새 대화가 있습니다. 검토 후 새 버전을 생성하세요.</p>}
       {document.status === 'pending' && <p role="status">모델이 초안을 작성하고 있습니다. 새로고침 후에도 진행 상태를 확인할 수 있습니다.</p>}

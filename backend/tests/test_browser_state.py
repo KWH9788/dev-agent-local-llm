@@ -12,8 +12,8 @@ from browser_fixture import PLAN,IMPLEMENTATION,content,files,proposal,review
 from test_browser import observations
 
 
-def seed(broken=True):
-    project=interview.create_project(interview.ProjectInput(request_id=uuid4(),title='Synthetic UI verifier state'))['id']
+def seed(broken=True, title='Synthetic UI verifier state'):
+    project=interview.create_project(interview.ProjectInput(request_id=uuid4(),title=title))['id']
     with patch.object(model,'generate',return_value='Synthetic approval interview'):
         interview.send_turn(project,interview.TurnInput(request_id=uuid4(),content='UI fixture requirements'))
     with patch.object(model,'generate',return_value=json.dumps(content())):
@@ -27,6 +27,31 @@ def seed(broken=True):
 
 
 class BrowserStateTests(unittest.TestCase):
+    def test_preview_report_holds_when_reported_property_cannot_be_read(self):
+        verification.cancel(self.project, self.generation, self.session)
+        preview = delivery.reserve_preview(self.project, self.generation, delivery.Request(request_id=uuid4()))
+        claim = delivery.worker('claim', preview['id'])
+        owner = UUID(claim['preview']['token'])
+        delivery.worker('ready', preview['id'], owner, {'port': 18089})
+        delivery.worker('observed', preview['id'], owner)
+        self.session = uuid4()
+        delivery.submit_feedback(self.project, self.generation, delivery.Feedback(
+            request_id=self.session, preview_id=preview['id'], kind='defect', note='초기 입력값이 다릅니다.'))
+        with patch.object(code_model, 'request_json',
+                          return_value={'decision': 'reproduce', 'scenario_id': 'REQ-001:1', 'step': 2}):
+            token, manifest = self.prepare()
+        proof = self.evidence(manifest)
+        proof['observations']['cases'][0]['responses'][1].update(actual=None, error='Node is not an input element')
+        outcome = verification.finish(self.session, token, proof)
+        self.assertEqual(outcome['status'], 'held')
+        self.assertEqual(outcome['results'][0]['incomplete_steps'], [2])
+        self.assertNotIn('defect', outcome['results'][0])
+        record = delivery.review(self.project, self.generation)['feedback'][0]
+        self.assertEqual(record['error'], 'preview_observation_incomplete')
+        self.assertIsNone(record['fixed_generation_id'])
+        with interview.connection() as db:
+            self.assertIsNone(db.execute('SELECT 1 FROM verification_issue').fetchone())
+
     def test_unresolved_browser_target_is_held_without_repairing_a_possibly_correct_app(self):
         token,manifest=self.prepare()
         proof=self.evidence(manifest)

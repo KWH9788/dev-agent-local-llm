@@ -4,7 +4,7 @@ from uuid import UUID, uuid4
 from fastapi import HTTPException
 from psycopg.types.json import Jsonb
 
-from dev_agent import execution, interview
+from dev_agent import execution, interview, preview_feedback
 
 ISSUE = 'execution'
 
@@ -77,6 +77,12 @@ def finish(session_id, token, data):
             db.execute('UPDATE verification_issue SET resolved=true WHERE document_id=%s AND scenario_id=%s',
                        (source['document_id'],ISSUE))
             return {'status':'ready_for_http_result'}
+        if preview_feedback.for_session(db, session_id):
+            db.execute("""UPDATE verification_session SET status='held',error='preview_execution_failed',
+                help='요청한 증상을 확인하기 전에 앱 실행이 실패했습니다.',finished_at=now() WHERE id=%s""", (session_id,))
+            db.execute("UPDATE verification_attempt SET status='held',log=%s,exit_code=%s,finished_at=now() WHERE id=%s",
+                       (run['log'], code, row['work_id']))
+            return {'status':'held'}
         if code!=1 or stage not in ('build','startup','tests') or not log.strip():
             db.execute("UPDATE verification_session SET status='held',error='execution_worker_failed',finished_at=now() WHERE id=%s",(session_id,))
             db.execute("UPDATE verification_attempt SET status='held',log=%s,exit_code=%s,finished_at=now() WHERE id=%s",

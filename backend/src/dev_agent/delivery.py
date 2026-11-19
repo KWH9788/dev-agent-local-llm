@@ -3,6 +3,7 @@ import io
 import json
 import sys
 import zipfile
+from typing import Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException
@@ -10,7 +11,7 @@ from fastapi.responses import Response
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field
 
-from dev_agent import execution, generation, interview, verification, verification_plan
+from dev_agent import execution, generation, interview, preview_feedback, verification, verification_plan
 
 router = APIRouter(prefix='/api/projects/{project_id}/generations/{generation_id}/delivery')
 
@@ -30,11 +31,18 @@ def initialize(db):
         verification_id uuid NOT NULL REFERENCES verification_session(id) ON DELETE CASCADE,
         plan_sha256 text NOT NULL, files_sha256 jsonb NOT NULL, observations jsonb NOT NULL,
         confirmed_by text NOT NULL DEFAULT 'initial-user', confirmed_at timestamptz NOT NULL DEFAULT now())""")
+    preview_feedback.initialize(db)
 
 
 class Request(BaseModel):
     model_config = ConfigDict(extra='forbid')
     request_id: UUID
+
+
+class Feedback(Request):
+    preview_id: UUID
+    kind: Literal['defect', 'requirements_change']
+    note: str = Field(min_length=1, max_length=2000)
 
 
 class Observation(BaseModel):
@@ -104,9 +112,64 @@ def review(project_id: int, generation_id: UUID):
                         and a['files_sha256'] == source['files_sha256'] and a['verification_id'] == session['id']
                         and a['plan_sha256'] == session['plan_sha256']), None)
         return {'previews': [execution.public(p) for p in previews], 'approvals': approvals,
+                'feedback': preview_feedback.history(db, generation_id),
                 'blockers': blockers, 'verification_id': session['id'] if session else None,
                 'scenarios': verification_plan.scenarios(source['document']) if source else {},
                 'approved': current is not None, 'can_download': current is not None, 'current_approval': current}
+
+
+@router.post('/feedback')
+def submit_feedback(project_id: int, generation_id: UUID, data: Feedback):
+    note = data.note.strip()
+    if not note or '\x00' in note:
+        raise HTTPException(422, '발견한 내용이나 변경할 요구사항을 입력하세요.')
+
+    def existing(db):
+        old = db.execute("""SELECT f.* FROM preview_feedback f JOIN code_generation g ON g.id=f.generation_id
+            WHERE f.id=%s AND g.project_id=%s AND f.generation_id=%s""",
+            (data.request_id, project_id, generation_id)).fetchone()
+        if old and (old['preview_id'], old['kind'], old['note']) != (data.preview_id, data.kind, note):
+            raise HTTPException(409, '같은 요청 ID의 내용이 다릅니다.')
+        return old
+
+    with interview.connection() as db:
+        old = existing(db)
+        if old:
+            return old
+        interview.acquire(db, allow_verification=True)
+        try:
+            recover(db)
+            with db.transaction():
+                old = existing(db)
+                if old:
+                    return old
+                source = verification.current(db, project_id, generation_id)
+                preview = db.execute('SELECT * FROM app_preview WHERE id=%s AND generation_id=%s FOR UPDATE',
+                                     (data.preview_id, generation_id)).fetchone()
+                if not preview or preview['status'] != 'ready' or preview['requests'] < 1:
+                    raise HTTPException(409, '현재 생성본의 미리보기를 열고 동작 기록이 반영된 뒤 제출하세요.')
+                if db.execute("SELECT 1 FROM preview_feedback WHERE id=%s", (data.request_id,)).fetchone():
+                    raise HTTPException(409, '다른 미리보기의 요청 ID입니다.')
+                session_id = None
+                if data.kind == 'defect':
+                    if db.execute("SELECT 1 FROM verification_session WHERE id=%s", (data.request_id,)).fetchone():
+                        raise HTTPException(409, '이미 사용한 독립 검증 요청 ID입니다.')
+                    if db.execute("SELECT 1 FROM verification_session WHERE status=ANY(%s)",
+                                  (list(verification.ACTIVE),)).fetchone():
+                        raise HTTPException(409, '독립 검증·수정이 진행 중입니다. 완료 후 다시 제출하세요.')
+                    session_id = data.request_id
+                    previous = verification.previous_plan(db, source)
+                    db.execute("""INSERT INTO verification_session
+                        (id,root_generation_id,current_generation_id,status,plan,plan_sha256)
+                        VALUES (%s,%s,%s,'queued',%s,%s)""", (session_id, generation_id, generation_id,
+                        Jsonb(previous['plan']) if previous else None, previous['plan_sha256'] if previous else None))
+                return db.execute("""INSERT INTO preview_feedback
+                    (id,preview_id,generation_id,verification_id,document_id,document_version,files_sha256,note,kind)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *""",
+                    (data.request_id, data.preview_id, generation_id, session_id, source['document_id'],
+                     source['document_version'], Jsonb(source['files_sha256']), note, data.kind)).fetchone()
+        finally:
+            db.execute('SELECT pg_advisory_unlock(%s)', (interview.LOCK,))
 
 
 @router.post('/previews')
@@ -221,7 +284,8 @@ def worker(action, preview_id=None, token=None, data=None):
         try:
             verification.current(db,source['project_id'],source['id'])
         except HTTPException:
-            db.execute("UPDATE app_preview SET status='failed',error='stale_generation' WHERE id=%s",(preview_id,))
+            db.execute("""UPDATE app_preview SET status='failed',error='stale_generation'
+                WHERE id=%s AND status IN ('queued','starting','ready')""", (preview_id,))
             return None
         if action == 'claim':
             newtoken=uuid4()
