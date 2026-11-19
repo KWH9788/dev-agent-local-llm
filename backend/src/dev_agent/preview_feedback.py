@@ -1,14 +1,16 @@
 """Preview reports select a reproduction check. Only runner evidence can authorize repair."""
 
+from typing import Literal
+
 from psycopg.types.json import Jsonb
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 
 from dev_agent import code_model, verification_plan
 
 
 class Assessment(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    decision: str = Field(pattern="^(reproduce|requirements_change|unmapped)$")
+    decision: Literal["reproduce", "requirements_change", "unmapped"]
     scenario_id: str
     step: int
 
@@ -73,23 +75,22 @@ def reproduced(assessment, plan, observations):
     response = observed["responses"][index]
     browser = plan["schema_version"] in (5, 6)
 
-    def passed(steps, responses):
+    def evaluate(steps, responses):
         row = {**observed, "responses": responses}
         if browser:
             row["console_errors"] = []
         return verification_plan.evaluate(
-            {**plan, "cases": [{**case, "steps": steps}]}, {"cases": [row]})[0]["passed"]
+            {**plan, "cases": [{**case, "steps": steps}]}, {"cases": [row]})[0]
 
-    if index and not passed(case["steps"][:index], observed["responses"][:index]):
+    if index and not evaluate(case["steps"][:index], observed["responses"][:index])["passed"]:
         return False
     if browser and step["op"] == "expect":
-        if (step["property"] in ("visible", "count") or response["count"] != 1 or not response["box"]
-                or min(response["box"]["width"], response["box"]["height"]) <= 0
-                or type(response["actual"]) is not type(step["value"])
-                or response["error"] not in ("", "Observation timeout: " + step["property"])):
-            return False
-        response = {**response, "error": ""}
+        # The whole-case evaluator already confirmed the observation is readable.
+        # Recompare the value without the runner's "expected value did not arrive" timeout.
+        if response["error"] == "Observation timeout: " + step["property"]:
+            response = {**response, "error": ""}
     else:
         if response["error"] or (browser and response["actual"]["error"]):
             return False
-    return not passed([step], [response])
+    result = evaluate([step], [response])
+    return not result["passed"] and not result.get("incomplete_steps")
