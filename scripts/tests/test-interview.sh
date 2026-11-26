@@ -42,7 +42,7 @@ phase backend-tests
   tests.unit.test_interview tests.unit.test_model_runtime tests.unit.test_requirements tests.unit.test_approval \
   tests.unit.test_generation tests.unit.test_ui_assets tests.unit.test_browser tests.unit.test_browser_state \
   tests.unit.test_execution tests.unit.test_verification tests.unit.test_day1 tests.unit.test_delivery \
-  tests.unit.test_worker_poll
+  tests.unit.test_worker_poll tests.unit.test_worker_command
 phase interview-requirements-generation-http
 "${compose[@]}" exec -T backend python tests/probes/interview_http_probe.py http://frontend write "$mode"
 "${compose[@]}" exec -T backend python tests/probes/requirements_http_probe.py http://frontend write "$mode"
@@ -106,6 +106,7 @@ phase recreation
 kill -TERM "$session_pid"
 wait "$session_pid"
 session_pid=
+"${compose[@]}" exec -T backend python -c 'from pathlib import Path; assert not list(Path("/tmp").glob("dev-agent-*.sock")), "Worker command channel survived session termination"'
 "${compose[@]}" down
 "${compose[@]}" up -d --wait --wait-timeout 180
 "${compose[@]}" exec -T backend python tests/probes/interview_http_probe.py http://frontend read

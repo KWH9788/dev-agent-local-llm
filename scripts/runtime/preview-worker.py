@@ -15,7 +15,7 @@ from uuid import UUID
 ROOT=Path(__file__).resolve().parents[2]
 PYTHON='python:3.12-slim-bookworm@sha256:34386ef0cb081344d7ec1c103ba398e6e9f64e9ab3a1509accc92a4e24a07258'
 NODE='node:22-bookworm-slim@sha256:c3de60bf2f9dd0ac6370e6117950ff62d6e339527e7472301c9c78a017978392'
-COMPOSE=['docker','compose','-f',str(ROOT/'infra/compose/compose.yaml')]
+COMMAND=['bash',str(ROOT/'scripts/runtime/backend-command.sh'),'delivery']
 stop=threading.Event()
 
 
@@ -28,7 +28,7 @@ def run(command, data=None, timeout=20):
 def cli(action, identifier=None, token=None, data=None):
     args=[action]+([str(identifier)] if identifier else [])+([str(token)] if token else [])
     if action=='next':args.append('--wait')
-    return json.loads(run(COMPOSE+['exec','-T','backend','python','-m','dev_agent.features.delivery.service']+args,data or {}))
+    return json.loads(run(COMMAND+args,data or {}))
 
 
 def settings():
@@ -175,6 +175,17 @@ def main():
     output.mkdir(parents=True,exist_ok=True)
     signal.signal(signal.SIGTERM,lambda *_:stop.set())
     signal.signal(signal.SIGINT,lambda *_:stop.set())
+    from uuid import uuid4
+    channel=uuid4().hex
+    os.environ['DEV_AGENT_COMMAND_CHANNEL']=channel
+    try:
+        run(COMMAND+['--start',channel])
+        work(output,bind,port)
+    finally:
+        subprocess.run(COMMAND+['--stop',channel],input=b'',stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=5)
+
+
+def work(output,bind,port):
     while not stop.is_set():
         identifier=cli('next')
         if identifier:
