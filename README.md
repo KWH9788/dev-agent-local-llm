@@ -48,7 +48,7 @@ FastAPI 상태 API, React 상태 화면, PostgreSQL의 최소 실행 기반을 �
 
 [기능 완성 우선 로드맵](docs/planning/one-week-roadmap.md)에 현재 구현 상태, 역할 배정 없는 일차별 구현·확인 목록, 완료 조건과 후속 범위를 기록합니다. 실제 검증 증거가 생기면 해당 항목과 작업 기록을 연결합니다.
 
-다음 작업은 [새 1주 계획](docs/planning/next-week-roadmap.md)의 잔여 장애 정리와 UI·저장·API·복합 앱 평가 순서로 진행합니다.
+[현재 로드맵](docs/planning/next-week-roadmap.md)에 따라 핵심 제품 흐름을 완성하고 외부 API 하나에 공식 문서 RAG를 적용해 효과를 기록합니다. 이후 RESTestBench를 참고해 별도의 HTTP 앱에서 로컬 검증 모델별 성능을 비교할 계획입니다.
 
 ## 인터뷰 결정사항
 
