@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 
 compose=['docker','compose','-f','infra/compose/compose.yaml']
-backend=compose+['exec','-T','-e','PYTHONPATH=/app/src:/app/tests','backend']
+backend=compose+['exec','-T','-e','PYTHONPATH=/app/src:/app','backend']
 cases=[('python-3.12-stdlib','fixed',set()),('python-3.12-stdlib','bad-event',{'REQ-001:1','REQ-001:3'}),
        ('node-22-stdlib','fixed',set()),('node-22-stdlib','bad-validation',{'REQ-001:2'}),
        ('python-3.12-stdlib','console',{'REQ-001:1','REQ-001:2','REQ-001:3'}),

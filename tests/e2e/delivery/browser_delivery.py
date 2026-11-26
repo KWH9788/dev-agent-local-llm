@@ -45,8 +45,8 @@ try:
         time.sleep(1)
     else:raise AssertionError('UI preview did not become ready')
     url='http://127.0.0.1:'+os.environ.get('PREVIEW_PORT','18089')
-    browser=subprocess.run(['docker','run','--rm','--init','--network','host','--cap-drop','ALL','--security-opt','no-new-privileges',
-        '--shm-size','256m','-e','PREVIEW_URL='+url,'-e',f'PREVIEW_BROKEN={int(submit_feedback)}',
+    browser=subprocess.run(['docker','run','--rm','--init','--user',f'{os.getuid()}:{os.getgid()}','--network','host','--cap-drop','ALL','--security-opt','no-new-privileges',
+        '--shm-size','256m','--pids-limit','256','--memory','1g','--cpus','1','-e','HOME=/tmp','-e','PREVIEW_URL='+url,'-e',f'PREVIEW_BROKEN={int(submit_feedback)}',
         '-e','PRODUCT_URL='+base,
         '-e','FIXED_GENERATION='+(generation if fixture.get('feedback_submitted') else ''),
         '-v',str(Path('tests/e2e/delivery/browser_preview.py').resolve())+':/probe.py:ro',

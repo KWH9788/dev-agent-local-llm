@@ -56,8 +56,8 @@ request(path+'/previews',{'request_id':identifier})
 state=wait_until(lambda: (value if any(p['id']==identifier and p['status']=='ready' for p in value['previews']) else None)
                  if (value:=request(path)) else None)
 try:
-    subprocess.run(['docker','run','--rm','--init','--network','host','--cap-drop','ALL',
-        '--security-opt','no-new-privileges','--shm-size','256m',
+    subprocess.run(['docker','run','--rm','--init','--user',f'{os.getuid()}:{os.getgid()}','--network','host','--cap-drop','ALL',
+        '--security-opt','no-new-privileges','--shm-size','256m','--pids-limit','256','--memory','1g','--cpus','1','-e','HOME=/tmp',
         '-e','PREVIEW_URL='+preview,'-e','DEVELOPMENT_ORIGIN='+base,
         '-v',str(Path('tests/e2e/delivery/ui_preview_browser.py').resolve())+':/probe.py:ro',
         'dev-agent-browser:1.56.0','/probe.py'],check=True,timeout=90)
@@ -100,8 +100,8 @@ second=str(uuid4())
 request(path+'/previews',{'request_id':second})
 wait_until(lambda: any(row['id']==second and row['status']=='ready' for row in request(path)['previews']))
 try:
-    subprocess.run(['docker','run','--rm','--init','--network','host','--cap-drop','ALL',
-        '--security-opt','no-new-privileges','--shm-size','256m',
+    subprocess.run(['docker','run','--rm','--init','--user',f'{os.getuid()}:{os.getgid()}','--network','host','--cap-drop','ALL',
+        '--security-opt','no-new-privileges','--shm-size','256m','--pids-limit','256','--memory','1g','--cpus','1','-e','HOME=/tmp',
         '-e','PREVIEW_URL='+preview,'-e','DEVELOPMENT_ORIGIN='+base,
         '-v',str(Path('tests/e2e/delivery/ui_preview_browser.py').resolve())+':/probe.py:ro',
         'dev-agent-browser:1.56.0','/probe.py'],check=True,timeout=90)
