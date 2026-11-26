@@ -31,24 +31,23 @@ cleanup() {
   "${compose[@]}" down --volumes
 }
 trap cleanup EXIT
+phase() { printf 'CI_PHASE %s %s\n' "$1" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >&2; }
+phase session-lifecycle
 docker run --rm -v "$PWD:/source:ro" python:3.12-slim-bookworm@sha256:34386ef0cb081344d7ec1c103ba398e6e9f64e9ab3a1509accc92a4e24a07258 python /source/tests/e2e/session/development_session.py
 "${compose[@]}" config --quiet
+phase build-start
 "${compose[@]}" up -d --build --wait --wait-timeout 180
-"${compose[@]}" exec -T backend python -m unittest discover -s tests/unit -p test_interview.py -v
-"${compose[@]}" exec -T backend python -m unittest discover -s tests/unit -p test_model_runtime.py -v
-"${compose[@]}" exec -T backend python -m unittest discover -s tests/unit -p test_requirements.py -v
-"${compose[@]}" exec -T backend python -m unittest discover -s tests/unit -p test_approval.py -v
-"${compose[@]}" exec -T backend python -m unittest discover -s tests/unit -p test_generation.py -v
-"${compose[@]}" exec -T backend python -m unittest discover -s tests/unit -p test_ui_assets.py -v
-"${compose[@]}" exec -T backend python -m unittest discover -s tests/unit -p test_browser.py -v
-"${compose[@]}" exec -T backend python -m unittest discover -s tests/unit -p test_browser_state.py -v
-"${compose[@]}" exec -T backend python -m unittest discover -s tests/unit -p test_execution.py -v
-"${compose[@]}" exec -T backend python -m unittest discover -s tests/unit -p test_verification.py -v
-"${compose[@]}" exec -T backend python -m unittest discover -s tests/unit -p test_day1.py -v
-"${compose[@]}" exec -T backend python -m unittest discover -s tests/unit -p test_delivery.py -v
+phase backend-tests
+"${compose[@]}" exec -T backend python -m unittest -v \
+  tests.unit.test_interview tests.unit.test_model_runtime tests.unit.test_requirements tests.unit.test_approval \
+  tests.unit.test_generation tests.unit.test_ui_assets tests.unit.test_browser tests.unit.test_browser_state \
+  tests.unit.test_execution tests.unit.test_verification tests.unit.test_day1 tests.unit.test_delivery \
+  tests.unit.test_worker_poll
+phase interview-requirements-generation-http
 "${compose[@]}" exec -T backend python tests/probes/interview_http_probe.py http://frontend write "$mode"
 "${compose[@]}" exec -T backend python tests/probes/requirements_http_probe.py http://frontend write "$mode"
 "${compose[@]}" exec -T backend python tests/probes/generation_http_probe.py http://frontend write
+phase workers-start
 scratch=$(mktemp -d)
 bash scripts/runtime/start-development.sh > "$scratch/development.log" 2>&1 &
 session_pid=$!
@@ -68,33 +67,42 @@ wait_probe() {
   cat "$scratch/development.log" "$scratch/probe.log"
   return 1
 }
+phase generated-execution
 for runtime in python-3.12-stdlib node-22-stdlib; do
   "${compose[@]}" exec -T backend python tests/probes/execution_http_probe.py http://frontend seed "$runtime" > "$scratch/$runtime.json"
   wait_probe "${compose[@]}" exec -T backend python tests/probes/execution_http_probe.py http://frontend read "$runtime" < "$scratch/$runtime.json"
 done
+phase http-verification-repair
 "${compose[@]}" exec -d backend python tests/probes/verification_http_probe.py http://frontend serve
 for runtime in python-3.12-stdlib node-22-stdlib; do
   "${compose[@]}" exec -T backend python tests/probes/verification_http_probe.py http://frontend seed "$runtime" > "$scratch/verification-$runtime.json"
   wait_probe "${compose[@]}" exec -T backend python tests/probes/verification_http_probe.py http://frontend passed < "$scratch/verification-$runtime.json"
 done
+phase execution-failure-repair
 for runtime in python-3.12-stdlib node-22-stdlib; do
   "${compose[@]}" exec -T backend python tests/probes/execution_repair_http_probe.py http://frontend seed "$runtime" > "$scratch/repair-$runtime.json"
   wait_probe "${compose[@]}" exec -T backend python tests/probes/execution_repair_http_probe.py http://frontend read "$runtime" < "$scratch/repair-$runtime.json"
 done
 "${compose[@]}" exec -T backend python tests/probes/execution_repair_http_probe.py http://frontend seed python-3.12-stdlib verify > "$scratch/repair-build.json"
 wait_probe "${compose[@]}" exec -T backend python tests/probes/execution_repair_http_probe.py http://frontend read python-3.12-stdlib < "$scratch/repair-build.json"
+phase browser-pipeline-preview
 docker build -t dev-agent-browser:1.56.0 -f infra/browser/Dockerfile .
 "${compose[@]}" exec -T backend python tests/probes/browser_http_probe.py http://frontend seed > "$scratch/browser.json"
 wait_probe "${compose[@]}" exec -T backend python tests/probes/browser_http_probe.py http://frontend read < "$scratch/browser.json"
 python3 tests/e2e/delivery/browser_delivery.py "$scratch/browser.json"
+phase preview-feedback-repair
 "${compose[@]}" exec -T backend python tests/probes/browser_http_probe.py http://frontend seed-feedback > "$scratch/browser-feedback.json"
 python3 tests/e2e/delivery/browser_delivery.py "$scratch/browser-feedback.json" submit-feedback
 wait_probe "${compose[@]}" exec -T backend python tests/probes/browser_http_probe.py http://frontend feedback < "$scratch/browser-feedback.json"
 python3 tests/e2e/delivery/browser_delivery.py "$scratch/browser-feedback.json"
+phase browser-discrimination
+python3 tests/e2e/verification/bundle_docker.py
 python3 tests/e2e/verification/browser_docker.py
+phase delivery
 for runtime in python-3.12-stdlib node-22-stdlib; do
   python3 tests/e2e/delivery/delivery_docker.py "$scratch/verification-$runtime.json"
 done
+phase recreation
 kill -TERM "$session_pid"
 wait "$session_pid"
 session_pid=
@@ -111,5 +119,6 @@ for runtime in python-3.12-stdlib node-22-stdlib; do
 done
 "${compose[@]}" exec -T backend python tests/probes/browser_http_probe.py http://frontend delivered < "$scratch/browser.json"
 "${compose[@]}" exec -T backend python tests/probes/browser_http_probe.py http://frontend feedback-delivered < "$scratch/browser-feedback.json"
+phase completed
 rm -rf "$scratch"
 echo "PASS: requirement drafts, interview storage, model boundaries, concurrency, HTTP and recreation ($mode)"

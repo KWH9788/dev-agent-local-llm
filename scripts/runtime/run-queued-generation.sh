@@ -14,7 +14,7 @@ if ! timeout 15s "${compose[@]}" exec -T --interactive=false backend python -m d
   rmdir "$output"
   exit 1
 fi
-token=$(timeout 15s "${compose[@]}" exec -T backend python -c 'import json,sys; from uuid import UUID; print(UUID(json.load(sys.stdin)["execution"]["token"]))' < "$output/generation.json")
+token=$(python3 -c 'import json,sys; from uuid import UUID; print(UUID(json.load(sys.stdin)["execution"]["token"]))' < "$output/generation.json")
 runner_pid=
 stage=preparing
 finished=0

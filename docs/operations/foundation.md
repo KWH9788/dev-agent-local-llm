@@ -24,6 +24,8 @@ docker compose --env-file .env -f infra/compose/compose.yaml down
 clone/worktree마다 COMPOSE_PROJECT_NAME과 HTTP_PORT를 구분한다.
 Docker 부팅 자동 시작과 unless-stopped 정책을 사용한다. 수동 중지/down 후에는 다시 up해야 한다.
 healthcheck 실패만으로 재시작하지 않으며 프로세스 종료 시 재시작한다.
+최초 10초는 같은 readiness 검사를 1초 간격으로 수행하고 이후에는 10초 간격으로 확인한다.
+초기 실패는 grace 기간 동안 집계하지 않는다. `start_interval`을 지원하는 Docker 25+와 Compose 2.20.2+가 필요하다.
 API는 요청마다 DB에 연결하여 DB 재시작 후 다음 요청에서 회복한다.
 컨테이너별 로그는 10MB씩 최대 3개다.
 

@@ -15,12 +15,18 @@ if ! timeout --kill-after=10s 630s "${cli[@]}" prepare-model "$session" > "$outp
   exit 1
 fi
 timeout 15s "${cli[@]}" claim "$session" > "$output/claim.json"
-read_field() {
-  timeout 15s "${compose[@]}" exec -T backend python -c 'import json,sys; print(json.load(sys.stdin).get(sys.argv[1],""))' "$1" < "$output/claim.json"
-}
-action=$(read_field action)
+# Claim metadata is trusted JSON, not executable customer code.
+read -r action token < <(python3 - "$output/claim.json" <<'PYCLAIM'
+import json,sys
+from uuid import UUID
+with open(sys.argv[1]) as source:
+    row=json.load(source)
+action=row['action']
+if action not in ('verify','repair','held'): raise ValueError('Unknown claim action')
+print(action, str(UUID(row['token'])) if action!='held' else '-')
+PYCLAIM
+)
 [[ "$action" != held ]] || exit 1
-token=$(read_field token)
 finished=0
 cleanup() {
   if [[ $finished == 0 ]]; then timeout 15s "${cli[@]}" hold "$session" "$token" >/dev/null || true; fi

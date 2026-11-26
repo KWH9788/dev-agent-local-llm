@@ -27,6 +27,7 @@ def run(command, data=None, timeout=20):
 
 def cli(action, identifier=None, token=None, data=None):
     args=[action]+([str(identifier)] if identifier else [])+([str(token)] if token else [])
+    if action=='next':args.append('--wait')
     return json.loads(run(COMPOSE+['exec','-T','backend','python','-m','dev_agent.features.delivery.service']+args,data or {}))
 
 
@@ -68,11 +69,7 @@ def serve(identifier, output, bind, port):
         runtime=run(['docker','run','--rm','-i','--network','none',*restricted,
             '-v',f'{ROOT}/scripts/runtime/extract-generated.py:/extract.py:ro',
             '-v',f'{ROOT}/backend/src/dev_agent/shared/artifacts.py:/artifacts.py:ro',
-            '--entrypoint','python',PYTHON,'/extract.py','--runtime'],artifact).strip()
-        run(['docker','run','--rm','-i','--network','none',*restricted,
-            '-v',f'{ROOT}/scripts/runtime/extract-generated.py:/extract.py:ro',
-            '-v',f'{ROOT}/backend/src/dev_agent/shared/artifacts.py:/artifacts.py:ro',
-            '-v',f'{output}:/output','--entrypoint','python',PYTHON,'/extract.py','--application'],artifact)
+            '-v',f'{output}:/output','--entrypoint','python',PYTHON,'/extract.py','--prepare-application'],artifact).strip()
         image,executable,name=(PYTHON,'python','app.py') if runtime=='python-3.12-stdlib' else (NODE,'node','app.mjs')
         run(['docker','image','inspect',image])
         app=run(['docker','create','--network','none',*restricted,'-e','PYTHONDONTWRITEBYTECODE=1',

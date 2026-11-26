@@ -116,7 +116,7 @@ def recover(db):
 
 
 def connection():
-    from dev_agent.main import connect
+    from dev_agent.shared.database import connect
     db = connect()
     db.autocommit = True
     db.row_factory = dict_row

@@ -14,10 +14,11 @@ python_image='python:3.12-slim-bookworm@sha256:34386ef0cb081344d7ec1c103ba398e6e
 artifact_module="$script_dir/../../backend/src/dev_agent/shared/artifacts.py"
 extract=(docker run --rm -i --network none --read-only --cap-drop ALL --security-opt no-new-privileges
   --pids-limit 32 --memory 128m --cpus 1 --user "$(id -u):$(id -g)"
+  --mount "type=bind,src=$output,dst=/output"
   --mount "type=bind,src=$script_dir/extract-generated.py,dst=/extract.py,readonly"
   --mount "type=bind,src=$artifact_module,dst=/artifacts.py,readonly"
   --entrypoint python "$python_image" /extract.py)
-runtime=$("${extract[@]}" --runtime < "$artifact")
+runtime=$("${extract[@]}" --prepare < "$artifact")
 case "$runtime" in
   python-3.12-stdlib) image=$python_image; executable=python; runner="$script_dir/check-generated.py"; target=/runner.py ;;
   node-22-stdlib)
@@ -27,12 +28,6 @@ case "$runtime" in
 esac
 # The trusted operator may pull the fixed runtime image before customer code executes.
 docker image inspect "$image" >/dev/null 2>&1 || docker pull "$image"
-docker run --rm -i --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
-  --pids-limit 32 --memory 128m --cpus 1 --user "$(id -u):$(id -g)" \
-  --mount "type=bind,src=$output,dst=/output" \
-  --mount "type=bind,src=$script_dir/extract-generated.py,dst=/extract.py,readonly" \
-  --mount "type=bind,src=$artifact_module,dst=/artifacts.py,readonly" \
-  --entrypoint python "$python_image" /extract.py < "$artifact"
 container=
 cleanup() { [[ -z "$container" ]] || docker rm -f "$container" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
