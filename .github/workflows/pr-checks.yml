@@ -13,11 +13,11 @@ jobs:
     runs-on: ${{ vars.CI_RUNNER_MODE == 'dgx' && fromJSON('["self-hosted","Linux","ARM64","dev-agent-ci-dgx"]') || 'windows-latest' }}
     steps:
       - uses: actions/checkout@v4
-      - shell: ${{ vars.CI_RUNNER_MODE == 'dgx' && 'pwsh' || 'powershell' }}
+      - shell: pwsh
         run: ./scripts/check-decisions.ps1
       - name: Verify team workflow behavior
         if: vars.CI_RUNNER_MODE != 'dgx'
-        shell: ${{ vars.CI_RUNNER_MODE == 'dgx' && 'pwsh' || 'powershell' }}
+        shell: powershell
         run: ./scripts/test-team-workflow.ps1
       - name: Record temporary Windows coverage gap
         if: vars.CI_RUNNER_MODE == 'dgx'
@@ -41,7 +41,7 @@ jobs:
           private-key: ${{ secrets.PROTECTION_APP_PRIVATE_KEY }}
           permission-administration: read
       - name: Verify live protection with dedicated App
-        shell: ${{ vars.CI_RUNNER_MODE == 'dgx' && 'pwsh' || 'powershell' }}
+        shell: pwsh
         env:
           GH_TOKEN: ${{ steps.protection-token.outputs.token }}
           TARGET_REPOSITORY: ${{ github.repository }}
@@ -53,7 +53,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - shell: ${{ vars.CI_RUNNER_MODE == 'dgx' && 'pwsh' || 'powershell' }}
+      - shell: pwsh
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -102,7 +102,7 @@ jobs:
       contents: read
       checks: read
     steps:
-      - shell: ${{ vars.CI_RUNNER_MODE == 'dgx' && 'pwsh' || 'powershell' }}
+      - shell: pwsh
         env:
           DECISIONS: ${{ needs.decisions.result }}
           WHITESPACE: ${{ needs.whitespace.result }}
@@ -117,7 +117,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Verify evidence with non-admin read-only token
-        shell: ${{ vars.CI_RUNNER_MODE == 'dgx' && 'pwsh' || 'powershell' }}
+        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
           TARGET_REPOSITORY: ${{ github.repository }}
