@@ -134,7 +134,7 @@ git fetch origin main
 release_sha=$(git rev-parse origin/main)
 # 최초 도입: 운영 clone에 새 스크립트가 없으면 병합된 소스에서 읽는다.
 release_script=$(mktemp)
-git show "$release_sha:scripts/deploy-service.sh" > "$release_script"
+git show "$release_sha:scripts/runtime/deploy-service.sh" > "$release_script"
 bash "$release_script" "$release_sha" /home/data/dev-agent-deployments/NEW_RELEASE_DIRECTORY
 rm "$release_script"
 ```

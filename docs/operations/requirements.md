@@ -77,7 +77,7 @@ LangGraph 1.2.20은 PostgreSQL의 최신 문서와 승인에서 프로젝트 단
 
 ## 검사
 
-Linux Docker에서 `bash scripts/test-interview.sh`를 실행한다. 기존 interview-runtime 필수 CI와 required-checks에 편집·승인 검사를 연결한다.
+Linux Docker에서 `bash scripts/tests/test-interview.sh`를 실행한다. 기존 interview-runtime 필수 CI와 required-checks에 편집·승인 검사를 연결한다.
 실제 PostgreSQL에서 문서·ID 보존, 편집 중복 방지, 동시 수정 거부, 누락·미정 승인 거부, 정확한 버전 승인·재승인,
 프로젝트 분리, 전역 잠금, 기존 스키마 업그레이드와 nginx 경유 API·컨테이너 재생성 후 문서/승인 보존을 검사한다.
 프런트엔드 Docker 빌드에서 npm test와 Vite 빌드를 실행하며 프로젝트 삭제의 임시 편집 정리도 검사한다.
@@ -87,7 +87,7 @@ Linux Docker에서 `bash scripts/test-interview.sh`를 실행한다. 기존 inte
 실제 DGX 모델은 테스트 입력·별도 DB로 아래 명령에서 확인한다.
 
 ```bash
-TEST_LIVE_MODEL=1 DOCUMENT_MODEL_URL=http://100.120.80.79:8000/v1 DOCUMENT_MODEL_ALLOWED_IP=100.120.80.79 bash scripts/test-interview.sh
+TEST_LIVE_MODEL=1 DOCUMENT_MODEL_URL=http://100.120.80.79:8000/v1 DOCUMENT_MODEL_ALLOWED_IP=100.120.80.79 bash scripts/tests/test-interview.sh
 ```
 
 자동 검사·브라우저의 승인 데이터는 가상 검증용이며 실제 고객 승인을 대신하지 않는다.

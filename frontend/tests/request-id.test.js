@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { newRequestId } from '../src/request-id.js';
+import { newRequestId } from '../src/shared/request-id.js';
 
 test('private HTTP crypto without randomUUID can create request IDs', () => {
   const httpCrypto = { getRandomValues: bytes => globalThis.crypto.getRandomValues(bytes) };

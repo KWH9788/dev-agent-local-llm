@@ -64,7 +64,7 @@ jobs:
         run: |
           # Reproduce the restricted source directory permissions on Spark.
           chmod 700 backend/src/dev_agent backend/tests
-          bash scripts/test-foundation.sh
+          bash scripts/tests/test-foundation.sh
   interview:
     name: interview-runtime
     runs-on: ubuntu-latest
@@ -73,11 +73,11 @@ jobs:
       - name: Verify interview API, model policy and persistence
         run: |
           chmod 700 backend/src/dev_agent backend/tests
-          bash scripts/test-interview.sh
+          bash scripts/tests/test-interview.sh
       - name: Verify restricted generated-code runner
-        run: bash scripts/test-code-runner.sh
+        run: bash scripts/tests/test-code-runner.sh
       - name: Verify actual Docker model lifecycle on CPU stand-ins
-        run: bash scripts/test-model-lifecycle.sh
+        run: bash scripts/tests/test-model-lifecycle.sh
   gate:
     name: required-checks
     if: ${{ always() }}

@@ -7,7 +7,7 @@ import { createServer } from 'vite';
 test('automatic preparation shows role, loading, recovery and failure without claiming inference success', async () => {
   const server = await createServer({ configFile: false, server: { middlewareMode: true } });
   try {
-    const { RuntimeState } = await server.ssrLoadModule('/src/ModelRuntime.jsx');
+    const { RuntimeState } = await server.ssrLoadModule('/src/features/models/ModelRuntime.jsx');
     const render = state => renderToStaticMarkup(React.createElement(RuntimeState, { state }));
     assert.equal(render({ mode: 'direct' }), '');
     assert.match(render({ mode: 'automatic', status: 'idle' }), /작업을 요청하면/);

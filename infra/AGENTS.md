@@ -24,7 +24,7 @@ PostgreSQL·ChromaDB 및 모델 서빙을 계획한다. 서빙 도구·이미지
 
 ## Testing Strategy
 
-최소 서비스 검사는 루트에서 `bash scripts/test-foundation.sh`를 실행한다. 장비 동기화는 [운영 절차](../docs/operations/spark-github.md)를 따른다.
+최소 서비스 검사는 루트에서 `bash scripts/tests/test-foundation.sh`를 실행한다. 장비 동기화는 [운영 절차](../docs/operations/spark-github.md)를 따른다.
 구성 도입 시 모델 식별, 장비 간 통신, 추론 요청, 지정 경로 밖 접근 거부를 확인한다. 문법 검사만으로 실행 격리나 분산 추론 성공을 주장하지 않는다.
 
 ## Local Golden Rules

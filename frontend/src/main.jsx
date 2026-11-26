@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { newRequestId } from './request-id.js';
-import Dashboard from './Dashboard.jsx';
-import Requirements from './Requirements.jsx';
-import ModelRuntime from './ModelRuntime.jsx';
-import { api, elapsedSeconds, jsonRequest, readSaved, save, removeSaved, removeProjectEdits } from './api.js';
+import { newRequestId } from './shared/request-id.js';
+import Dashboard from './features/dashboard/Dashboard.jsx';
+import Requirements from './features/requirements/Requirements.jsx';
+import ModelRuntime from './features/models/ModelRuntime.jsx';
+import { api, elapsedSeconds, jsonRequest, readSaved, save, removeSaved, removeProjectEdits } from './shared/api.js';
 import './style.css';
 
 const errors = {

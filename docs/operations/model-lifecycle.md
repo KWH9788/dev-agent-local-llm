@@ -14,7 +14,7 @@
 4. 운영 갱신 승인 범위에서 아래 설치 명령과 backend 재생성을 수행한다. 기존 DB와 모델 캐시는 제거하지 않는다.
 
 ```bash
-bash scripts/install-model-manager.sh /absolute/private/model-manager.json
+bash scripts/models/install-model-manager.sh /absolute/private/model-manager.json
 systemctl --user status dev-agent-model-manager.service
 journalctl --user -u dev-agent-model-manager.service --since '10 minutes ago'
 ```
@@ -45,8 +45,8 @@ unit의 실제 계정·그룹·절대 경로를 채운 뒤 설치 전에 `system
 
 ## 확인
 
-`bash scripts/test-interview.sh`의 기존 필수 CI에 `test_model_runtime.py`를 포함한다. 모형 Docker 제어기와 실제 로컬 HTTP로 역할 전환, 동일 역할 재사용, 중복·상충 요청, 인증·명령 입력 거부, 구성 변경 거부, 실패 복구·복구 실패·대기 한도·관리기 재시작과 추론 전 준비 경계를 검사한다. 실제 PostgreSQL에서 준비 실패가 검증 시도를 소모하지 않는지도 확인한다. 프런트엔드 Docker 검사는 준비·복구·실패가 생성 성공으로 표시되지 않는지 검사한다.
+`bash scripts/tests/test-interview.sh`의 기존 필수 CI에 `test_model_runtime.py`를 포함한다. 모형 Docker 제어기와 실제 로컬 HTTP로 역할 전환, 동일 역할 재사용, 중복·상충 요청, 인증·명령 입력 거부, 구성 변경 거부, 실패 복구·복구 실패·대기 한도·관리기 재시작과 추론 전 준비 경계를 검사한다. 실제 PostgreSQL에서 준비 실패가 검증 시도를 소모하지 않는지도 확인한다. 프런트엔드 Docker 검사는 준비·복구·실패가 생성 성공으로 표시되지 않는지 검사한다.
 
 실제 두 DGX에서는 고객 정보를 쓰지 않는 합성 요청으로 문서→코드→문서의 자동 준비와 각 지정 모델의 실제 응답을 별도로 확인한다. CI 모형 검사 통과를 실제 GPU 전환이나 운영 자동 시작 성공으로 해석하지 않는다.
 
-`bash scripts/test-model-lifecycle.sh`는 같은 필수 interview-runtime에서 실제 Docker Compose를 제어한다. 고정 Python 이미지가 준비된 Linux Docker 호스트에서 두 역할의 head/worker를 CPU HTTP 모형 컨테이너로 실행하여 문서→코드→동일 코드 재사용→문서 복귀, 정확한 모델 응답과 기동 시각을 확인한다. 네트워크 없는 생성 앱 검증과 별개이며 실제 DGX/GPU/NCCL 시험을 대체하지 않는다. 테스트 전용 Compose 프로젝트만 정리한다.
+`bash scripts/tests/test-model-lifecycle.sh`는 같은 필수 interview-runtime에서 실제 Docker Compose를 제어한다. 고정 Python 이미지가 준비된 Linux Docker 호스트에서 두 역할의 head/worker를 CPU HTTP 모형 컨테이너로 실행하여 문서→코드→동일 코드 재사용→문서 복귀, 정확한 모델 응답과 기동 시각을 확인한다. 네트워크 없는 생성 앱 검증과 별개이며 실제 DGX/GPU/NCCL 시험을 대체하지 않는다. 테스트 전용 Compose 프로젝트만 정리한다.

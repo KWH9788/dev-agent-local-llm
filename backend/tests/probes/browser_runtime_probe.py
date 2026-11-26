@@ -1,0 +1,103 @@
+"""Frozen internal app/plan pairs for the real interpreter, separate from model inference."""
+import copy
+import hashlib
+import json
+import sys
+from uuid import uuid4
+
+from dev_agent.features.verification import browser_model
+from dev_agent.features.verification import verification_plan
+from tests.fixtures.browser_fixture import PLAN,IMPLEMENTATION,document,files,value,proposal
+from tests.fixtures.ui_fixture import attach
+from tests.fixtures.verification_fixture import NODE_FIXED,NODE_IMPLEMENTATION
+
+
+def manifest(runtime,variant):
+    doc=document();plan=copy.deepcopy(PLAN)
+    doc.update(document_id=str(uuid4()),version=1)
+    source=files()
+    implementation=IMPLEMENTATION
+    if runtime=='node-22-stdlib':
+        source=attach(NODE_FIXED,runtime)
+        implementation={**NODE_IMPLEMENTATION,'interface':'browser-ui'}
+        scenario=doc['content']['requirements'][0]['scenarios'][2]
+        scenario['steps']=['Open the public screen','Request GET /notes without API key','Inspect private file boundary']
+        scenario['expected']='Public screen shows Value 0. GET /notes returns HTTP 401 application/json {}. Private file presence checks are all false.'
+        private=['test_app.py','test_app.mjs','README.md','generation.json','input.json','/var/run/docker.sock']
+        plan['cases'][2]={'id':'REQ-001:3','access':'restricted','steps':[value(0),
+            {'op':'http','request':{'method':'GET','path':'/notes','headers':{},'body':None,
+                'expected':{'status':401,'content_type':'application/json','format':'json','body':{}}}},
+            {'op':'http','request':{'method':'GET','path':'/sandbox-check','headers':{},'body':None,
+                'expected':{'status':200,'content_type':'application/json','format':'json','body':{p:False for p in private}}}}],
+            'coverage':[{'source_step':i,'step_indices':[i],'rationale':reason} for i,reason in enumerate(
+                ['Observe initial screen','Direct unauthenticated API denial','Observe no private mounts in customer process'],1)]}
+    js=source['static/js/main.js']
+    if variant=='bad-event':js=js.replace('value.textContent=Number(value.textContent)+Number(amount.value);','value.textContent=Number(value.textContent);')
+    elif variant in ('dynamic-control','bound-control','bound-replaced','bound-ambiguous'):
+        js=js.replace("error.textContent='';};", "error.textContent='';document.querySelector('#add').textContent='Added';};",1)
+        js=js.replace("amount.value='1';error.textContent='';", "amount.value='1';error.textContent='';document.querySelector('#add').textContent='Add';")
+        plan['cases'][0]['steps'][5]['target']['name']='Added'
+        doc['content']['requirements'][0]['description']+=' A valid addition renames Add to Added; Reset restores Add.'
+        doc['content']['requirements'][0]['scenarios'][0]['steps'][1]='Enter 2 and click Add then Added'
+        if variant!='dynamic-control':
+            plan['cases'][0]['steps'][5]['target']['name']='Add'
+            for step in plan['cases'][0]['steps']:
+                if step.get('target',{}).get('name')=='Add':step['target']['bind']='initial'
+            plan['cases'][0]['steps'].insert(5,{'op':'expect','target':{'by':'role','value':'button','name':'Add','bind':'initial'},
+                'property':'text','value':'Added'})
+            plan['cases'][0]['coverage'][1]['step_indices']=[3,4,5,6,7,8]
+            plan['cases'][0]['coverage'][2]['step_indices']=[9,10,11]
+        if variant=='bound-replaced':js=js.replace("document.querySelector('#add').textContent='Added';",
+            "const old=document.querySelector('#add');const replacement=old.cloneNode(true);replacement.onclick=old.onclick;old.replaceWith(replacement);replacement.textContent='Added';")
+        if variant=='bound-ambiguous':source['static/index.html']=source['static/index.html'].replace('</body>','<button>Add</button></body>')
+    elif variant=='compiled-literal':
+        for index,case in enumerate(plan['cases']):
+            raw=proposal(case)
+            for block in raw['procedures']:
+                for step in block['steps']:
+                    if step['op']=='expect' and step['property']=='text' and step['target']=={'by':'label','value':'Value'}:
+                        step['target']={'by':'text','value':step.pop('value')}
+            scenario=verification_plan.scenarios(doc)[case['id']]
+            plan['cases'][index]=browser_model.compile_case(raw,case['id'],scenario)
+    elif variant=='hidden-output':source['static/styles/main.css']+='\noutput{display:none}'
+    elif variant=='unreadable-property':
+        # A technically valid label target resolves to output, which has no input value.
+        plan['cases'][0]['steps'][1]['target']={'by':'label','value':'Value'}
+    elif variant=='uneditable-control':
+        source['static/index.html']=source['static/index.html'].replace('id="amount"','readonly id="amount"')
+    elif variant in ('selection-fixed','selection-broken'):
+        source['static/index.html']='''<!doctype html><html><body><h1>Choose a signal</h1>
+<label><input type="radio" name="signal" value="alpha">Alpha</label>
+<label><input type="radio" name="signal" value="beta">Beta</label>
+<label><input type="radio" name="signal" value="gamma">Gamma</label>
+<button id="reset">Reset</button><script src="/static/js/main.js"></script></body></html>'''
+        js="document.querySelector('#reset').onclick=()=>{document.querySelectorAll('input').forEach(input=>input.checked=false);};"
+        if variant=='selection-broken':js="document.querySelector('#reset').onclick=()=>{};"
+        selected={'by':'role','value':'radio','checked':True}
+        case={'id':'REQ-001:1','steps':[
+            {'op':'expect','target':selected,'property':'count','value':0},
+            {'op':'check','target':{'by':'role','value':'radio','name':'Beta'}},
+            {'op':'expect','target':{'by':'role','value':'radio','name':'Beta'},'property':'checked','value':True},
+            {'op':'expect','target':selected,'property':'count','value':1},
+            {'op':'click','target':{'by':'role','value':'button','name':'Reset'}},
+            {'op':'expect','target':selected,'property':'count','value':0}],
+            'coverage':[{'source_step':i,'step_indices':indices,'rationale':why} for i,indices,why in (
+                (1,[1],'Initially no selected signal'),(2,[2,3,4],'Beta is the only selected signal'),
+                (3,[5,6],'Reset clears the entire selected set'))]}
+        plan={'schema_version':5,'cases':[case]}
+        doc['content']['requirements'][0]['scenarios']=[{'kind':'normal','steps':['Open screen','Choose Beta','Reset'],
+            'expected':'Initially none selected; Beta selection is exclusive; Reset clears every choice.'}]
+    elif variant=='bad-validation':js=js.replace('if(!valid(amount.value))','if(false)')
+    elif variant=='console':js+='\nsetTimeout(()=>{throw new Error("Synthetic app error")},0);'
+    elif variant=='external':js+='\nfetch("http://198.51.100.9/should-not-leave").catch(()=>{});'
+    elif variant=='missing-control':source['static/index.html']=source['static/index.html'].replace('>Reset</button>','>Gone</button>')
+    elif variant!='fixed':raise ValueError('Unknown internal defect variant')
+    source['static/js/main.js']=js
+    plan=verification_plan.validate(plan,doc,implementation)
+    return {'generation':{'id':str(uuid4()),'status':'completed','files':source,'implementation':implementation,
+            'document':doc,'document_id':doc['document_id'],'document_version':doc['version'],
+            'files_sha256':{n:hashlib.sha256(t.encode()).hexdigest() for n,t in source.items()}},
+        'plan':plan,'plan_sha256':verification_plan.digest(plan),'attempt_id':str(uuid4()),'session_id':str(uuid4())}
+
+
+if __name__=='__main__':print(json.dumps(manifest(sys.argv[1],sys.argv[2]),ensure_ascii=False))
