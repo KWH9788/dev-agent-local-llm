@@ -38,9 +38,9 @@ PURPOSE-001·DEV-001·EVAL-001에 따라 자연어 아이디어→앱→실제 �
 
 각 일차 착수 때 작업 기록에 A/B 담당, 기준 커밋, 계약 버전, 입력/출력·오류 예시, 상태 전이, 승인본·생성본·검사 버전 연결, 수정 파일, 독립 검사, 통합 담당을 적는다. 한 사람이면 두 담당란에 같은 이름을 쓴다. 미정인 계약을 각자 추정해 구현하지 않는다.
 
-- A 기본 소유: `backend/src/dev_agent/`의 `code_model.py`, `browser_model.py`, `verification_model.py`, `browser_plan.py`, `verification_plan.py`, `verification.py`, `execution_feedback.py`, `preview_feedback.py`와 대응 엔진 검사. 모델 분류와 수정 판정은 B의 접수 기능과 분리한다.
+- A 기본 소유: `features/generation/code_model.py`, `features/verification/`의 모델·계획·판정, `features/execution/execution_feedback.py`, `features/delivery/preview_feedback.py`와 대응 엔진 검사. 경로는 백엔드 패키지 기준이며 [저장소 안내 지도](../architecture/repository-map.md)를 따른다. 모델 분류와 수정 판정은 B의 접수 기능과 분리한다.
 - B 기본 소유: `frontend/src/`, `backend/src/dev_agent/features/delivery/service.py`, 실행·미리보기·외부 통신 어댑터와 대응 화면/실행 검사. 외부 통신 지원은 지정된 대상과 필요한 기능 범위로 제한하며 추론 경로를 바꾸지 않는다.
-- `main.py`, `artifacts.py`, 실행/생성 예약부, DB 마이그레이션, 공통 스키마, `scripts/runtime/run-verification.sh`와 공통 CI·통합 검사 파일은 공통 변경이다. 착수 기록에서 파일별 반영 담당 한 명과 병합 순서를 정한다. 기본적으로 A가 판정·검사 계약을, B가 저장·전송·실행 어댑터를 맡되 같은 파일은 한 PR에서 반영하고 다른 흐름은 그 변경을 인계받는다. 한 파일이 너무 많은 책임을 가진 경우에만 필요한 최소 경계로 분리한다.
+- `main.py`, `shared/artifacts.py`, 실행/생성 예약부, DB 마이그레이션, 공통 스키마, `scripts/runtime/run-verification.sh`와 공통 CI·통합 검사 파일은 공통 변경이다. 착수 기록에서 파일별 반영 담당 한 명과 병합 순서를 정한다. 기본적으로 A가 판정·검사 계약을, B가 저장·전송·실행 어댑터를 맡되 같은 파일은 한 PR에서 반영하고 다른 흐름은 그 변경을 인계받는다. 한 파일이 너무 많은 책임을 가진 경우에만 필요한 최소 경계로 분리한다.
 - 계약 변경은 양쪽 예시·회귀·소비 코드를 함께 갱신한다. 모형 응답은 접점 검사에만 쓰며 제품 프롬프트나 최종 평가 정답으로 전달하지 않는다. 기술 검사 작성은 시스템의 책임이다.
 
 ### 공용 DGX 사용과 통합 관문
@@ -55,7 +55,9 @@ PURPOSE-001·DEV-001·EVAL-001에 따라 자연어 아이디어→앱→실제 �
 
 인계 최소 항목: 일차/A·B, 담당, 브랜치·PR·커밋, 계약/수정 파일, 실행 명령·종료 코드·증거, DGX 예약/반납 상태, 장애·다음 작업. 미완료 작업과 실패 이력을 다음 세션에 보존한다.
 
-## 진행 현황 (2026-11-18 확인 기준)
+## 진행 현황
+
+2026-11-26 소스 기준으로 미리보기 결함 접수·수정본 재확인(PR #48)과 불완전한 브라우저 관측의 수정 보류(PR #47)가 병합됐다. 실제 Docker·Chromium 회귀와 모형 응답으로 흐름을 확인했으며, 지정 모델의 승인 조건 누락·오판과 운영 배포 확인은 별도 증거가 필요하다. 현재 지원 한계는 [README](../../README.md#확인된-범위와-남은-작업)에 있고, 11-18 실기 증거와 그 후속 기록은 아래에 남긴다.
 
 - 1일차: PR #38·253a71b에서 승인 절차 추적·내용 검토·실행 실패 자동 수정을 구현하고 CI6개·8080 확인을 마쳤다. [1일차 기록](../implementation/records/2026-11/2026-11-17-week2-day1.md)을 따른다.
 - 2일차: HTML·CSS·JS 자산·공통 정적 호스트·미리보기 전달과 개발 브라우저 회귀를 구현했다. 실제 모델 설정 패널은 제한 Docker 실행과 브라우저8개 관측을 통과했고 카운터의 실제 모델 테스트는 보류로 남았다. [2일차 기록과 증거](../implementation/records/2026-11/2026-11-18-week2-day2.md)를 참고한다. 최종 필수 검사·배포 상태는 해당 변경 PR과 배포 보고를 확인한다.
