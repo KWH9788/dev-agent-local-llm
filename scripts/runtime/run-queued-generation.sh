@@ -8,8 +8,8 @@ run_id=$1
 output=$(python3 -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).resolve())' "$2")
 [[ ! -e "$output" ]] || { echo 'Output directory must be new' >&2; exit 2; }
 mkdir "$output"
-compose=(docker compose -f infra/compose/compose.yaml)
-if ! timeout 15s "${compose[@]}" exec -T --interactive=false backend python -m dev_agent.features.execution.service claim "$run_id" > "$output/generation.json"; then
+cli=(bash scripts/runtime/backend-command.sh execution)
+if ! timeout 15s "${cli[@]}" claim "$run_id" > "$output/generation.json"; then
   rm "$output/generation.json"
   rmdir "$output"
   exit 1
@@ -28,7 +28,7 @@ cleanup() {
     wait "$runner_pid" 2>/dev/null || true
   fi
   if [[ $finished == 0 ]]; then
-    timeout 15s "${compose[@]}" exec -T backend python -m dev_agent.features.execution.service finish "$run_id" "$token" "$stage" 125 < "$logfile" >/dev/null || true
+    timeout 15s "${cli[@]}" finish "$run_id" "$token" "$stage" 125 < "$logfile" >/dev/null || true
   fi
   exit "$code"
 }
@@ -40,14 +40,14 @@ while kill -0 "$runner_pid" 2>/dev/null; do
   if [[ -f "$output/result/stage.txt" ]]; then stage=$(cat "$output/result/stage.txt"); fi
   logsource=$logfile
   if [[ -s "$output/result/test.log" ]]; then logsource="$output/result/test.log"; fi
-  head -c 1048576 "$logsource" | timeout 15s "${compose[@]}" exec -T backend python -m dev_agent.features.execution.service progress "$run_id" "$token" "$stage" >/dev/null
+  head -c 1048576 "$logsource" | timeout 15s "${cli[@]}" progress "$run_id" "$token" "$stage" >/dev/null
   sleep 2
 done
 result=0
 wait "$runner_pid" || result=$?
 runner_pid=
 if [[ -f "$output/result/stage.txt" ]]; then stage=$(cat "$output/result/stage.txt"); fi
-head -c 1048576 "$logfile" | timeout 15s "${compose[@]}" exec -T backend python -m dev_agent.features.execution.service finish "$run_id" "$token" "$stage" "$result" > "$output/execution.json"
+head -c 1048576 "$logfile" | timeout 15s "${cli[@]}" finish "$run_id" "$token" "$stage" "$result" > "$output/execution.json"
 finished=1
 cat "$logfile"
 exit "$result"

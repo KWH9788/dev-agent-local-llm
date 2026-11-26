@@ -29,8 +29,8 @@ DB 연결 함수는 공용 모듈로 옮겨 worker의 DB 연결이 API 앱과 �
 
 진행 중. 동일 DGX·고정 manifest·CPU 1개/메모리 256MB에서 기존 runtime/interface/extract/count/case 3개 준비 총 2.979초, 새 prepare 0.423초를 측정했다. 전체 10분 달성은 이 개별 측정으로 주장하지 않는다.
 
-로컬 Docker: 기존 백엔드 148개 통합 실행, 신규 큐 대기 5개, `test-code-runner.sh`, `bundle_docker.py`, `browser_docker.py` 17개가 각각 종료 코드 0이었다. 첫 로컬 실행의 파일 읽기 오류(Resource deadlock avoided)/빈 관측 출력과 첫 code-runner 실패는 통과로 세지 않았으며 동일 경계 재실행 결과를 확인했다. DB 분리와 큐 변경 후 상태 API 6개를 포함한 총 159개도 종료 코드 0으로 재확인했다. 초기 DGX 구간 측정은 추가 병목 발견 뒤 작업 전용 scope를 정상 정리하며 중단했으므로 전체 통과로 세지 않는다. 최종 CI의 전체 흐름·시간은 PR에서 확인한다.
+로컬 Docker: 기존 백엔드 148개 통합 실행, 신규 큐 대기 5개, `test-code-runner.sh`, `bundle_docker.py`, `browser_docker.py` 17개가 각각 종료 코드 0이었다. 첫 로컬 실행의 파일 읽기 오류(Resource deadlock avoided)/빈 관측 출력과 첫 code-runner 실패는 통과로 세지 않았으며 동일 경계 재실행 결과를 확인했다. DB 분리와 큐 변경 후 상태 API 6개를 포함한 총 159개도 종료 코드 0으로 재확인했다. 초기 DGX 구간 측정은 추가 병목 발견 뒤 작업 전용 scope를 정상 정리하며 중단했으므로 전체 통과로 세지 않는다. 최종 CI 45806056308에서 필수 검사 6개가 모두 통과하고 PR #51이 병합됐다. 동일 DGX 실행 생성→자동 병합은 이전 PR #50의 21분 3초에서 12분 47초로 단축됐다. foundation-runtime은 1분 58초→36초, interview-runtime은 17분 49초→10분 58초였다. GitHub API의 실행/병합 시각으로 전체 시간을 비교했고 단계별 로그는 실행기 시계 안에서 구간을 비교했다.
 
 ## 미완료 및 열린 질문
 
-초기 병목 조사와 일괄 준비만으로 10분에 도달할지는 미검증이다. Windows PowerShell 5.1은 기존 임시 DGX 모드에서 미검증이며, 실제 DGX 모델 품질이나 8080 배포는 이 작업 범위가 아니다.
+10분 목표에는 미달했다. 후속 [명령 초기화 공유](2026-11-26-worker-command-reuse.md)에서 남은 반복 비용을 줄인다. Windows PowerShell 5.1은 기존 임시 DGX 모드에서 미검증이며, 실제 DGX 모델 품질이나 8080 배포는 이 작업 범위가 아니다.

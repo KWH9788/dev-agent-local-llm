@@ -29,8 +29,14 @@ from dev_agent.features.verification import verification_plan
 p=json.load(sys.stdin); print(json.dumps(verification_plan.evaluate(p['plan'],p['evidence']['observations'])))'''
 root=Path(os.environ.get('BROWSER_TEST_EVIDENCE') or tempfile.mkdtemp(prefix='browser-interpreter-'))
 root.mkdir(parents=True,exist_ok=True)
+fixtures='''import json,sys
+from tests.probes.browser_runtime_probe import manifest
+print(json.dumps([manifest(runtime,variant) for runtime,variant in json.load(sys.stdin)],ensure_ascii=False))'''
+manifests=json.loads(subprocess.check_output(backend+['python','-c',fixtures],
+    input=json.dumps([(runtime,variant) for runtime,variant,_ in cases]).encode()))
+assert len(manifests)==len(cases)
 for index,(runtime,variant,expected_failures) in enumerate(cases):
-    manifest=json.loads(subprocess.check_output(backend+['python','tests/probes/browser_runtime_probe.py',runtime,variant]))
+    manifest=manifests[index]
     source=root/f'{index}-manifest.json';source.write_text(json.dumps(manifest))
     if variant=='fixed':
         generation=root/f'{index}-generation.json';generation.write_text(json.dumps(manifest['generation']))

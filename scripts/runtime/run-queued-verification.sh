@@ -7,8 +7,7 @@ session=$1
 output=$(python3 -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).resolve())' "$2")
 [[ ! -e "$output" ]] || exit 2
 mkdir "$output"
-compose=(docker compose -f infra/compose/compose.yaml)
-cli=("${compose[@]}" exec -T --interactive=false backend python -m dev_agent.features.verification.service)
+cli=(bash scripts/runtime/backend-command.sh verification)
 # Model loading must not consume the claimed verification/repair lease or attempt.
 if ! timeout --kill-after=10s 630s "${cli[@]}" prepare-model "$session" > "$output/model-preparation.json"; then
   timeout 15s "${cli[@]}" hold-queued "$session"
@@ -40,7 +39,7 @@ else
   interface=$(python3 -c 'import json,sys; print((json.load(sys.stdin).get("implementation") or {}).get("interface",""))' < "$output/interface-source.json")
   if [[ "$interface" == browser-ui || "$interface" == browser-static ]]; then
     timeout --kill-after=10s 180s bash scripts/runtime/run-ui-interface.sh "$output/interface-source.json" "$output/interface" > "$output/interface.json"
-    timeout --kill-after=10s 660s "${compose[@]}" exec -T backend python -m dev_agent.features.verification.service prepare-ui "$session" "$token" < "$output/interface.json" > "$output/manifest.json"
+    timeout --kill-after=10s 660s "${cli[@]}" prepare-ui "$session" "$token" < "$output/interface.json" > "$output/manifest.json"
   else
     timeout --kill-after=10s 660s "${cli[@]}" prepare "$session" "$token" > "$output/manifest.json"
   fi
@@ -77,9 +76,9 @@ if (root/'observations.json').exists():
     data['observations']=json.loads((root/'observations.json').read_text())
 (root/'execution-feedback.json').write_text(json.dumps(data))
 PYEXEC
-  timeout 15s "${compose[@]}" exec -T backend python -m dev_agent.features.verification.service execution-result "$session" "$token" < "$output/execution-feedback.json" > "$output/execution-result.json"
+  timeout 15s "${cli[@]}" execution-result "$session" "$token" < "$output/execution-feedback.json" > "$output/execution-result.json"
   if [[ $execution_code == 0 ]]; then
-    timeout 15s "${compose[@]}" exec -T backend python -m dev_agent.features.verification.service finish "$session" "$token" < "$output/observations.json" > "$output/result.json"
+    timeout 15s "${cli[@]}" finish "$session" "$token" < "$output/observations.json" > "$output/result.json"
   fi
 fi
 finished=1
