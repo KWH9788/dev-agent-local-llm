@@ -6,7 +6,7 @@
 
 2026-11-19 갱신: 남은 다음 주 3~7일차와 후속 후보를 **A: 생성·검증 엔진과 DGX 실제 모델 테스트 / B: 제품 화면과 실행 기반**으로 나눈다. 한 사람이 두 흐름을 번갈아 수행하거나 두 사람이 병행할 수 있다. 단계별 범위·공통 파일 담당·DGX 예약과 인계·통합 관문은 [두 흐름 운영 계획](next-week-roadmap.md#남은-작업의-두-흐름-운영)을 따른다. 기존 당일 2인 분담을 대체하며 상시 인원이나 일정 단축을 가정하지 않는다. 제품의 DEV-001과 기존 완료 기준은 유지한다.
 
-2026-11-17 목표는 기존 7일차까지 구현·검증을 진행하고 실제 결과와 미완료 항목을 바탕으로 [다음 1주 계획](next-week-roadmap.md)을 수립하는 것이다. 실제 지정 모델에서 다중 조건 중 101자 요청 검사 누락이 재현됐으므로 5일차 전체 완료는 유지 보류한다. 6일차 직접 확인·ZIP과 7일차 연결 검사의 증거는 [작업 기록](../implementation/2026-11-17-days6-7-delivery.md)에 모은다. 날짜 목표만으로 체크박스를 완료 처리하지 않는다.
+2026-11-17 목표는 기존 7일차까지 구현·검증을 진행하고 실제 결과와 미완료 항목을 바탕으로 [다음 1주 계획](next-week-roadmap.md)을 수립하는 것이다. 실제 지정 모델에서 다중 조건 중 101자 요청 검사 누락이 재현됐으므로 5일차 전체 완료는 유지 보류한다. 6일차 직접 확인·ZIP과 7일차 연결 검사의 증거는 [작업 기록](../implementation/records/2026-11/2026-11-17-days6-7-delivery.md)에 모은다. 날짜 목표만으로 체크박스를 완료 처리하지 않는다.
 
 ## 지금 적용할 완료 순서
 
@@ -54,7 +54,7 @@
 2026-11-05 최신 origin/main(6adad42)의 소스와 저장소 기록을 확인한 기준이며, 장비를 다시 실행한 결과는 아니다. 최초 로컬 checkout은 오래된 상태였으므로 아래 최신 상태를 기준으로 진행한다.
 
 - FastAPI 상태 API, React 상태 화면, PostgreSQL 연결과 Docker Compose 기반이 있다.
-- [2026-10-15 모델 검증 기록](../implementation/2026-10-15-dgx-model-serving.md)에 문서 모델의 두 DGX 분산 추론과 PC 접근 성공이 기록되어 있다.
+- [2026-10-15 모델 검증 기록](../implementation/records/2026-10/2026-10-15-dgx-model-serving.md)에 문서 모델의 두 DGX 분산 추론과 PC 접근 성공이 기록되어 있다.
 - 문서 모델 연결·대화 저장·인터뷰 화면·요구사항 초안 생성·편집·버전별 승인은 구현되어 있다. [인터뷰 운영](../operations/interview.md), [요구사항 운영](../operations/requirements.md)을 참고한다.
 - 승인 문서 기반 코드 생성 API와 별도 제한 컨테이너 검사 도구가 있다. 모형 모델 검사는 기록되어 있지만 실제 코드 모델 전체 흐름은 미검증이다. [코드 생성 운영](../operations/code-generation.md)을 참고한다.
 - 현재 생성 지원 범위는 Python 표준 라이브러리 앱의 세 파일이다. 요구사항 기반 기술 선택 일반화, 독립 검증·자동 수정·운영자 확인·납품 흐름은 후속 구현이다.
@@ -139,7 +139,7 @@
 
 적용 결정: CORE-002·004·006.
 
-6일차 표시는 기능 구현·합성 검사 완료를 뜻하며 실제 고객 앱의 최종 승인을 AI가 대신했다는 뜻은 아니다. 근거는 [PR #36](https://github.com/KWH9788/dev-agent-local-llm/pull/36)과 [작업 기록](../implementation/2026-11-17-days6-7-delivery.md)이다.
+6일차 표시는 기능 구현·합성 검사 완료를 뜻하며 실제 고객 앱의 최종 승인을 AI가 대신했다는 뜻은 아니다. 근거는 [PR #36](https://github.com/KWH9788/dev-agent-local-llm/pull/36)과 [작업 기록](../implementation/records/2026-11/2026-11-17-days6-7-delivery.md)이다.
 
 ## 7일차: 전체 흐름 검증과 결과 정리
 
@@ -159,7 +159,7 @@
 
 - 문서 구조: `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-decisions.ps1` (PowerShell 7 환경은 `pwsh`).
 - 변경분 공백과 상태: `git diff --check`, `git status --short`.
-- 기존 서비스 회귀: Docker 환경에서 `bash scripts/test-foundation.sh`.
+- 기존 서비스 회귀: Docker 환경에서 `bash scripts/tests/test-foundation.sh`.
 - 새 기능: 해당 단계의 정상·차단 조건을 실제 동작 테스트로 추가한다. 미래 검사 명령을 이미 동작하는 것으로 기록하지 않는다.
 
 ## 일정 부족 시 조정 및 후속 구현
@@ -176,14 +176,14 @@
 
 ## 진행 증거
 
-2026-11-09 1~3일차의 Docker·DGX 문서 모델·브라우저 검사와 실측 결과는 [구현 작업 기록](../implementation/2026-11-09-roadmap-days-1-3.md)과 [PR #17](https://github.com/KWH9788/dev-agent-local-llm/pull/17)에 연결한다.
-지정 코드 모델의 실제 생성과 합성 앱 검사 결과는 [DGX 실제 모델 테스트 기록](../implementation/2026-11-09-dgx-live-code-verification.md)과 [실제 모델 테스트 PR](https://github.com/KWH9788/dev-agent-local-llm/pulls?q=is%3Apr+head%3Acodex%2Fdgx-live-code-verification)에 남겼다.
+2026-11-09 1~3일차의 Docker·DGX 문서 모델·브라우저 검사와 실측 결과는 [구현 작업 기록](../implementation/records/2026-11/2026-11-09-roadmap-days-1-3.md)과 [PR #17](https://github.com/KWH9788/dev-agent-local-llm/pull/17)에 연결한다.
+지정 코드 모델의 실제 생성과 합성 앱 검사 결과는 [DGX 실제 모델 테스트 기록](../implementation/records/2026-11/2026-11-09-dgx-live-code-verification.md)과 [실제 모델 테스트 PR](https://github.com/KWH9788/dev-agent-local-llm/pulls?q=is%3Apr+head%3Acodex%2Fdgx-live-code-verification)에 남겼다.
 4일차의 실제 생성 선행 조건을 확인했다. 생성 앱의 독립 검사에서는 승인된 예외·권한 응답 형식이 충족되지 않았다.
 
-2026-11-11 4일차의 기술 선택·실행 예약·운영자 실행기·격리·브라우저 로그 검증은 [작업 기록](../implementation/2026-11-11-roadmap-day4-execution.md)과 [작업 PR](https://github.com/KWH9788/dev-agent-local-llm/pulls?q=is%3Apr+head%3Acodex%2Froadmap-day4-execution)에 연결한다.
+2026-11-11 4일차의 기술 선택·실행 예약·운영자 실행기·격리·브라우저 로그 검증은 [작업 기록](../implementation/records/2026-11/2026-11-11-roadmap-day4-execution.md)과 [작업 PR](https://github.com/KWH9788/dev-agent-local-llm/pulls?q=is%3Apr+head%3Acodex%2Froadmap-day4-execution)에 연결한다.
 현재 지원 환경은 Python·Node 표준 라이브러리다. 실제 생성본의 빌드·기동·생성 테스트는 통과했으며, 독립 API 검사에서 발견한 오류 응답 본문의 불일치는 5일차 검증·수정 흐름으로 이어갈 항목이다.
 
-2026-11-11 5일차의 승인 시나리오 기반 HTTP 검사·결함·수정·재검증·3회 제한은 [작업 기록](../implementation/2026-11-11-roadmap-day5-verification.md)과 [PR #20](https://github.com/KWH9788/dev-agent-local-llm/pull/20)에 남겼다.
+2026-11-11 5일차의 승인 시나리오 기반 HTTP 검사·결함·수정·재검증·3회 제한은 [작업 기록](../implementation/records/2026-11/2026-11-11-roadmap-day5-verification.md)과 [PR #20](https://github.com/KWH9788/dev-agent-local-llm/pull/20)에 남겼다.
 실제 컨테이너와 모형 모델에서 Python·Node의 실패·수정·같은 검사 재실행을 확인했다. 지정 모델의 실제 결함 검출과 앱 수정도 실행했고 수정본은 원래 독립 API 검사를 통과했다. 다만 지정 검증 모델이 승인된 101자 요청을 정확하게 계획하지 못해 최신 실제 모델 테스트는 보류했다. 불완전한 계획의 현재 통과 처리를 차단했으며, 5일차 전체 완료로 판정하지 않는다.
 
 2026-11-17 6일차 기능과 7일차의 Docker 전체 연결·차단·재기동·CI 검사를 [PR #36](https://github.com/KWH9788/dev-agent-local-llm/pull/36)에서 확인했다. 실제 모델의 다중 조건 누락과 생성 테스트 실패 수정 연결은 미완료로 유지하며 [다음 1주 계획](next-week-roadmap.md)의 1일차로 넘긴다.

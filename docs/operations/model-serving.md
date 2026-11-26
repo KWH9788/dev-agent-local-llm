@@ -29,15 +29,15 @@ head는 rank 0과 `--api-server-count=1`, worker는 rank 1과 `--headless`를 �
 
 ## 검사 도구
 
-`scripts/verify-model-cache.py`는 고정 snapshot의 가중치 인덱스를 읽고
+`scripts/models/verify-model-cache.py`는 고정 snapshot의 가중치 인덱스를 읽고
 모든 shard의 크기·SHA-256 목록을 출력한다. 두 장비의 결과를 비교한다.
 파일 개수나 디스크 사용량만으로 복사 완료를 판정하지 않는다.
 
-`scripts/probe-model-cluster.py`는 고정 vLLM 컨테이너 안에서 양쪽 rank를 함께 실행한다.
+`scripts/models/probe-model-cluster.py`는 고정 vLLM 컨테이너 안에서 양쪽 rank를 함께 실행한다.
 NCCL all-reduce의 결과가 양쪽에서 3이어야 한다. 포트 29501은 이 검사 전용이다.
 실제 서버의 master 포트는 29500, API 포트는 8000이다.
 
-`scripts/test-model-server.py <base_url>`은 컨테이너에서 실행한다.
+`scripts/tests/test-model-server.py <base_url>`은 컨테이너에서 실행한다.
 health, 지정 모델 목록, 실제 생성 응답 READY, 토큰 사용량, 미등록 모델의 404를 확인한다.
 고객 요구사항이나 고객 코드를 시험 입력으로 사용하지 않는다.
 이 검사는 인터뷰 품질, 1분 응답 목표, 외부 AI 차단 정책 전체를 증명하지 않는다.

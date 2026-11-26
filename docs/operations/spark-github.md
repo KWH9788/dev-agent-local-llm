@@ -134,7 +134,7 @@ git fetch origin main
 release_sha=$(git rev-parse origin/main)
 # 최초 도입: 운영 clone에 새 스크립트가 없으면 병합된 소스에서 읽는다.
 release_script=$(mktemp)
-git show "$release_sha:scripts/deploy-service.sh" > "$release_script"
+git show "$release_sha:scripts/runtime/deploy-service.sh" > "$release_script"
 bash "$release_script" "$release_sha" /home/data/dev-agent-deployments/NEW_RELEASE_DIRECTORY
 rm "$release_script"
 ```
@@ -146,3 +146,39 @@ rm "$release_script"
 운영 `.env`의 모델 URL은 실제 지정 장비 설정을 유지한다. 코드 모델이 중지된 상태에서는 최신 화면 배포와 코드 추론 준비를 구분한다. 이 앱 배포 명령은 DGX 모델 전환·가중치 변경 명령을 실행하지 않는다.
 
 실패 시 자동으로 DB를 초기화하거나 덤프를 덮어 복원하지 않는다. 비공개 증거와 로그를 보존하고 원인을 확인한다. 이전 backend/frontend 이미지는 `dev-agent-rollback-SERVICE:PREVIOUS_SHA` 태그와 `SERVICE.image`로 보존된다. 호환성을 확인한 기존 이미지 override로 앱을 되돌릴 수 있다. DB schema 변경이 있으면 이전 앱과의 호환성을 먼저 확인하며 DB 복원은 별도 영향 검토 없이 실행하지 않는다. 다음 배포는 이전 실패 상태·clone 버전·실행 이미지를 확인한 뒤 진행한다.
+
+## 사용 한도 동안의 임시 DGX CI
+
+2026-11-26 사용자 승인. `CI_RUNNER_MODE=dgx` 저장소 변수가 있으면 6개 필수 job을 `self-hosted`, `Linux`, `ARM64`, `dev-agent-ci-dgx` 라벨의 저장소 전용 실행기 한 개에서 순차 실행한다. 변수 삭제 시 기존 Windows·Ubuntu 호스팅 경로로 돌아간다. GitHub Actions 앱 ID·필수 검사 이름·기대 결과·PR 병합 보호는 유지한다.
+
+사용자는 Windows PC 대신 DGX만 사용하도록 범위를 변경했다. 이 기간에는 Linux PowerShell 7에서 동일 기능 검사를 실행하며 **Windows PowerShell 5.1 호환성은 미검증**으로 표시한다. 한도 복구 후 Windows 검사를 다시 실행해야 한다. 이를 Windows 검증 성공으로 기록하지 않는다.
+
+현재 임시 호스트는 `data@100.120.80.79`, 실행기 이름은 `dev-agent-dgx-temporary`다. 설치 위치는 `/home/data/.local/share/dev-agent-ci/`이고 운영 clone과 분리한다. 실행기 2.338.2, PowerShell 7.7.0, GitHub CLI 2.106.0의 공식 배포 해시를 확인했다. 등록 토큰·`.credentials*`·App 비밀키는 문서·Git·채팅에 복사하지 않는다. 실행기 업데이트는 고정했으며 30일을 넘기면 공식 실행기 업데이트가 필요하다.
+
+실행기와 자원:
+
+- `dev-agent-ci-runner.scope`: 실행 계정 data의 기존 그룹을 유지하며 CPU 200%·메모리 6GiB·태스크 512개로 제한한다. SSH 종료 후 유지를 위해 해당 사용자의 linger를 켰다. 원래 값은 `no`였다. 이 scope는 서버 재부팅 뒤 자동 시작되지 않으므로 다시 시작 후 온라인 상태를 확인한다.
+- 전용 BuildKit `dev-agent-ci-dgx`: CPU 2개분·메모리/스왑 합계 3GiB, default-load 사용. 호스트의 기본 빌더는 변경하지 않는다. Docker 실행은 scope 밖이므로 각 Docker 자원을 따로 제한한다.
+- 테스트 Compose 서비스: `CI_SERVICE_CPUS=1.0`, `CI_SERVICE_MEMORY=1g`로 각각 제한한다. 기본값은 Docker의 기존 무제한 설정으로 운영 환경에는 자동 적용하지 않는다. 생성 앱·Chromium·CPU 모형 모델의 기존 개별 제한도 유지한다.
+- 모델 전환·추론을 요청하거나 운영 8080·DB·기존 모델 컨테이너를 변경하지 않는다. 테스트 전용 프로젝트와 기본 테스트 포트를 사용하며, 다른 테스트 작업과 동시에 실행하지 않는다.
+
+상태 확인은 `gh api repos/KWH9788/dev-agent-local-llm/actions/runners`와 DGX의 `systemctl --user status dev-agent-ci-runner.scope`로 한다. 자격정보 파일은 읽어 출력하지 않는다. 로그는 설치 경로의 `runner-listener.log`와 GitHub job 로그에 남긴다.
+
+재부팅 등으로 scope가 없고 실행 중인 CI 작업도 없을 때만 다음처럼 시작한다. 이미 살아 있는 실행기를 중복 시작하지 않는다.
+
+```bash
+cd /home/data/.local/share/dev-agent-ci/runner-linux
+export PATH=/home/data/.local/share/dev-agent-ci/powershell:/home/data/.local/share/dev-agent-ci/gh/bin:$PATH
+nohup systemd-run --user --scope --unit=dev-agent-ci-runner \
+  -p CPUQuota=200% -p MemoryMax=6G -p TasksMax=512 \
+  ./run.sh > ../runner-listener.log 2>&1 < /dev/null &
+```
+
+복구 절차:
+
+1. 계정 사용 한도/결제 문제가 해결된 사실을 확인하고 `gh variable delete CI_RUNNER_MODE --repo KWH9788/dev-agent-local-llm`으로 hosted 경로를 복원한다. 정해진 날짜만으로 자동 복구됐다고 판단하지 않는다.
+2. 현재 PR의 정확한 HEAD에서 CI를 다시 실행하고 Windows PowerShell 5.1을 포함한 6개 필수 검사의 실제 성공을 확인한다. 이전 Linux 결과를 Windows 증거로 재사용하지 않는다.
+3. 실행 중인 자체 실행기 job이 없는지 확인한 뒤 scope를 중지하고, 위 이름과 일치하는 저장소 실행기만 API로 등록 해제한다. 전용 빌더는 `docker buildx rm dev-agent-ci-dgx`로 정리한다. 다른 빌더·프로젝트·볼륨을 일괄 삭제하지 않는다.
+4. 로그와 실행 버전을 보존한 뒤 임시 설치 경로를 정리한다. 다른 사용자 서비스가 linger에 새로 의존하지 않는지 확인하고 기존 `no` 설정으로 복원한다.
+
+실행 장비를 바꾸어도 계정 제한 때문에 작업이 시작되지 않을 수 있다. 실제 작업 수신·필수 검사 성공 전에는 이 대체 경로가 동작한다고 주장하거나 PR을 강제 병합하지 않는다.

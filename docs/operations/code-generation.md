@@ -1,10 +1,10 @@
 # 승인 문서 기반 코드 생성
 
-단일 사용자 기본 시작은 `bash scripts/start-development.sh`다. 앱과 실행·검증 작업자가 함께 동작하므로 웹에서 예약하면 자동 처리된다. 아래 개별 작업자 명령은 진단·개발용이다. 별도 관리자나 systemd/linger 설치는 필요하지 않다.
+단일 사용자 기본 시작은 `bash scripts/runtime/start-development.sh`다. 앱과 실행·검증 작업자가 함께 동작하므로 웹에서 예약하면 자동 처리된다. 아래 개별 작업자 명령은 진단·개발용이다. 별도 관리자나 systemd/linger 설치는 필요하지 않다.
 
 
 2026-11-09 두 DGX에서 지정 코드 모델을 기동하고, 승인된 합성 문서에서 앱·테스트·안내서 파일을 생성했다.
-생성 앱은 예외·권한 응답 형식 검사에서 실패했다. [DGX 실기 검증 기록](../implementation/2026-11-09-dgx-live-code-verification.md)을 참고한다.
+생성 앱은 예외·권한 응답 형식 검사에서 실패했다. [DGX 실기 검증 기록](../implementation/records/2026-11/2026-11-09-dgx-live-code-verification.md)을 참고한다.
 
 고객 역할을 수행하는 초기 운영자가 승인한 문서에서 생성한다. 생성 결과는 구현 완료나 납품 승인이 아니다.
 생성 시작 시 현재 승인 문서 ID·버전을 다시 확인하고 문서 내용과 요구사항 ID를 결과에 보관한다.
@@ -40,7 +40,7 @@ UI는 `static/index.html`을 포함하며 `static/` 아래 HTML·CSS·JS 자산�
 Linux Docker 환경에서 Docker를 사용할 수 있는 비관리자 사용자로 아래 명령을 실행한다. 출력 폴더는 존재하지 않는 새 경로여야 한다.
 
 ```bash
-bash scripts/run-generated.sh /absolute/path/generation.json /absolute/path/new-result-directory
+bash scripts/runtime/run-generated.sh /absolute/path/generation.json /absolute/path/new-result-directory
 ```
 
 고정 Python 이미지에서 파일·해시·런타임을 검증하고 선택한 고정 Python/Node 이미지에서 문법·import,
@@ -64,13 +64,13 @@ bash scripts/run-generated.sh /absolute/path/generation.json /absolute/path/new-
 서버가 시작한 백엔드와 같은 Compose 환경을 사용하는 Docker 호스트에서 운영자가 실행기를 시작한다.
 
 ```bash
-bash scripts/execution-worker.sh "$PWD/workspace/execution"
+bash scripts/runtime/execution-worker.sh "$PWD/workspace/execution"
 ```
 
 한 예약만 처리하려면 화면에 표시된 실행 ID를 사용한다. 출력 경로는 새 경로여야 한다.
 
 ```bash
-bash scripts/run-queued-generation.sh RUN_UUID /absolute/path/new-execution-directory
+bash scripts/runtime/run-queued-generation.sh RUN_UUID /absolute/path/new-execution-directory
 ```
 
 실행기는 승인본을 다시 확인해 해당 예약을 한 번만 가져가고, 준비·빌드·기동·생성 테스트 단계와 로그를 DB에 기록한다.
@@ -87,8 +87,8 @@ bash scripts/run-queued-generation.sh RUN_UUID /absolute/path/new-execution-dire
 - `GET .../runs/{run_id}`는 상태·종료 코드·로그를 조회한다.
 - `POST .../runs/{run_id}/cancel`은 대기 중 예약을 취소한다.
 
-`bash scripts/test-interview.sh`에서 두 런타임의 실제 실행기·HTTP 승인 보호·DB 기록 및 재생성 보존을 검사한다.
-`bash scripts/test-code-runner.sh`는 쓰기·외부 네트워크·프로젝트 밖 파일 접근·자원 제한과 import 서버 시작 실패를 검사한다.
+`bash scripts/tests/test-interview.sh`에서 두 런타임의 실제 실행기·HTTP 승인 보호·DB 기록 및 재생성 보존을 검사한다.
+`bash scripts/tests/test-code-runner.sh`는 쓰기·외부 네트워크·프로젝트 밖 파일 접근·자원 제한과 import 서버 시작 실패를 검사한다.
 
 신뢰하는 운영자는 실행 결과를 같은 생성 기록이 있는 PostgreSQL에 보관할 수 있다. 실행으로 만들어진
 `metadata.json`의 검사 ID와 생성 ID, 문서 버전, 요구사항 ID, 파일 해시가 연결된다.
@@ -96,7 +96,7 @@ bash scripts/run-queued-generation.sh RUN_UUID /absolute/path/new-execution-dire
 
 ```bash
 COPYFILE_DISABLE=1 tar -C /absolute/path/new-result-directory -cf - metadata.json test-exit-code.txt test.log |
-  docker compose -f infra/compose/compose.yaml exec -T backend python -m dev_agent.check_evidence
+  docker compose -f infra/compose/compose.yaml exec -T backend python -m dev_agent.features.verification.check_evidence
 ```
 
 macOS의 tar에서는 `COPYFILE_DISABLE=1`로 파일에 붙은 별도 메타데이터 항목을 제외한다.

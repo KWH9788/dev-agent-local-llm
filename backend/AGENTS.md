@@ -19,8 +19,8 @@ FastAPI·PostgreSQL과 LangGraph 승인 워크플로를 사용한다. Python 의
 
 ## Testing Strategy
 
-최소 서비스 검사는 루트에서 `bash scripts/test-foundation.sh`를 실행한다. Python unittest와 PostgreSQL을 컨테이너에서 사용한다. 버전·명령은 [운영 문서](../docs/operations/foundation.md)를 따른다.
-인터뷰 검사는 `bash scripts/test-interview.sh`로 실행한다. 모형 HTTP 모델·실제 PostgreSQL·nginx·재생성을 포함하며 실제 DGX 추론과 구분한다. [인터뷰 운영](../docs/operations/interview.md)을 따른다.
+최소 서비스 검사는 루트에서 `bash scripts/tests/test-foundation.sh`를 실행한다. Python unittest와 PostgreSQL을 컨테이너에서 사용한다. 버전·명령은 [운영 문서](../docs/operations/foundation.md)를 따른다.
+인터뷰 검사는 `bash scripts/tests/test-interview.sh`로 실행한다. 모형 HTTP 모델·실제 PostgreSQL·nginx·재생성을 포함하며 실제 DGX 추론과 구분한다. [인터뷰 운영](../docs/operations/interview.md)을 따른다.
 요구사항 문서의 형식·편집·버전·원본 연결·승인·재승인·현재 승인본 조회 거부·실패·복구·잠금과 HTTP·재생성 보존도 같은 인터뷰 검사에서 실행한다. [초안 운영](../docs/operations/requirements.md)을 따른다.
 같은 인터뷰 검사에서 실행 예약·중복 작업·승인 재검사·실행기 만료·실제 Python/Node 격리 컨테이너와 실행 로그 보존을 검사한다. 실행기는 단일 개발 세션에서 앱과 함께 시작하며 API 컨테이너와 생성 앱에 Docker 접근 권한을 전달하지 않는다.
 독립 검증·결함 보고·고정 검사 재실행·동일 시나리오 3회 수정 제한·이전 결과 거부도 같은 검사와 필수 CI에서 확인한다. [검증 운영](../docs/operations/verification.md)을 따른다.

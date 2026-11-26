@@ -1,6 +1,6 @@
 # 생성 앱 직접 확인과 결과물
 
-Linux Docker 호스트에서 `bash scripts/start-development.sh`를 시작하면 실행·검증·임시 미리보기 작업자가 함께 동작한다. 별도 관리자나 서비스 등록은 필요하지 않다.
+Linux Docker 호스트에서 `bash scripts/runtime/start-development.sh`를 시작하면 실행·검증·임시 미리보기 작업자가 함께 동작한다. 별도 관리자나 서비스 등록은 필요하지 않다.
 
 ## 웹 사용 흐름
 
@@ -21,7 +21,7 @@ UI를 열 수 있다는 사실과 요구사항별 독립 UI 자동 검사 통과
 
 ## 검사
 
-`bash scripts/test-interview.sh`에 실제 DB의 승인·버전 경계·ZIP 내용 검사와 Python/Node의 실제 격리 미리보기·HTTP·명시적 합성 확인·ZIP 연결 검사를 포함한다. 합성 검사용 승인은 실제 고객의 확인을 대신하지 않는다.
+`bash scripts/tests/test-interview.sh`에 실제 DB의 승인·버전 경계·ZIP 내용 검사와 Python/Node의 실제 격리 미리보기·HTTP·명시적 합성 확인·ZIP 연결 검사를 포함한다. 합성 검사용 승인은 실제 고객의 확인을 대신하지 않는다.
 
 개발 브라우저 회귀는 고정 Playwright1.56.0 이미지·패키지로 실제 CSS·중첩 JS 모듈·클릭·상태·입력 오류·초기화·새로고침·종료·새 세션을 확인한다. 이미지와 패키지 버전 일치는 [공식 Docker 지침](https://playwright.dev/python/docs/docker)을 따른다. 이 개발 검사를 제품의 독립 UI 검사나 최종 평가 성공으로 확대하지 않는다.
 

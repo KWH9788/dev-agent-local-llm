@@ -26,7 +26,7 @@ git diff --check
 git status --short
 ```
 
-최소 서비스 명령과 버전은 [운영 문서](docs/operations/foundation.md)를 따른다. 제품 검사는 Docker 환경에서 `bash scripts/test-foundation.sh`로 실행한다.
+최소 서비스 명령과 버전은 [운영 문서](docs/operations/foundation.md)를 따른다. 제품 검사는 Docker 환경에서 `bash scripts/tests/test-foundation.sh`로 실행한다.
 
 ## Docker 개발 환경
 

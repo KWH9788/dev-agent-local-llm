@@ -4,7 +4,7 @@ services:
     command: [python, /observe.py]
     restart: "no"
     volumes:
-      - ../../scripts/observe-foundation.py:/observe.py:ro
+      - ../../scripts/tests/observe-foundation.py:/observe.py:ro
       - ${EVIDENCE_DIRECTORY:?Set EVIDENCE_DIRECTORY}:/evidence
     logging:
       driver: json-file

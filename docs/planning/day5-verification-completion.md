@@ -2,7 +2,7 @@
 
 작성일: 2026-11-11. 기준: main 0728f1d, PR #21. 상태: 후속 구현 설계이며 구현·실기 통과 또는 핵심 결정 변경을 뜻하지 않는다.
 
-현재 후속 구현: [승인된 HTTP 세부 검사 연결 기록](../implementation/2026-11-11-approved-http-checks.md). 수동 승인 목록→형식 3 컴파일→모형 모델 참조 확인의 구현이며 자동 목록 생성·실기 관문 완료를 뜻하지 않는다.
+현재 후속 구현: [승인된 HTTP 세부 검사 연결 기록](../implementation/records/2026-11/2026-11-11-approved-http-checks.md). 수동 승인 목록→형식 3 컴파일→모형 모델 참조 확인의 구현이며 자동 목록 생성·실기 관문 완료를 뜻하지 않는다.
 
 ## 2026-11-12 방향 수정
 
@@ -16,7 +16,7 @@
 
 승인된 세부 조건이 빠짐없이 실행 가능한 검사로 이어지고, 실제 실패 → 결함 → 수정 → 같은 유효한 검사 재실행까지 입증한다. 운영자 실제 확인·납품 승인은 6일차로 유지한다.
 
-[5일차 작업 기록](../implementation/2026-11-11-roadmap-day5-verification.md)에 실제 모델 실패와 복구 기록이 있다. 기존 66개 백엔드 검사·Python/Node 통합 흐름·필수 CI 6개 통과는 당시 코드의 증거이며 다음 변경의 통과를 대신하지 않는다.
+[5일차 작업 기록](../implementation/records/2026-11/2026-11-11-roadmap-day5-verification.md)에 실제 모델 실패와 복구 기록이 있다. 기존 66개 백엔드 검사·Python/Node 통합 흐름·필수 CI 6개 통과는 당시 코드의 증거이며 다음 변경의 통과를 대신하지 않는다.
 
 - 실행기는 형식 2의 `{"$sample_text":101}`을 정확한 ASCII 101자로 확장한다. 실제 모델은 참조를 무시하고 길이가 다른 문장을 출력했다. 표본 생성 기능 부재가 아니라 출력 계약에서 참조 사용이 선택 사항인 것이 직접 원인이다.
 - 현재 `required_lengths()`는 시나리오 steps에서 일부 숫자 표현을 찾고, 본문의 어느 문자열이든 길이가 맞으면 인정한다. 검사 대상 필드·메서드·경로와 결합하지 않아 의미적 일치까지 보장하지 않는다.
@@ -79,15 +79,15 @@
 
 1. 실패 회귀 자료와 의무 목록부터 만든다. 101자가 아닌 실기 후보, 권한 4개 중 2개 누락, 잘못된 필드에 101자, 사후 조회 누락, 401→404 변경을 각각 거부하는 검사를 정의한다.
 2. 계약 스키마·원문 추적·기존 승인본 처리부터 구현한다. 요구사항 스키마와 승인 화면에 필요한 범위를 확인하고 backend/frontend 지침을 읽는다. 애매한 기대값은 보류하는 경로부터 확보한다.
-3. `backend/src/dev_agent/verification_plan.py`에 계약 대조·새 계획 버전·표본 바인딩을, `verification_model.py`에 계약에서 생성한 출력 스키마를 추가한다. 프롬프트 강화만으로 끝내지 않는다.
-4. `verification.py`에 계약/계획/구체 요청 해시, 의무별 증거, 과거 기록의 적격 여부를 연결한다. `scripts/verification-bundle.py`와 고정 관측 실행기는 같은 구체 요청을 사용한다. 기존 격리·토큰·슬롯·제한은 유지한다.
-5. `frontend/src/VerificationRuns.jsx`에 누락 의무·연결된 실행 결과·보류 원인을 표시한다. 자동 통과와 운영자 확인을 분리한다.
-6. `backend/tests/test_verification.py`, `verification_fixture.py`, `verification_http_probe.py`에 정상·변조·누락·버전·수정 한도 검사를 연결한다. `verification_schema_probe.py`와 `tests/e2e/verification_grammar_probe.py`로 실제 디코더의 수락/거부를 확인한다. 기존 엔진은 `contains`를 강제하지 않았으므로 컴파일 성공만으로 판단하지 않는다.
+3. `backend/src/dev_agent/features/verification/verification_plan.py`에 계약 대조·새 계획 버전·표본 바인딩을, `verification_model.py`에 계약에서 생성한 출력 스키마를 추가한다. 프롬프트 강화만으로 끝내지 않는다.
+4. `verification.py`에 계약/계획/구체 요청 해시, 의무별 증거, 과거 기록의 적격 여부를 연결한다. `scripts/runtime/verification-bundle.py`와 고정 관측 실행기는 같은 구체 요청을 사용한다. 기존 격리·토큰·슬롯·제한은 유지한다.
+5. `frontend/src/features/verification/VerificationRuns.jsx`에 누락 의무·연결된 실행 결과·보류 원인을 표시한다. 자동 통과와 운영자 확인을 분리한다.
+6. `backend/tests/unit/test_verification.py`, `verification_fixture.py`, `verification_http_probe.py`에 정상·변조·누락·버전·수정 한도 검사를 연결한다. `verification_schema_probe.py`와 `tests/e2e/verification/verification_grammar_probe.py`로 실제 디코더의 수락/거부를 확인한다. 기존 엔진은 `contains`를 강제하지 않았으므로 컴파일 성공만으로 판단하지 않는다.
 
 ## 검증 관문과 완료 기준
 
 - 관문 A: Docker에서 위 실패 사례를 재현하고 새 계약으로 차단한다. 표본은 Python·Node 실제 앱에 전달해 길이와 대상 필드를 확인한다. 계약 변조·중복 의무·미실행·이전 승인/코드 결과 재사용·4번째 앱 수정 거부도 검사한다.
-- 관문 B: `bash scripts/test-interview.sh` 전체 흐름과 고정 모델 이미지의 문법 검사를 통과한다. 새 출력 형식에 대해 잘못된 표본·의무 누락·기대값 변경이 실제 문법 또는 서버에서 거부되는지 구분해 기록한다. 문법의 구조 강제가 자연어 해석 정확성을 보장하지는 않는다.
+- 관문 B: `bash scripts/tests/test-interview.sh` 전체 흐름과 고정 모델 이미지의 문법 검사를 통과한다. 새 출력 형식에 대해 잘못된 표본·의무 누락·기대값 변경이 실제 문법 또는 서버에서 거부되는지 구분해 기록한다. 문법의 구조 강제가 자연어 해석 정확성을 보장하지는 않는다.
 - 관문 C: 지정 모델로 현재 수정본의 완전한 계획 생성·실행을 확인한다. 먼저 1회 검증만 하고, 실패하면 복구 후 보존된 후보로 원인을 분석한다. 같은 조건의 반복 모델 전환을 피한다.
 - 관문 D: 완전한 계획이 준비된 뒤 별도 합성 실험에서 실제 오류 → 결함 → 지정 모델 수정 → 동일한 계약/계획 해시의 재검증 통과를 입증한다. 수정 전후 코드 해시·실행 로그·카운터를 남긴다. 기존 실험의 실패 이력이나 누적 횟수를 초기화해서 성공을 만들지 않는다.
 - A~D의 증거와 필수 CI 성공이 확보된 뒤에만 5일차 완료를 갱신한다. 요구사항 이행·납품 승인 플래그는 6일차 구현 전까지 자동으로 켜지 않는다.

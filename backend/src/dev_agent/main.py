@@ -6,7 +6,14 @@ from datetime import datetime, timezone
 import psycopg
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
-from dev_agent import delivery, execution, generation, interview, model, model_runtime, requirements, verification
+from dev_agent.features.delivery import service as delivery
+from dev_agent.features.execution import service as execution
+from dev_agent.features.generation import service as generation
+from dev_agent.features.conversation import service as interview
+from dev_agent.models import model
+from dev_agent.models import model_runtime
+from dev_agent.features.requirements import service as requirements
+from dev_agent.features.verification import service as verification
 
 
 @asynccontextmanager

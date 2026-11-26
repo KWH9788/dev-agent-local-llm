@@ -9,7 +9,7 @@ User=MODEL_OPERATOR
 Group=MODEL_OPERATOR_GROUP
 SupplementaryGroups=docker
 Environment=PYTHONPATH=/absolute/repository/backend/src
-ExecStart=/usr/bin/python3 -m dev_agent.model_manager --config /absolute/private/model-manager.json
+ExecStart=/usr/bin/python3 -m dev_agent.models.model_manager --config /absolute/private/model-manager.json
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true

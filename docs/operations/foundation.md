@@ -31,7 +31,7 @@ API는 요청마다 DB에 연결하여 DB 재시작 후 다음 요청에서 회�
 
 ## 검사
 
-Linux Docker 환경에서 `bash scripts/test-foundation.sh`를 실행한다.
+Linux Docker 환경에서 `bash scripts/tests/test-foundation.sh`를 실행한다.
 전용 foundation-test* 프로젝트만 허용하며 종료 시 해당 프로젝트와 테스트 볼륨을 정리한다.
 실제 DB 연결, 장애 응답의 비밀값 미노출, DB 중지 시 readiness 503/liveness 200,
 DB 복구, 컨테이너 재생성 후 데이터 보존, 프런트엔드 HTTP 및 프록시를 확인한다.

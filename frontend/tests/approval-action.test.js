@@ -7,7 +7,7 @@ import { createServer } from 'vite';
 test('approval controls remain discoverable and enforce the server review and explicit confirmation', async t => {
   const server = await createServer({ configFile: false, server: { middlewareMode: true } });
   try {
-    const { default: ApprovalAction } = await server.ssrLoadModule('/src/ApprovalAction.jsx');
+    const { default: ApprovalAction } = await server.ssrLoadModule('/src/features/requirements/ApprovalAction.jsx');
     function render(changes = {}) {
       return renderToStaticMarkup(React.createElement(ApprovalAction, {
         version: 4, review: { can_approve: true, approval: null }, confirmed: false,

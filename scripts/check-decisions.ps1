@@ -26,8 +26,8 @@ if (Test-Path -LiteralPath $templatePath -PathType Leaf) {
     if ($headings.Count -ne 4) { $failures.Add('Template must contain four review sections') }
 }
 if (Test-Path -LiteralPath $records -PathType Container) {
-    foreach ($file in Get-ChildItem -LiteralPath $records -Filter '*.md' -File) {
-        if ($file.Name -eq 'TEMPLATE.md') { continue }
+    foreach ($file in Get-ChildItem -LiteralPath $records -Filter '*.md' -File -Recurse) {
+        if ($file.Name -in @('TEMPLATE.md', 'README.md')) { continue }
         $content = Get-Content -LiteralPath $file.FullName -Raw -Encoding UTF8
         if ($content -notmatch '\bCORE-00[1-7]\b') { $failures.Add("No decision reference: $($file.Name)") }
         foreach ($heading in $headings) {

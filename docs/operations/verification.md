@@ -1,18 +1,18 @@
 # 독립 검증과 자동 수정
 
-단일 사용자 기본 시작은 `bash scripts/start-development.sh`다. 앱과 실행·검증 작업자가 함께 동작하므로 웹에서 예약하면 자동 처리된다. 아래 개별 작업자 명령은 진단·개발용이다. 별도 관리자나 systemd/linger 설치는 필요하지 않다.
+단일 사용자 기본 시작은 `bash scripts/runtime/start-development.sh`다. 앱과 실행·검증 작업자가 함께 동작하므로 웹에서 예약하면 자동 처리된다. 아래 개별 작업자 명령은 진단·개발용이다. 별도 관리자나 systemd/linger 설치는 필요하지 않다.
 
 
 현재 승인본에 연결된 최신 생성 파일에서 `독립 검증·수정 예약`을 선택한다. 운영자는 같은 Compose 환경을 사용하는 Linux Docker 호스트에서 실행기를 시작한다.
 
 ```bash
-bash scripts/verification-worker.sh "$PWD/workspace/verification"
+bash scripts/runtime/verification-worker.sh "$PWD/workspace/verification"
 ```
 
 한 단계만 처리하려면 새 출력 폴더와 검증 ID를 사용한다. 최초 검사, 수정, 재검사는 각각 별도 작업이며 연속 실행기는 다음 작업을 자동으로 가져간다.
 
 ```bash
-bash scripts/run-queued-verification.sh SESSION_UUID /absolute/path/new-verification-directory
+bash scripts/runtime/run-queued-verification.sh SESSION_UUID /absolute/path/new-verification-directory
 ```
 
 ## 입력과 HTTP 판정
@@ -74,7 +74,7 @@ case당 최대40개, 전체300개 조작/관측·200개 시나리오·계획200K
 
 취소·종료 후 최신 생성본에서 새 검사를 예약할 수 있다. 같은 승인본의 기준·수정 횟수는 보존한다. HTTP로 통과 결과나 수정 횟수를 제출하는 API는 없다. 운영자 호스트 실행기가 최대 2MB의 실제 관측 결과를 DB CLI로 전달한다. 신뢰하는 운영자와 Docker 호스트 자체의 악의적인 결과 조작까지 방어하는 구조는 아니다.
 
-`bash scripts/test-interview.sh`는 실제 PostgreSQL에서 승인·버전·증거·3회 한도와 중단을 검사하고, nginx를 거쳐 실제 격리 앱의 HTML 오류 응답을 검출·결함 저장·모형 수정·동일 검사 재실행·재생성 보존을 확인한다. 이 스크립트는 필수 CI `interview-runtime`에 포함되며 실제 DGX 모델 추론과 구분한다.
+`bash scripts/tests/test-interview.sh`는 실제 PostgreSQL에서 승인·버전·증거·3회 한도와 중단을 검사하고, nginx를 거쳐 실제 격리 앱의 HTML 오류 응답을 검출·결함 저장·모형 수정·동일 검사 재실행·재생성 보존을 확인한다. 이 스크립트는 필수 CI `interview-runtime`에 포함되며 실제 DGX 모델 추론과 구분한다.
 
 ## 지원 한계
 
@@ -93,9 +93,9 @@ case당 최대40개, 전체300개 조작/관측·200개 시나리오·계획200K
 ```bash
 schema_probe=$(mktemp)
 docker compose -f infra/compose/compose.yaml exec -T -e PYTHONPATH=/app/src:/app/tests backend python - \
-  < backend/tests/verification_schema_probe.py > "$schema_probe"
+  < backend/tests/probes/verification_schema_probe.py > "$schema_probe"
 docker run --rm -i --pull never --network none --memory 2g --cpus 2 \
-  --mount "type=bind,src=$PWD/tests/e2e/verification_grammar_probe.py,dst=/probe.py,readonly" \
+  --mount "type=bind,src=$PWD/tests/e2e/verification/verification_grammar_probe.py,dst=/probe.py,readonly" \
   --entrypoint python3 vllm/vllm-openai@sha256:2a7cde230b59f3ce6cab33dd245ba6bee41aa87b38c9fe84f966ff24016813ce \
   /probe.py < "$schema_probe"
 rm "$schema_probe"
