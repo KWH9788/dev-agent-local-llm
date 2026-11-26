@@ -10,20 +10,25 @@ concurrency:
 jobs:
   decisions:
     name: decision-structure
-    runs-on: windows-latest
+    runs-on: ${{ vars.CI_RUNNER_MODE == 'dgx' && fromJSON('["self-hosted","Linux","ARM64","dev-agent-ci-dgx"]') || 'windows-latest' }}
     steps:
       - uses: actions/checkout@v4
-      - shell: powershell
+      - shell: ${{ vars.CI_RUNNER_MODE == 'dgx' && 'pwsh' || 'powershell' }}
         run: ./scripts/check-decisions.ps1
       - name: Verify team workflow behavior
-        shell: powershell
+        if: vars.CI_RUNNER_MODE != 'dgx'
+        shell: ${{ vars.CI_RUNNER_MODE == 'dgx' && 'pwsh' || 'powershell' }}
         run: ./scripts/test-team-workflow.ps1
+      - name: Record temporary Windows coverage gap
+        if: vars.CI_RUNNER_MODE == 'dgx'
+        shell: pwsh
+        run: Write-Warning 'Temporary DGX mode uses Linux PowerShell 7. Windows PowerShell 5.1 compatibility is unverified and must be rerun after hosted CI is restored.'
       - name: Verify team workflow behavior in PowerShell 7
         shell: pwsh
         run: ./scripts/test-team-workflow.ps1
   protection:
     name: main-protection
-    runs-on: windows-latest
+    runs-on: ${{ vars.CI_RUNNER_MODE == 'dgx' && fromJSON('["self-hosted","Linux","ARM64","dev-agent-ci-dgx"]') || 'windows-latest' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -36,19 +41,19 @@ jobs:
           private-key: ${{ secrets.PROTECTION_APP_PRIVATE_KEY }}
           permission-administration: read
       - name: Verify live protection with dedicated App
-        shell: powershell
+        shell: ${{ vars.CI_RUNNER_MODE == 'dgx' && 'pwsh' || 'powershell' }}
         env:
           GH_TOKEN: ${{ steps.protection-token.outputs.token }}
           TARGET_REPOSITORY: ${{ github.repository }}
         run: ./scripts/check-main-protection.ps1 -Repository $env:TARGET_REPOSITORY
   whitespace:
     name: whitespace
-    runs-on: windows-latest
+    runs-on: ${{ vars.CI_RUNNER_MODE == 'dgx' && fromJSON('["self-hosted","Linux","ARM64","dev-agent-ci-dgx"]') || 'windows-latest' }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - shell: powershell
+      - shell: ${{ vars.CI_RUNNER_MODE == 'dgx' && 'pwsh' || 'powershell' }}
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -57,9 +62,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   foundation:
     name: foundation-runtime
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER_MODE == 'dgx' && fromJSON('["self-hosted","Linux","ARM64","dev-agent-ci-dgx"]') || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
+      - name: Select bounded DGX test resources
+        if: vars.CI_RUNNER_MODE == 'dgx'
+        run: |
+          docker buildx inspect dev-agent-ci-dgx --bootstrap
+          printf '%s\n' 'BUILDX_BUILDER=dev-agent-ci-dgx' 'CI_SERVICE_CPUS=1.0' 'CI_SERVICE_MEMORY=1g' 'COMPOSE_PROJECT_NAME=${{ github.job }}-test-ci-${{ github.run_id }}-${{ github.run_attempt }}' >> "$GITHUB_ENV"
       - name: Build and verify services and database persistence
         run: |
           # Reproduce the restricted source directory permissions on Spark.
@@ -67,9 +77,14 @@ jobs:
           bash scripts/tests/test-foundation.sh
   interview:
     name: interview-runtime
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER_MODE == 'dgx' && fromJSON('["self-hosted","Linux","ARM64","dev-agent-ci-dgx"]') || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
+      - name: Select bounded DGX test resources
+        if: vars.CI_RUNNER_MODE == 'dgx'
+        run: |
+          docker buildx inspect dev-agent-ci-dgx --bootstrap
+          printf '%s\n' 'BUILDX_BUILDER=dev-agent-ci-dgx' 'CI_SERVICE_CPUS=1.0' 'CI_SERVICE_MEMORY=1g' 'COMPOSE_PROJECT_NAME=${{ github.job }}-test-ci-${{ github.run_id }}-${{ github.run_attempt }}' >> "$GITHUB_ENV"
       - name: Verify interview API, model policy and persistence
         run: |
           chmod 700 backend/src/dev_agent backend/tests
@@ -82,12 +97,12 @@ jobs:
     name: required-checks
     if: ${{ always() }}
     needs: [decisions, whitespace, foundation, interview, protection]
-    runs-on: windows-latest
+    runs-on: ${{ vars.CI_RUNNER_MODE == 'dgx' && fromJSON('["self-hosted","Linux","ARM64","dev-agent-ci-dgx"]') || 'windows-latest' }}
     permissions:
       contents: read
       checks: read
     steps:
-      - shell: powershell
+      - shell: ${{ vars.CI_RUNNER_MODE == 'dgx' && 'pwsh' || 'powershell' }}
         env:
           DECISIONS: ${{ needs.decisions.result }}
           WHITESPACE: ${{ needs.whitespace.result }}
@@ -102,7 +117,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Verify evidence with non-admin read-only token
-        shell: powershell
+        shell: ${{ vars.CI_RUNNER_MODE == 'dgx' && 'pwsh' || 'powershell' }}
         env:
           GH_TOKEN: ${{ github.token }}
           TARGET_REPOSITORY: ${{ github.repository }}

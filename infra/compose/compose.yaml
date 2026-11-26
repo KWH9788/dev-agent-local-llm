@@ -1,5 +1,8 @@
 x-service: &service
   restart: unless-stopped
+  # Temporary CI sets limits; ordinary development keeps Docker's default limits.
+  cpus: ${CI_SERVICE_CPUS:-0.0}
+  mem_limit: ${CI_SERVICE_MEMORY:-0}
   logging:
     driver: json-file
     options:
