@@ -14,7 +14,5 @@ while true; do
   run_id=$(timeout 15s "${command[@]}" next --wait </dev/null)
   if [[ -n "$run_id" ]]; then
     bash scripts/runtime/run-queued-generation.sh "$run_id" "$root/$run_id" || echo "Run $run_id failed; inspect its stored execution log" >&2
-  else
-    sleep 3
   fi
 done

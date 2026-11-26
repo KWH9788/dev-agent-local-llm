@@ -13,6 +13,8 @@ import urllib.error
 import urllib.request
 import zipfile
 
+from preview_wait import wait_closed
+
 base='http://127.0.0.1:'+os.environ.get('HTTP_PORT','18082')
 fixture=json.loads(Path(sys.argv[1]).read_text())
 submit_feedback = len(sys.argv) > 2 and sys.argv[2] == 'submit-feedback'
@@ -86,4 +88,5 @@ except subprocess.CalledProcessError as failure:
     raise
 finally:
     if not submitted:
-        request(path+f'/previews/{identifier}/stop',{});time.sleep(4)
+        request(path+f'/previews/{identifier}/stop',{})
+        wait_closed('http://127.0.0.1:'+os.environ.get('PREVIEW_PORT','18089'))

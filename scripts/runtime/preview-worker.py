@@ -191,8 +191,6 @@ def work(output,bind,port):
         if identifier:
             UUID(identifier)
             serve(identifier,output/identifier,bind,port)
-        else:
-            stop.wait(2)
 
 
 if __name__=='__main__':

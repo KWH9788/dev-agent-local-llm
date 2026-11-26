@@ -10,6 +10,7 @@ import urllib.error
 import urllib.request
 from uuid import uuid4
 import zipfile
+from preview_wait import wait_closed
 
 base='http://127.0.0.1:'+os.environ.get('HTTP_PORT','18082')
 preview='http://127.0.0.1:'+os.environ.get('PREVIEW_PORT','8089')
@@ -85,16 +86,7 @@ try:
     print('PASS: actual isolated preview, explicit synthetic confirmation, exact-code ZIP and unconfirmed denial')
 finally:
     request(path+f'/previews/{identifier}/stop',{})
-    time.sleep(4)
-def endpoint_closed():
-    try:
-        urllib.request.urlopen(preview,timeout=3)
-    except urllib.error.HTTPError:
-        return False
-    except (OSError,urllib.error.URLError):
-        return True
-    return False
-wait_until(endpoint_closed)
+    wait_closed(preview)
 # A new session starts a fresh application and browser state.
 second=str(uuid4())
 request(path+'/previews',{'request_id':second})
@@ -107,4 +99,4 @@ try:
         'dev-agent-browser:1.56.0','/probe.py'],check=True,timeout=90)
 finally:
     request(path+f'/previews/{second}/stop',{})
-    time.sleep(4)
+    wait_closed(preview)
