@@ -430,7 +430,7 @@ def main():
                 row = db.execute("""SELECT id FROM verification_session WHERE status IN ('queued','repair_queued')
                     ORDER BY created_at LIMIT 1""").fetchone()
                 return row["id"] if row else ""
-        print(poll(find, interval=3, wait=sys.argv[2:]==['--wait']))
+        print(poll(find, idle_seconds=9, wait=sys.argv[2:]==['--wait']))
         return
     session_id = UUID(sys.argv[2])
     if action in ("prepare-model", "hold-queued"):

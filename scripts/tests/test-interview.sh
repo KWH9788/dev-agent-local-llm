@@ -33,6 +33,9 @@ cleanup() {
 trap cleanup EXIT
 phase() { printf 'CI_PHASE %s %s\n' "$1" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >&2; }
 phase session-lifecycle
+docker run --rm --read-only --network none --cap-drop ALL --security-opt no-new-privileges \
+  --cpus 1 --memory 128m --pids-limit 64 --user "$(id -u):$(id -g)" -e PYTHONDONTWRITEBYTECODE=1 \
+  -v "$PWD/tests/e2e/delivery:/checks:ro" python:3.12-slim-bookworm@sha256:34386ef0cb081344d7ec1c103ba398e6e9f64e9ab3a1509accc92a4e24a07258 python /checks/test_preview_wait.py
 docker run --rm -v "$PWD:/source:ro" python:3.12-slim-bookworm@sha256:34386ef0cb081344d7ec1c103ba398e6e9f64e9ab3a1509accc92a4e24a07258 python /source/tests/e2e/session/development_session.py
 "${compose[@]}" config --quiet
 phase build-start

@@ -16,7 +16,5 @@ while true; do
     output=$(mktemp -d "$root/$session.XXXXXXXX")
     rmdir "$output"
     bash scripts/runtime/run-queued-verification.sh "$session" "$output" || echo "Verification $session held; inspect stored evidence" >&2
-  else
-    sleep 3
   fi
 done

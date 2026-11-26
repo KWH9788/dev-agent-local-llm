@@ -1,46 +1,58 @@
-"""Queue waits keep polling, stop on work and preserve failure signals."""
+"""Queue waits retain idle windows while finding new work promptly."""
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock,patch
 
 from dev_agent.shared.worker_poll import poll
 
 
 class WorkerPollTests(unittest.TestCase):
     @patch('dev_agent.shared.worker_poll.time.sleep')
-    def test_legacy_one_shot_never_waits(self, sleep):
+    def test_legacy_one_shot_never_waits(self,sleep):
         find=Mock(return_value='')
-        self.assertEqual(poll(find,interval=3),'')
+        self.assertEqual(poll(find,idle_seconds=9),'')
         find.assert_called_once_with()
         sleep.assert_not_called()
 
     @patch('dev_agent.shared.worker_poll.time.sleep')
-    def test_ready_work_returns_without_waiting(self, sleep):
+    def test_ready_work_returns_without_waiting(self,sleep):
         find=Mock(return_value='queued-id')
-        self.assertEqual(poll(find,interval=3,wait=True),'queued-id')
+        self.assertEqual(poll(find,idle_seconds=9,wait=True),'queued-id')
         find.assert_called_once_with()
         sleep.assert_not_called()
 
-    @patch('dev_agent.shared.worker_poll.time.sleep')
-    def test_new_work_returns_at_next_poll(self, sleep):
-        find=Mock(side_effect=['',None,'queued-id'])
-        self.assertEqual(poll(find,interval=3,wait=True),'queued-id')
-        self.assertEqual(find.call_count,3)
-        self.assertEqual([c.args for c in sleep.call_args_list],[(3,),(3,)])
+    def test_late_work_is_found_within_half_a_second(self):
+        clock=[0.0]
+        def sleep(delay):clock[0]+=delay
+        def find():return 'queued-id' if clock[0]>=1.2 else ''
+        with patch('dev_agent.shared.worker_poll.time.monotonic',side_effect=lambda:clock[0]), \
+             patch('dev_agent.shared.worker_poll.time.sleep',side_effect=sleep):
+            self.assertEqual(poll(find,idle_seconds=9,wait=True),'queued-id')
+        self.assertGreaterEqual(clock[0],1.2)
+        self.assertLessEqual(clock[0],1.7)
+
+    def test_empty_queue_keeps_both_idle_windows(self):
+        for budget in (6,9):
+            with self.subTest(budget=budget):
+                clock=[0.0]
+                def sleep(delay):clock[0]+=delay
+                with patch('dev_agent.shared.worker_poll.time.monotonic',side_effect=lambda:clock[0]), \
+                     patch('dev_agent.shared.worker_poll.time.sleep',side_effect=sleep):
+                    self.assertIsNone(poll(lambda:None,idle_seconds=budget,wait=True))
+                self.assertEqual(clock[0],budget)
+
+    def test_slow_queries_consume_the_wait_window(self):
+        clock=[0.0]
+        def sleep(delay):clock[0]+=delay
+        def find():clock[0]+=1;return None
+        with patch('dev_agent.shared.worker_poll.time.monotonic',side_effect=lambda:clock[0]), \
+             patch('dev_agent.shared.worker_poll.time.sleep',side_effect=sleep):
+            self.assertIsNone(poll(find,idle_seconds=9,wait=True))
+        self.assertLessEqual(clock[0],11)
 
     @patch('dev_agent.shared.worker_poll.time.sleep')
-    def test_empty_queue_is_bounded_for_both_intervals(self, sleep):
-        for interval in (2,3):
-            with self.subTest(interval=interval):
-                sleep.reset_mock()
-                find=Mock(return_value=None)
-                self.assertIsNone(poll(find,interval=interval,wait=True))
-                self.assertEqual(find.call_count,4)
-                self.assertEqual([c.args for c in sleep.call_args_list],[(interval,)]*3)
-
-    @patch('dev_agent.shared.worker_poll.time.sleep')
-    def test_errors_are_not_retried_or_hidden(self, sleep):
+    def test_errors_are_not_retried_or_hidden(self,sleep):
         find=Mock(side_effect=RuntimeError('database unavailable'))
         with self.assertRaisesRegex(RuntimeError,'database unavailable'):
-            poll(find,interval=3,wait=True)
+            poll(find,idle_seconds=9,wait=True)
         find.assert_called_once_with()
         sleep.assert_not_called()

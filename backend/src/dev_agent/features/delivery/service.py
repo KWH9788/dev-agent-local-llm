@@ -320,7 +320,7 @@ def worker(action, preview_id=None, token=None, data=None):
 def main():
     if sys.argv[1:] == ['next','--wait']:
         from dev_agent.shared.worker_poll import poll
-        result=poll(lambda:worker('next'),interval=2,wait=True)
+        result=poll(lambda:worker('next'),idle_seconds=6,wait=True)
     else:
         result=worker(sys.argv[1],UUID(sys.argv[2]) if len(sys.argv)>2 else None,
                       UUID(sys.argv[3]) if len(sys.argv)>3 else None,json.load(sys.stdin))

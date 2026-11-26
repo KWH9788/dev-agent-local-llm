@@ -164,7 +164,7 @@ def main():
                 recover(db)
                 row = db.execute("SELECT id FROM execution_run WHERE status='queued' ORDER BY created_at LIMIT 1").fetchone()
                 return row["id"] if row else ""
-        print(poll(find, interval=3, wait=sys.argv[2:]==['--wait']))
+        print(poll(find, idle_seconds=9, wait=sys.argv[2:]==['--wait']))
     elif action == "claim":
         print(json.dumps(claim(UUID(sys.argv[2])), default=str, ensure_ascii=False))
     elif action in ("progress", "finish"):
