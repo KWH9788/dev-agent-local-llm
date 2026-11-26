@@ -15,8 +15,7 @@ restricted=(--read-only --cap-drop ALL --security-opt no-new-privileges --pids-l
 extract=(docker run --rm -i --network none "${restricted[@]}"
   -v "$script_dir/extract-generated.py:/extract.py:ro" -v "$script_dir/../../backend/src/dev_agent/shared/artifacts.py:/artifacts.py:ro"
   -v "$output:/output" --entrypoint python "$python_image" /extract.py)
-runtime=$("${extract[@]}" --runtime < "$source_file")
-"${extract[@]}" --application < "$source_file"
+runtime=$("${extract[@]}" --prepare-application < "$source_file")
 case "$runtime" in
   python-3.12-stdlib) image=$python_image; executable=python; name=app.py ;;
   node-22-stdlib) image='node:22-bookworm-slim@sha256:c3de60bf2f9dd0ac6370e6117950ff62d6e339527e7472301c9c78a017978392'; executable=node; name=app.mjs ;;

@@ -8,17 +8,18 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from uuid import uuid4
 from unittest.mock import patch
 
-from fastapi import BackgroundTasks
-from dev_agent.features.generation import code_model
-from dev_agent.features.generation import service as generation
-from dev_agent.features.conversation import service as interview
-from dev_agent.models import model
-from dev_agent.features.requirements import service as requirements
-from tests.fixtures.verification_fixture import FILES, FIXED_FILES, IMPLEMENTATION, NODE_FILES, NODE_FIXED, NODE_IMPLEMENTATION, PLAN, content, contract_content
-from tests.fixtures.ui_fixture import attach
-
 base = sys.argv[1].rstrip("/") + "/api/projects"
 phase = sys.argv[2]
+
+if phase in ('serve','seed'):
+    from fastapi import BackgroundTasks
+    from dev_agent.features.generation import code_model
+    from dev_agent.features.generation import service as generation
+    from dev_agent.features.conversation import service as interview
+    from dev_agent.models import model
+    from dev_agent.features.requirements import service as requirements
+    from tests.fixtures.verification_fixture import FILES, FIXED_FILES, IMPLEMENTATION, NODE_FILES, NODE_FIXED, NODE_IMPLEMENTATION, PLAN, content, contract_content
+    from tests.fixtures.ui_fixture import attach
 
 
 def request(path="", body=None):

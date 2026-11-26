@@ -5,13 +5,7 @@ import sys
 import urllib.request
 from unittest.mock import patch
 from uuid import uuid4
-from fastapi import BackgroundTasks
-from dev_agent.features.generation import code_model
-from dev_agent.features.generation import service as generation
-from dev_agent.features.conversation import service as interview
-from dev_agent.models import model
-from dev_agent.features.requirements import service as requirements
-from tests.fixtures.verification_fixture import content,FIXED_FILES,IMPLEMENTATION,NODE_FIXED,NODE_IMPLEMENTATION
+
 
 base,action,runtime=sys.argv[1:4]
 def request(path,body=None):
@@ -19,6 +13,13 @@ def request(path,body=None):
     with urllib.request.urlopen(req,timeout=15) as response:return json.load(response)
 
 if action=='seed':
+    from fastapi import BackgroundTasks
+    from dev_agent.features.generation import code_model
+    from dev_agent.features.generation import service as generation
+    from dev_agent.features.conversation import service as interview
+    from dev_agent.models import model
+    from dev_agent.features.requirements import service as requirements
+    from tests.fixtures.verification_fixture import content,FIXED_FILES,IMPLEMENTATION,NODE_FIXED,NODE_IMPLEMENTATION
     project=interview.create_project(interview.ProjectInput(request_id=uuid4(),title='Execution repair integration '+runtime))['id']
     with patch.object(model,'generate',return_value='확인'):interview.send_turn(project,interview.TurnInput(request_id=uuid4(),content='합성 실행 실패 수정 검사'))
     from tests.fixtures.verification_fixture import contract_content

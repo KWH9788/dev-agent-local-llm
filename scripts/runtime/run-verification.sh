@@ -21,8 +21,8 @@ bundle=(docker run --rm -i --network none "${restricted[@]}"
   --mount "type=bind,src=$module_dir/shared/artifacts.py,dst=/artifacts.py,readonly"
   --mount "type=bind,src=$module_dir/features/verification/verification_plan.py,dst=/verification_plan.py,readonly"
   --mount "type=bind,src=$output,dst=/output" --entrypoint python "$backend_image" /bundle.py)
-runtime=$("${bundle[@]}" runtime < "$manifest")
-interface=$("${bundle[@]}" interface < "$manifest")
+"${bundle[@]}" prepare < "$manifest" > "$output/prepared.json"
+read -r runtime interface count < <(python3 -c 'import json,sys; p=json.load(sys.stdin); print(p["runtime"],p["interface"],p["count"])' < "$output/prepared.json")
 probe_image=$python_image
 probe_source=probe-verification.py
 budget=120
@@ -41,8 +41,6 @@ case "$runtime" in
 esac
 docker image inspect "$image" >/dev/null 2>&1 || docker pull "$image" >&2
 docker image inspect "$python_image" >/dev/null 2>&1 || docker pull "$python_image" >&2
-"${bundle[@]}" extract < "$manifest"
-count=$("${bundle[@]}" count < "$manifest")
 app=
 probe=
 cleanup() {
@@ -55,7 +53,11 @@ trap 'exit 130' INT TERM
 begin=$SECONDS
 for ((index=0; index<count; index++)); do
   (( SECONDS - begin < budget )) || { echo 'Independent verification exceeded its time budget' >&2; exit 124; }
-  "${bundle[@]}" case "$index" < "$manifest" > "$output/input.json"
+  python3 - "$output/prepared.json" "$index" <<'PYCASE' > "$output/input.json"
+import json,sys
+with open(sys.argv[1]) as source:
+    print(json.dumps(json.load(source)['cases'][int(sys.argv[2])],ensure_ascii=False))
+PYCASE
   app=$(docker create --network none "${restricted[@]}" -e PYTHONDONTWRITEBYTECODE=1 \
     --mount "type=bind,src=$output/application,dst=/app,readonly" --workdir /app \
     --entrypoint "$executable" "$image" "$name")

@@ -158,10 +158,13 @@ def update(run_id, token, stage, log, exit_code=None):
 def main():
     action = sys.argv[1]
     if action == "next":
-        with interview.connection() as db:
-            recover(db)
-            row = db.execute("SELECT id FROM execution_run WHERE status='queued' ORDER BY created_at LIMIT 1").fetchone()
-            print(row["id"] if row else "")
+        from dev_agent.shared.worker_poll import poll
+        def find():
+            with interview.connection() as db:
+                recover(db)
+                row = db.execute("SELECT id FROM execution_run WHERE status='queued' ORDER BY created_at LIMIT 1").fetchone()
+                return row["id"] if row else ""
+        print(poll(find, interval=3, wait=sys.argv[2:]==['--wait']))
     elif action == "claim":
         print(json.dumps(claim(UUID(sys.argv[2])), default=str, ensure_ascii=False))
     elif action in ("progress", "finish"):

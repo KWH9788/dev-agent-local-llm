@@ -24,8 +24,9 @@ if (not ids or len(ids) != len(requirements) or any(not isinstance(item, str) or
 hashes = {name: hashlib.sha256(text.encode("utf-8")).hexdigest() for name, text in files.items()}
 if result.get("files_sha256") != hashes:
     raise SystemExit("File content does not match the recorded hashes")
-application_only = len(sys.argv)>1 and sys.argv[1]=='--application'
-if len(sys.argv) > 1 and not application_only:
+prepare = len(sys.argv)>1 and sys.argv[1] in ('--prepare','--prepare-application')
+application_only = len(sys.argv)>1 and sys.argv[1] in ('--application','--prepare-application')
+if len(sys.argv) > 1 and not application_only and not prepare:
     if sys.argv[1] == "--runtime":
         print(runtime)
     elif sys.argv[1] == "--token":
@@ -42,6 +43,7 @@ for name, text in (application_files(files,runtime) if application_only else fil
     path.write_bytes(content)
     path.chmod(0o600)
 if application_only:
+    if prepare: print(runtime)
     raise SystemExit(0)
 metadata = {"check_id": str(uuid4()), "generation_id": result["id"], "project_id": result["project_id"],
             "document_id": result["document_id"], "document_version": result["document_version"],
@@ -52,3 +54,5 @@ metadata = {"check_id": str(uuid4()), "generation_id": result["id"], "project_id
 metadata_path = output / "metadata.json"
 metadata_path.write_text(json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8")
 metadata_path.chmod(0o600)
+
+if prepare: print(runtime)

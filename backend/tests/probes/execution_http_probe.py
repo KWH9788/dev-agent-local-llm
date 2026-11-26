@@ -6,14 +6,6 @@ import urllib.request
 from unittest.mock import patch
 from uuid import uuid4
 
-from fastapi import BackgroundTasks
-from dev_agent.features.generation import code_model
-from dev_agent.features.generation import service as generation
-from dev_agent.features.conversation import service as interview
-from dev_agent.models import model
-from dev_agent.features.requirements import service as requirements
-from tests.unit.test_approval import ready_content
-
 base, action, runtime = sys.argv[1:4]
 
 
@@ -25,6 +17,13 @@ def request(path, data=None):
 
 
 if action == "seed":
+    from fastapi import BackgroundTasks
+    from dev_agent.features.generation import code_model
+    from dev_agent.features.generation import service as generation
+    from dev_agent.features.conversation import service as interview
+    from dev_agent.models import model
+    from dev_agent.features.requirements import service as requirements
+    from tests.unit.test_approval import ready_content
     if runtime == "python-3.12-stdlib":
         files = {
             "app.py": "import http.server\nVALUE=42\nif __name__ == '__main__':\n http.server.HTTPServer(('127.0.0.1',8080),http.server.BaseHTTPRequestHandler).serve_forever()\n",

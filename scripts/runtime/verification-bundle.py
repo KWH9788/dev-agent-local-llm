@@ -21,25 +21,36 @@ if generation["status"] != "completed" or generation["files_sha256"] != {
 plan = validate_plan(manifest["plan"], generation["document"],generation['implementation'])
 if digest(plan) != manifest["plan_sha256"]:
     raise SystemExit("Verification plan hash mismatch")
+def prepared_case(case):
+    if plan['schema_version'] in (5,6):
+        from dev_agent.features.verification.browser_plan import concrete
+        return concrete(case)
+    return materialize_case(case,sampled=plan['schema_version']>=2)
+
+
+def extract_application():
+    for name,text in application_files(generation['files'],runtime).items():
+        path=Path('/output/application')/name
+        path.parent.mkdir(parents=True,exist_ok=True)
+        path.write_text(text,encoding='utf-8')
+
+
 action = sys.argv[1]
 if action == "runtime":
     print(runtime)
 elif action == 'interface':
     print('browser' if plan['schema_version'] in (5,6) else 'http')
+elif action == "prepare":
+    cases=[prepared_case(case) for case in plan['cases']]
+    extract_application()
+    print(json.dumps({'runtime':runtime,'interface':'browser' if plan['schema_version'] in (5,6) else 'http',
+                      'count':len(cases),'cases':cases},ensure_ascii=False))
 elif action == "extract":
-    for name,text in application_files(generation['files'],runtime).items():
-        path=Path('/output/application')/name
-        path.parent.mkdir(parents=True,exist_ok=True)
-        path.write_text(text,encoding='utf-8')
+    extract_application()
 elif action == "count":
     print(len(plan["cases"]))
 elif action == "case":
-    case=plan['cases'][int(sys.argv[2])]
-    if plan['schema_version'] in (5,6):
-        from dev_agent.features.verification.browser_plan import concrete
-        case=concrete(case)
-    else:case=materialize_case(case,sampled=plan['schema_version']>=2)
-    print(json.dumps(case,ensure_ascii=False))
+    print(json.dumps(prepared_case(plan['cases'][int(sys.argv[2])]),ensure_ascii=False))
 elif action == "evidence":
     output = Path("/output")
     observations = {"cases": [json.loads((output / f"case-{index}.json").read_text()) for index in range(len(plan["cases"]))]}

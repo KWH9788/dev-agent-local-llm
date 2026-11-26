@@ -53,7 +53,7 @@ with tempfile.TemporaryDirectory(prefix='model-lifecycle-test-') as scratch:
         for node in ('head','worker'):
             directory = root / (role+'-'+node)
             directory.mkdir()
-            service = {'image':IMAGE,'user':'10001:10001','read_only':True,'cap_drop':['ALL'],
+            service = {'init':True,'image':IMAGE,'user':'10001:10001','read_only':True,'cap_drop':['ALL'],
                 'mem_limit':'128m','cpus':0.5,
                 'volumes':[probe+':/probe.py:ro'], 'command':['python','/probe.py','serve',role]}
             if node == 'head':

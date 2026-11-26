@@ -423,11 +423,14 @@ def hold_queued(session_id):
 def main():
     action = sys.argv[1]
     if action == "next":
-        with interview.connection() as db:
-            recover(db)
-            row = db.execute("""SELECT id FROM verification_session WHERE status IN ('queued','repair_queued')
-                ORDER BY created_at LIMIT 1""").fetchone()
-            print(row["id"] if row else "")
+        from dev_agent.shared.worker_poll import poll
+        def find():
+            with interview.connection() as db:
+                recover(db)
+                row = db.execute("""SELECT id FROM verification_session WHERE status IN ('queued','repair_queued')
+                    ORDER BY created_at LIMIT 1""").fetchone()
+                return row["id"] if row else ""
+        print(poll(find, interval=3, wait=sys.argv[2:]==['--wait']))
         return
     session_id = UUID(sys.argv[2])
     if action in ("prepare-model", "hold-queued"):

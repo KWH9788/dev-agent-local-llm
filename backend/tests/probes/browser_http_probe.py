@@ -3,7 +3,6 @@ import json
 import sys
 import urllib.request
 from uuid import uuid4
-from tests.unit.test_browser_state import seed
 
 base=sys.argv[1].rstrip('/')+'/api/projects'
 phase=sys.argv[2]
@@ -15,6 +14,7 @@ def request(path,body=None):
 
 
 if phase in ('seed','seed-feedback'):
+    from tests.unit.test_browser_state import seed
     project,generation,_=seed(title='Synthetic preview feedback') if phase=='seed-feedback' else seed()
     session=str(uuid4())
     if phase=='seed':

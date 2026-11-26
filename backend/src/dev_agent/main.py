@@ -14,6 +14,7 @@ from dev_agent.models import model
 from dev_agent.models import model_runtime
 from dev_agent.features.requirements import service as requirements
 from dev_agent.features.verification import service as verification
+from dev_agent.shared.database import connect
 
 
 @asynccontextmanager
@@ -31,17 +32,6 @@ app.include_router(verification.router)
 app.include_router(delivery.router)
 started_at = datetime.now(timezone.utc).isoformat()
 started_clock = time.monotonic()
-
-
-def connect():
-    return psycopg.connect(
-        host=os.environ["PGHOST"],
-        dbname=os.environ["PGDATABASE"],
-        user=os.environ["PGUSER"],
-        password=os.environ["PGPASSWORD"],
-        connect_timeout=3,
-        options="-c statement_timeout=3000",
-    )
 
 
 @app.exception_handler(psycopg.Error)

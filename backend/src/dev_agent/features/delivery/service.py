@@ -318,5 +318,10 @@ def worker(action, preview_id=None, token=None, data=None):
 
 
 if __name__=='__main__':
-    print(json.dumps(worker(sys.argv[1],UUID(sys.argv[2]) if len(sys.argv)>2 else None,
-          UUID(sys.argv[3]) if len(sys.argv)>3 else None,json.load(sys.stdin)),default=str,ensure_ascii=False))
+    if sys.argv[1:] == ['next','--wait']:
+        from dev_agent.shared.worker_poll import poll
+        result=poll(lambda:worker('next'),interval=2,wait=True)
+    else:
+        result=worker(sys.argv[1],UUID(sys.argv[2]) if len(sys.argv)>2 else None,
+                      UUID(sys.argv[3]) if len(sys.argv)>3 else None,json.load(sys.stdin))
+    print(json.dumps(result,default=str,ensure_ascii=False))

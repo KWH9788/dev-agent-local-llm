@@ -6,7 +6,7 @@ umask 077
 root=$(python3 -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).resolve())' "$1")
 mkdir -p "$root"
 while true; do
-  session=$(timeout 15s docker compose -f infra/compose/compose.yaml exec -T --interactive=false backend python -m dev_agent.features.verification.service next)
+  session=$(timeout 15s docker compose -f infra/compose/compose.yaml exec -T --interactive=false backend python -m dev_agent.features.verification.service next --wait)
   if [[ -n "$session" ]]; then
     output=$(mktemp -d "$root/$session.XXXXXXXX")
     rmdir "$output"
