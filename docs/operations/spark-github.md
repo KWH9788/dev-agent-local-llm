@@ -174,6 +174,23 @@ nohup systemd-run --user --scope --unit=dev-agent-ci-runner \
   ./run.sh > ../runner-listener.log 2>&1 < /dev/null &
 ```
 
+### CI 시간 측정과 검증 범위
+
+목표는 이미지·의존성 캐시가 있는 일반 PR의 push→자동 병합 10분 이내다. 최초 다운로드/콜드 빌드는 별도로 기록한다. 현재 비교 가능한 서버 시각은 Actions 실행의 `created_at`부터 PR `mergedAt`까지이며, 정확한 push 시각과 같은 값으로 표시하지 않는다. job의 `started_at`~`completed_at` 합계는 실제 검사 시간이고, 배정 대기·작업 사이 공백·병합 지연은 전체 시간에 포함한다. 단계 로그는 실행기 시계 안에서 구간만 비교한다.
+
+2026-11-26 동일 DGX의 캐시 실행 생성→병합 실측:
+
+| 변경 | 전체 시간 |
+| --- | --- |
+| [기준 PR #50](https://github.com/KWH9788/dev-agent-local-llm/pull/50) | 21분 3초 |
+| [중복 준비 제거 #51](https://github.com/KWH9788/dev-agent-local-llm/pull/51) | 12분 47초 |
+| [명령 초기화 공유 #52](https://github.com/KWH9788/dev-agent-local-llm/pull/52) | 10분 25초 |
+| [완료 조건 대기 #53](https://github.com/KWH9788/dev-agent-local-llm/pull/53) | 10분 57초 |
+
+#53의 실제 job 합계는 9분 32초였지만 마지막 판정의 배정 대기 67초가 포함돼 전체 목표에는 미달했다. 대기를 제외해 10분 달성으로 처리하지 않는다. 외부 배정 지연 때문에 모든 PR의 10분 상한을 보장하지 못하며, 동일한 전체 검사로 한 번 더 측정한다.
+
+기능 검사는 생략하지 않았다. #53에서 상태/백엔드/대기 경계 172개·브라우저 정상/결함/불완전 관측 17개와 실행·수정·미리보기·납품·재시작·CPU 모형 모델 전환이 통과했다. 실제 모델 추론 품질·Windows PowerShell 5.1·8080 배포의 검증 범위와 구분한다. 세부 근거는 [준비 비용](../implementation/records/2026-11/2026-11-26-ci-runtime-reduction.md), [명령 재사용](../implementation/records/2026-11/2026-11-26-worker-command-reuse.md), [완료 조건 대기](../implementation/records/2026-11/2026-11-26-responsive-waits.md)에 있다.
+
 복구 절차:
 
 1. 계정 사용 한도/결제 문제가 해결된 사실을 확인하고 `gh variable delete CI_RUNNER_MODE --repo KWH9788/dev-agent-local-llm`으로 hosted 경로를 복원한다. 정해진 날짜만으로 자동 복구됐다고 판단하지 않는다.
