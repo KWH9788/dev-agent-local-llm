@@ -32,7 +32,7 @@
 
 [초기 기능 완성 계획](docs/planning/one-week-roadmap.md)에서 일차별 목표와 당시 실행 증거를 확인할 수 있습니다.
 
-[현재 로드맵](docs/planning/next-week-roadmap.md)에 따라 핵심 제품 흐름을 완성하고 외부 API 하나에 공식 문서 RAG를 적용해 효과를 기록합니다. 이후 RESTestBench를 참고해 별도의 HTTP 앱에서 로컬 검증 모델별 성능을 비교할 계획입니다.
+[현재 로드맵](docs/planning/next-week-roadmap.md)에 따라 A는 앱 생성·검증을, B는 공공데이터 API 하나의 공식 문서 RAG를 병행 개발합니다. 실제 앱의 CRUD와 새로고침 후 저장값 유지를 확인한 뒤 검색을 생성기에 연결하고, 같은 모델·요청에서 검색 사용 전후의 첫 실행 결과를 기록합니다. 이후 RESTestBench를 참고해 별도의 HTTP 앱에서 로컬 검증 모델별 성능을 비교할 계획입니다.
 
 ## 인터뷰 결정사항
 
