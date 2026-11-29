@@ -45,7 +45,10 @@ JS 모듈은 .js 확장자와 명시적 상대 경로로 참조한다. CDN·원�
 static/ 안에 하위 폴더를 둘 수 있다. 파일명은 영문·숫자·밑줄·하이픈·점만 쓰고
 절대 경로·상위 경로·숨김 파일은 쓰지 않는다. 정적 자산 최대20개, 각 파일 최대50000자,
 전체 UTF-8 파일 크기 최대500000바이트다. 서버는 static/ 외 파일을 HTTP로 공개하지 않는다.
-웹의 상태는 메모리만 사용한다. localStorage·기기 기능·외부 API는 아직 지원하지 않는다.
+브라우저 앱에서 승인된 새로고침 후 저장이 필요하면 implementation에 "storage":"localStorage"를 추가한다.
+앱의 브라우저 JavaScript가 JSON 데이터를 localStorage에 쓰고 시작할 때 읽는다. 데이터 손상·저장 실패는
+승인된 예외 동작에 맞게 처리한다. 저장하지 못한 변경을 저장된 것처럼 표시하지 않는다.
+필요 없는 경우 storage를 생략한다. HTTP 앱의 서버 상태는 메모리이며 기기 기능과 외부 API는 미지원이다.
 서버 공유 상태나 API 업무 규칙이 필요 없는 화면 세션의 상태는 브라우저 메모리로 관리할 수 있다.
 승인 기능에 불필요한 서버 왕복을 추가하지 않는다.
 browser-static은 Python 3.12 표준 라이브러리의 공통 정적 호스트를 시스템이 app.py로 제공한다.
@@ -149,10 +152,13 @@ def artifact_schema(runtime=None, interface=None):
                             | ({'static/index.html'} if kind!='http-api' else set()))
             source={'type':'array','minItems':1,'maxItems':4000,
                     'items':{'type':'string','maxLength':50000}}
+            properties={
+                'runtime':{'type':'string','const':name},'interface':{'type':'string','const':kind},
+                'reason':{'type':'string','minLength':1,'maxLength':4000}}
+            if kind!='http-api':
+                properties['storage']={'type':'string','const':'localStorage'}
             variants.append({'type':'object','properties':{
-                'implementation':{'type':'object','properties':{
-                    'runtime':{'type':'string','const':name},'interface':{'type':'string','const':kind},
-                    'reason':{'type':'string','minLength':1,'maxLength':4000}},
+                'implementation':{'type':'object','properties':properties,
                     'required':['runtime','reason','interface'],'additionalProperties':False},
                 'files':{'type':'object','properties':{key:source for key in required},
                     'required':required,'additionalProperties':source,'maxProperties':23}},
@@ -165,7 +171,7 @@ def artifact_schema(runtime=None, interface=None):
 REPAIR_PROMPT = PROMPT + """
 당신은 수정 담당 코드 에이전트다. 새 대화에서 승인 문서, 현재 파일, 실제 검증 결함만 받는다.
 결함의 expected와 승인 기준을 변경하지 않는다. 재현 절차와 실제 응답을 근거로 앱을 수정한다.
-기존 runtime과 승인 기준을 유지한다. 정상 파일을 불필요하게 다시 작성하지 않는다.
+기존 runtime, 저장 방식과 승인 기준을 유지한다. 정상 파일을 불필요하게 다시 작성하지 않는다.
 수정 응답 형식은 위 생성 형식과 다르게 {"changes":{"수정한 파일 경로":["소스의 줄"]}}다.
 바꿀 필요가 있는 파일만 전체 내용으로 반환한다. 바꾸지 않은 파일은 시스템이 그대로 유지한다.
 필요한 새 정적 자산도 changes에 넣을 수 있다. 파일을 삭제하거나 테스트 의미를 낮추지 않는다.

@@ -1,6 +1,7 @@
 """Approval-bound previews, human observations and reproducible delivery bundles."""
 import io
 import json
+import re
 import sys
 import zipfile
 from typing import Literal
@@ -30,6 +31,7 @@ def initialize(db):
         created_at timestamptz NOT NULL DEFAULT now())""")
     db.execute("""CREATE UNIQUE INDEX IF NOT EXISTS one_app_preview ON app_preview ((1))
         WHERE status IN ('queued','starting','ready')""")
+    db.execute('ALTER TABLE app_preview ADD COLUMN IF NOT EXISTS hostname text')
     db.execute("""CREATE TABLE IF NOT EXISTS delivery_approval (
         id uuid PRIMARY KEY, generation_id uuid NOT NULL REFERENCES code_generation(id) ON DELETE CASCADE,
         preview_id uuid NOT NULL REFERENCES app_preview(id) ON DELETE CASCADE,
@@ -267,9 +269,11 @@ def bundle(project_id: int, generation_id: UUID):
                     archive.writestr(name+'.json',json.dumps(value,default=str,ensure_ascii=False,indent=2))
                 runtime = source.get('implementation') or {'runtime':'python-3.12-stdlib'}
                 command = 'python app.py' if runtime['runtime']=='python-3.12-stdlib' else 'node app.mjs'
+                storage = ('브라우저 localStorage에 저장합니다. 같은 브라우저와 주소에서 새로고침해도 유지됩니다.\n'
+                           if runtime.get('storage')=='localStorage' else '메모리 저장은 앱 종료 시 사라집니다.\n')
                 archive.writestr('START-HERE.txt',f'앱 폴더: app\n실행: cd app && {command}\n주소: http://127.0.0.1:8080\n'
                                  'Python 3.12 또는 Node 22가 필요합니다. 외부 패키지는 필요하지 않습니다.\n'
-                                 '메모리 저장은 앱 종료 시 사라집니다. 실제 테스트·확인 기록은 JSON을 참고하세요.\n')
+                                 f'{storage}실제 테스트·확인 기록은 JSON을 참고하세요.\n')
             return Response(output.getvalue(),media_type='application/zip',headers={
                 'Content-Disposition':f'attachment; filename="app-{generation_id}.zip"'})
         finally:
@@ -309,7 +313,14 @@ def worker(action, preview_id=None, token=None, data=None):
             port=data['port']
             if type(port) is not int or not 1024<=port<=65535:
                 raise ValueError('Invalid preview port')
-            db.execute("UPDATE app_preview SET status='ready',port=%s,heartbeat=now() WHERE id=%s",(port,preview_id))
+            hostname=data.get('hostname')
+            if (source['implementation'] or {}).get('storage')=='localStorage':
+                if not isinstance(hostname,str) or not re.fullmatch(r'preview-[0-9a-f]{32}\.localhost',hostname):
+                    raise ValueError('Browser storage needs an isolated preview hostname')
+            elif hostname is not None:
+                raise ValueError('Unexpected preview hostname')
+            db.execute("UPDATE app_preview SET status='ready',port=%s,hostname=%s,heartbeat=now() WHERE id=%s",
+                       (port,hostname,preview_id))
         elif action == 'observed':
             db.execute('UPDATE app_preview SET requests=requests+1 WHERE id=%s',(preview_id,))
         elif action == 'failed':

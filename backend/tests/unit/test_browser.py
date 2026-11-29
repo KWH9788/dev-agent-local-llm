@@ -11,6 +11,7 @@ from dev_agent.features.generation import code_model
 from dev_agent.models import model
 from dev_agent.features.verification import verification_plan
 from tests.fixtures.browser_fixture import PLAN,IMPLEMENTATION,document,proposal,review
+from tests.fixtures import browser_storage_fixture
 
 PNG=base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZlS8AAAAASUVORK5CYII=')
 
@@ -23,6 +24,22 @@ def observations(plan=PLAN):
 
 
 class BrowserPlanTests(unittest.TestCase):
+    def test_storage_operations_require_capability_and_bounded_actions(self):
+        plan=browser_storage_fixture.plan()
+        approved=browser_storage_fixture.document()
+        implementation=browser_storage_fixture.STORAGE_IMPLEMENTATION
+        self.assertEqual(verification_plan.validate(plan,approved,implementation),plan)
+        with self.assertRaisesRegex(ValueError,'localStorage generation'):
+            verification_plan.validate(plan,approved,IMPLEMENTATION)
+        broken=copy.deepcopy(plan)
+        broken['cases'][2]['steps'][4]=copy.deepcopy(broken['cases'][2]['steps'][5])
+        with self.assertRaisesRegex(ValueError,'followed by reload'):
+            verification_plan.validate(broken,approved,implementation)
+        broken=copy.deepcopy(plan)
+        broken['cases'][0]['steps'][10]['url']='http://127.0.0.1:8080/other'
+        with self.assertRaises(ValueError):
+            verification_plan.validate(broken,approved,implementation)
+
     def test_empty_and_multiple_sets_are_complete_count_observations(self):
         plan=copy.deepcopy(PLAN)
         plan['cases'][0]['steps'][0].update(property='count',value=1)

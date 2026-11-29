@@ -20,7 +20,7 @@ role/text/name은 exact 이름으로 찾는다. 같은 대상을 여럿 찾는 �
 일반 버튼은 role=button으로 찾고 버튼 글자 상태는 text/visible로 확인한다.
 버튼 target의 bind를 명시한다. 초기 화면에 있는 버튼은 bind="initial"과 초기 name을 사용한다.
 나중에 생기거나 교체되는 버튼은 bind=null이며 해당 시점의 현재 name으로 찾는다.
-이 옵션은 시나리오 시작 시 exact role/name으로 찾은 단일 DOM 버튼을 보관한다. 모든 시점에 초기 name을
+이 옵션은 문서를 열거나 새로고침할 때 exact role/name으로 찾은 단일 DOM 버튼을 보관한다. 모든 시점에 초기 name을
 그대로 사용하며 이후 표시 글자는 expect text로 검사한다. 나중에 생기거나 교체되는 요소에는 쓰지 않는다.
 동작이 전환된다는 이유만으로 승인된 버튼을 switch/checkbox 역할로 추측하지 않는다.
 승인본이 버튼으로 설명한 조작은 위 연결 규칙의 button 대상을 사용한다.
@@ -28,8 +28,9 @@ checked는 checkbox/radio/switch 등 체크 가능한 역할의 상태이며 일
 value는 입력·선택 컨트롤 값이고 제목·안내·출력 숫자의 표시 내용은 text로 확인한다.
 승인본이 접근 가능한 이름만 지정하고 HTML 역할을 지정하지 않았다면 by=label로 찾는다.
 문단·generic 등 이름을 가질 수 없는 구조 역할에는 name을 붙이지 않는다. DOM 태그·역할을 추측하지 않는다.
-op는 click/check/uncheck(target), fill/select/press(target,value), expect(target,property,value),
-http(request)만 허용한다. 임의 JS·CSS 선택자·셸·외부 URL은 실행할 수 없다.
+기본 op는 click/check/uncheck(target), fill/select/press(target,value), expect(target,property,value),
+http(request), reload다. {"op":"reload"}는 현재 페이지를 같은 브라우저에서 실제로 새로고침한다.
+승인된 유지·초기화 동작은 조작 후 reload를 실행하고 화면 값으로 판별한다. 임의 JS·CSS 선택자·셸·외부 URL은 실행할 수 없다.
 expect property는 text/value/visible/enabled/checked/count다. text/value의 값은 문자열,
 by=text로 text를 검사할 때는 target.value에 기대 문자열을 한 번만 쓰고 step의 value는 생략한다.
 시스템이 같은 문자열을 명시적 text 기대값으로 펼친다. 이름이 바뀐 대상을 과거 text로
@@ -115,8 +116,19 @@ ui_interface가 있으면 같은 생성본의 격리 화면에서 수집한 기�
 '''
 
 
-def generate(document,audit=None,ui_interface=None):
-    protocol=verification_plan.digest([PROMPT,REVIEW,INTERFACE])
+STORAGE='''
+이 생성본은 localStorage를 사용한다. 승인된 손상 예외에서는 화면에서 데이터를 저장한 다음
+{"op":"corrupt_storage"}, {"op":"reload"} 순서로 실행한다. 기존 JSON 값만 손상시키며 키나 값을 지정하지 않는다.
+승인된 저장 실패 예외에서는 {"op":"block_storage_writes"} 후 저장을 시도한다. 그 시나리오의 setItem 쓰기가 거부된다.
+두 동작은 준비 단계다. 승인된 예외 표시와 기존 데이터 상태는 실제 화면으로 확인한다.
+새로고침 뒤 유지·복구가 승인됐으면 reload와 그 뒤의 관측이 모두 있어야 한다.
+'''
+
+
+def generate(document,audit=None,ui_interface=None,allow_storage=False):
+    proposal_prompt=PROMPT+STORAGE if allow_storage else PROMPT
+    review_prompt=REVIEW+STORAGE if allow_storage else REVIEW
+    protocol=verification_plan.digest([proposal_prompt,review_prompt,INTERFACE])
     def request(stage,prompt,payload,schema):
         begin=time.monotonic()
         if ui_interface is not None:
@@ -129,6 +141,13 @@ def generate(document,audit=None,ui_interface=None):
     cases=[]
     schema=browser_plan.Case.model_json_schema()
     definitions=schema.pop('$defs')
+    if not allow_storage:
+        items=schema['properties']['steps']['items']
+        storage_reference='#/$defs/StorageAction'
+        items['oneOf'].remove({'$ref':storage_reference})
+        for action in browser_plan.STORAGE_ACTIONS:
+            del items['discriminator']['mapping'][action]
+        del definitions['StorageAction']
     definitions['ButtonTarget']['required'].append('bind')
     initial_names=initial_button_names(ui_interface) if ui_interface is not None else None
     if initial_names is not None:
@@ -206,7 +225,7 @@ def generate(document,audit=None,ui_interface=None):
             output={'$defs':definitions,'anyOf':[focused,error_schema]}
             feedback=None
             for attempt in range(2):
-                answer=request('proposal',PROMPT,{'document':focused_document,'scenario_id':identifier,
+                answer=request('proposal',proposal_prompt,{'document':focused_document,'scenario_id':identifier,
                     'scenario':scenario,'approved_procedures':approved_procedures,'previous_proposal':feedback},output)
                 if set(answer)=={'error'} and isinstance(answer['error'],str):
                     raise model.ModelError('unsupported_browser_verification: '+answer['error'][:2000])
@@ -218,8 +237,8 @@ def generate(document,audit=None,ui_interface=None):
                             if target.get('bind')=='initial' and target['name'] not in initial_names:
                                 raise ValueError('Initial button name is not in the executed initial interface; use an observed initial name or a current lookup')
                     partial={'content':{'requirements':[{'id':scenario['requirement_id'],'scenarios':[scenario]}]}}
-                    browser_plan.validate({'schema_version':6,'cases':[{**case,'id':scenario['requirement_id']+':1'}]},partial)
-                    review=request('review',REVIEW,{'document':focused_document,'scenario_id':identifier,
+                    browser_plan.validate({'schema_version':6,'cases':[{**case,'id':scenario['requirement_id']+':1'}]},partial,allow_storage=allow_storage)
+                    review=request('review',review_prompt,{'document':focused_document,'scenario_id':identifier,
                         'scenario':scenario,'approved_procedures':approved_procedures,
                         'approved_expected_conditions':expected_conditions(scenario),'case':review_case(answer)},review_schema(answer,scenario))
                     validate_review(review,answer,scenario)
@@ -232,7 +251,7 @@ def generate(document,audit=None,ui_interface=None):
                     continue
                 cases.append(case)
                 break
-        return browser_plan.validate({'schema_version':6,'cases':cases},document)
+        return browser_plan.validate({'schema_version':6,'cases':cases},document,allow_storage=allow_storage)
     except ValueError as error:
         raise model.ModelError('invalid_browser_plan: '+str(error)[:2000]) from None
 

@@ -10,6 +10,15 @@ from playwright.sync_api import sync_playwright, Error
 from http_probe import observe
 
 
+BLOCK_STORAGE_WRITES="""(() => {
+    const original = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+        if (this === window.localStorage) throw new DOMException('Storage write blocked by test', 'QuotaExceededError');
+        return Reflect.apply(original, this, [key, value]);
+    };
+})()"""
+
+
 def target(page,spec):
     if spec['by']=='role':
         args={'exact':True}
@@ -77,18 +86,37 @@ def main():
         try:
             try:page.goto('http://127.0.0.1:8080',timeout=20000)
             except Error as error:errors.append(str(error)[:1000])
-            bound={}
+            initial_specs={}
             for step in case['steps']:
                 spec=step.get('target',{})
                 if spec.get('bind')=='initial':
                     key=json.dumps(spec,sort_keys=True)
-                    if key not in bound:bound[key]=InitialButton(page,spec)
+                    initial_specs[key]=spec
+            bound={key:InitialButton(page,spec) for key,spec in initial_specs.items()}
             for step in case['steps']:
                 row={'op':step['op'],'actual':None,'error':'','count':None,'box':None}
                 locator=None
                 try:
                     op=step['op']
                     if op=='http':row['actual']=observe(step['request'])
+                    elif op=='reload':
+                        response=page.reload(timeout=20000)
+                        if response is None or urlsplit(response.url).netloc!='127.0.0.1:8080':
+                            raise ValueError('Reload did not reach the isolated app')
+                        row['actual']=response.status
+                        bound={key:InitialButton(page,spec) for key,spec in initial_specs.items()}
+                    elif op=='corrupt_storage':
+                        row['actual']=page.evaluate("""() => {
+                            const store = window.localStorage;
+                            const count = store.length;
+                            if (count < 1 || count > 1000) throw new Error('Expected bounded stored data before corruption');
+                            const keys = Array.from({length: count}, (_, i) => store.key(i));
+                            for (const key of keys) store.setItem(key, '{');
+                            return count;
+                        }""")
+                    elif op=='block_storage_writes':
+                        page.add_init_script(BLOCK_STORAGE_WRITES)
+                        page.evaluate(BLOCK_STORAGE_WRITES)
                     else:
                         spec=step['target']
                         locator=bound[json.dumps(spec,sort_keys=True)] if spec.get('bind')=='initial' else target(page,spec)

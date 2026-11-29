@@ -126,7 +126,17 @@ class Http(Strict):
     request: HttpStep
 
 
-Operation=Annotated[Click | Fill | Select | Press | Expect | Http,Field(discriminator='op')]
+class Reload(Strict):
+    op: Literal['reload']
+
+
+class StorageAction(Strict):
+    op: Literal['corrupt_storage','block_storage_writes']
+
+
+STORAGE_ACTIONS=frozenset(('corrupt_storage','block_storage_writes'))
+PAGE_ACTIONS=STORAGE_ACTIONS|{'reload'}
+Operation=Annotated[Click | Fill | Select | Press | Expect | Http | Reload | StorageAction,Field(discriminator='op')]
 
 
 class Coverage(Strict):
@@ -165,7 +175,7 @@ def concrete(case):
     return value
 
 
-def validate(payload,document):
+def validate(payload,document,allow_storage=False):
     plan=Plan.model_validate(payload).model_dump(by_alias=True)
     plan['cases']=[case_dict(case) for case in plan['cases']]
     source=scenarios(document)
@@ -177,6 +187,13 @@ def validate(payload,document):
     for case in plan['cases']:
         if plan['schema_version']==5 and any(s.get('target',{}).get('bind') for s in case['steps']):
             raise ValueError('Initial button binding requires browser plan version 6')
+        if plan['schema_version']==5 and any(s['op'] in PAGE_ACTIONS for s in case['steps']):
+            raise ValueError('Page operations require browser plan version 6')
+        if not allow_storage and any(step['op'] in STORAGE_ACTIONS for step in case['steps']):
+            raise ValueError('Storage setup requires a browser localStorage generation')
+        for index,step in enumerate(case['steps']):
+            if step['op']=='corrupt_storage' and (index+1==len(case['steps']) or case['steps'][index+1]['op']!='reload'):
+                raise ValueError('Storage corruption must be followed by reload')
         if plan['schema_version']==6:
             for step in case['steps']:
                 if (step['op']=='expect' and step['property']=='text' and step['target']['by']=='text'
@@ -250,7 +267,17 @@ def evaluate(plan,evidence):
                 raise ValueError('Invalid observed target position')
             match=not actual['error']
             visible_box=box is not None and box['width']>0 and box['height']>0
-            if step['op']=='http':
+            if step['op'] in PAGE_ACTIONS:
+                if actual['count'] is not None or box is not None:
+                    raise ValueError('Page operations cannot report element coordinates')
+                observed=actual['actual']
+                if step['op']=='reload':
+                    match=match and type(observed) is int and 200<=observed<300
+                elif step['op']=='corrupt_storage':
+                    match=match and type(observed) is int and 1<=observed<=1000
+                else:
+                    match=match and observed is None
+            elif step['op']=='http':
                 http_plan={'schema_version':1,'cases':[{'id':case['id'],'steps':[step['request']]}]}
                 http_evidence={'cases':[{'id':case['id'],'responses':[actual['actual']]}]}
                 match=match and verification_plan.evaluate(http_plan,http_evidence)[0]['passed']

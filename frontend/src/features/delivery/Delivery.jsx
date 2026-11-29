@@ -38,6 +38,7 @@ export default function Delivery({ projectId, generation, available, disabled, o
   useEffect(() => { load(); const timer = setInterval(load, 2500); return () => clearInterval(timer); }, [load]);
   useEffect(() => { setChecked({}); setNotes({}); setConfirmed(false); }, [generation.id, state?.verification_id]);
   const preview = state?.previews.find(row => ['queued', 'starting', 'ready'].includes(row.status));
+  const browserStorage = generation.implementation?.storage === 'localStorage';
   const feedback = state?.feedback ?? [];
   const feedbackPending = feedback.some(row => ['queued', 'running', 'repair_queued', 'repairing'].includes(row.verification_status));
   const ids = Object.keys(state?.scenarios ?? {});
@@ -48,6 +49,7 @@ export default function Delivery({ projectId, generation, available, disabled, o
     finally { setBusy(false); }
   }
   function url() {
+    if (preview.hostname) return `http://${preview.hostname}:${preview.port}/`;
     const value = new URL(window.location.href);
     value.port = String(preview.port); value.pathname = '/'; value.search = ''; value.hash = '';
     return value.href;
@@ -69,11 +71,15 @@ export default function Delivery({ projectId, generation, available, disabled, o
   }
   return <section id={`delivery-${generation.id}`} aria-label="직접 확인과 결과물">
     <h4>앱 직접 확인·결과물 받기</h4>
-    <p className="muted">생성된 HTML·CSS·JS 화면 또는 HTTP API를 새 탭에서 직접 확인합니다. UI 입력·클릭·표시 상태는 독립 브라우저 검사로 확인합니다. 브라우저 저장·외부 API·WebSocket은 후속 범위이며 메모리 데이터는 미리보기 종료 시 사라집니다.</p>
+    <p className="muted">{browserStorage
+      ? '이 미리보기의 브라우저 저장값은 새로고침해도 유지됩니다. 새 미리보기는 별도 저장 공간을 사용합니다.'
+      : '앱을 새 탭에서 직접 확인합니다. 메모리 데이터는 미리보기 종료 시 사라집니다.'}</p>
     <button type="button" disabled={!available || disabled || busy || !!preview} onClick={() => act('/previews', { request_id: newRequestId() })}>미리보기 시작</button>
     {preview && <>
       <p role="status">{preview.status === 'ready' ? '미리보기 준비됨' : '미리보기 준비 중…'}</p>
       {preview.status === 'ready' && <a href={url()} target="_blank" rel="noopener noreferrer">새 화면에서 앱 열기</a>}
+      {preview.status === 'ready' && preview.hostname && !['localhost', '127.0.0.1'].includes(window.location.hostname)
+        && <p>원격 호스트에서는 이 브라우저의 로컬 포트 {preview.port}을 미리보기 호스트의 같은 포트로 전달해야 합니다.</p>}
       <button type="button" disabled={busy} onClick={() => act(`/previews/${preview.id}/stop`, {})}>미리보기 종료</button>
       {preview.status === 'ready' && available && <form onSubmit={submitFeedback}>
         <h5>미리보기 개선 요청</h5>

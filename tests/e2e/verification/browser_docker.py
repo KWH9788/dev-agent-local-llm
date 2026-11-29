@@ -21,6 +21,8 @@ cases += [('python-3.12-stdlib','dynamic-control',set()),
           ('python-3.12-stdlib','selection-fixed',set()),('python-3.12-stdlib','selection-broken',{'REQ-001:1'})]
 cases += [('python-3.12-stdlib','unreadable-property',{'REQ-001:1'}),
           ('python-3.12-stdlib','uneditable-control',{'REQ-001:1','REQ-001:2'})]
+cases += [('python-3.12-stdlib','storage-fixed',set()),
+          ('python-3.12-stdlib','storage-volatile',{'REQ-001:1','REQ-001:3','REQ-001:4'})]
 if os.environ.get('BROWSER_TEST_VARIANT'):
     cases=[c for c in cases if c[1]==os.environ['BROWSER_TEST_VARIANT']]
     assert cases,'Unknown internal browser test variant'
@@ -62,6 +64,7 @@ for index,(runtime,variant,expected_failures) in enumerate(cases):
     incomplete={r['id'] for r in results if r['incomplete_steps']}
     expected_incomplete=expected_failures if variant in ('missing-control','bound-replaced','bound-ambiguous',
         'unreadable-property','uneditable-control') else set()
+    if variant=='storage-volatile':expected_incomplete={'REQ-001:3'}
     assert incomplete==expected_incomplete,(variant,incomplete,expected_incomplete)
     assert all(r['screenshot']['sha256'] for r in results)
     assert any(s['box'] for r in results for s in r['responses'])

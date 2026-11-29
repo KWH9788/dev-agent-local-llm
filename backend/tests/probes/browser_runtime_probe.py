@@ -8,13 +8,20 @@ from uuid import uuid4
 from dev_agent.features.verification import browser_model
 from dev_agent.features.verification import verification_plan
 from tests.fixtures.browser_fixture import PLAN,IMPLEMENTATION,document,files,value,proposal
+from tests.fixtures import browser_storage_fixture
 from tests.fixtures.ui_fixture import attach
 from tests.fixtures.verification_fixture import NODE_FIXED,NODE_IMPLEMENTATION
 
 
 def manifest(runtime,variant):
+    if variant in ('storage-fixed','storage-volatile'):
+        source=browser_storage_fixture.files()
+        if variant=='storage-volatile':
+            source['static/main.js']=source['static/main.js'].replace(
+                "localStorage.setItem('browser-list', JSON.stringify(next));", 'JSON.stringify(next);')
+        return bundle(browser_storage_fixture.document(),browser_storage_fixture.plan(),
+                      source,browser_storage_fixture.STORAGE_IMPLEMENTATION)
     doc=document();plan=copy.deepcopy(PLAN)
-    doc.update(document_id=str(uuid4()),version=1)
     source=files()
     implementation=IMPLEMENTATION
     if runtime=='node-22-stdlib':
@@ -93,6 +100,11 @@ def manifest(runtime,variant):
     elif variant=='missing-control':source['static/index.html']=source['static/index.html'].replace('>Reset</button>','>Gone</button>')
     elif variant!='fixed':raise ValueError('Unknown internal defect variant')
     source['static/js/main.js']=js
+    return bundle(doc,plan,source,implementation)
+
+
+def bundle(doc,plan,source,implementation):
+    doc.update(document_id=str(uuid4()),version=1)
     plan=verification_plan.validate(plan,doc,implementation)
     return {'generation':{'id':str(uuid4()),'status':'completed','files':source,'implementation':implementation,
             'document':doc,'document_id':doc['document_id'],'document_version':doc['version'],
