@@ -98,6 +98,12 @@ phase preview-feedback-repair
 python3 tests/e2e/delivery/browser_delivery.py "$scratch/browser-feedback.json" submit-feedback
 wait_probe "${compose[@]}" exec -T backend python tests/probes/browser_http_probe.py http://frontend feedback < "$scratch/browser-feedback.json"
 python3 tests/e2e/delivery/browser_delivery.py "$scratch/browser-feedback.json"
+phase browser-storage-preview
+storage_projects=$("${compose[@]}" exec -T backend python tests/probes/browser_storage_probe.py)
+docker run --rm --init --user "$(id -u):$(id -g)" --network host --cap-drop ALL --security-opt no-new-privileges \
+  --shm-size 256m --pids-limit 256 --memory 1g --cpus 1 -e HOME=/tmp -e "PRODUCT_URL=http://127.0.0.1:$HTTP_PORT" \
+  -e "STORAGE_PROJECTS=$storage_projects" -v "$PWD/tests/e2e/delivery/browser_storage_preview.py:/probe.py:ro" \
+  dev-agent-browser:1.56.0 /probe.py
 phase browser-discrimination
 python3 tests/e2e/verification/bundle_docker.py
 python3 tests/e2e/verification/browser_docker.py

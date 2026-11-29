@@ -22,12 +22,16 @@ RUNTIMES = {
 def validate(files, implementation):
     runtime = "python-3.12-stdlib"
     if implementation is not None:
-        if (not isinstance(implementation, dict) or set(implementation) not in ({"runtime", "reason"},{'runtime','reason','interface'})
+        if (not isinstance(implementation, dict) or set(implementation) not in (
+                {"runtime", "reason"}, {"runtime", "reason", "interface"}, {"runtime", "reason", "interface", "storage"})
                 or not isinstance(implementation["reason"], str)
                 or not 1 <= len(implementation["reason"].strip()) <= 4000):
             raise ValueError("Invalid implementation decision")
         if 'interface' in implementation and implementation['interface'] not in ('browser-ui','browser-static','http-api'):
             raise ValueError('Unsupported application interface')
+        if 'storage' in implementation and (implementation['storage'] != 'localStorage'
+                or implementation['interface'] not in ('browser-static', 'browser-ui')):
+            raise ValueError('Browser localStorage requires a browser application')
         runtime = implementation["runtime"]
     if not isinstance(runtime, str) or runtime not in RUNTIMES:
         raise ValueError("Unsupported runtime")

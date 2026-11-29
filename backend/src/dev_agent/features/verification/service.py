@@ -278,6 +278,8 @@ def prepare(session_id, token, ui_snapshot=None):
         if snapshot is not None:
             audit({'stage':'interface','payload':snapshot})
         options={'ui_interface':browser_interface.model_context(snapshot)} if snapshot is not None else {}
+        if (source['implementation'] or {}).get('storage')=='localStorage':
+            options['allow_storage']=True
         plan = verification_model.generate(source["document"],interface=interface,audit=audit,**options) if interface in ('browser-ui','browser-static') else verification_model.generate(source['document'])
     plan = verification_plan.validate(plan, source["document"],source['implementation'])
     assessment = (preview_feedback.assess(feedback, source["document"], plan)

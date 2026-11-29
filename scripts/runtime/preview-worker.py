@@ -5,12 +5,13 @@ import ipaddress
 import json
 import os
 from pathlib import Path
+import re
 import signal
 import subprocess
 import sys
 import threading
 import time
-from uuid import UUID
+from uuid import UUID, uuid4
 
 ROOT=Path(__file__).resolve().parents[2]
 PYTHON='python:3.12-slim-bookworm@sha256:34386ef0cb081344d7ec1c103ba398e6e9f64e9ab3a1509accc92a4e24a07258'
@@ -52,6 +53,9 @@ def serve(identifier, output, bind, port):
     if not artifact:
         return
     token=artifact['preview']['token']
+    storage=(artifact.get('implementation') or {}).get('storage')=='localStorage'
+    hostname=f'preview-{uuid4().hex}.localhost' if storage else None
+    expected_host=f'{hostname}:{port}' if hostname else None
     app=observer=None
     server=None
     active=threading.Event()
@@ -99,11 +103,16 @@ def serve(identifier, output, bind, port):
         class Handler(BaseHTTPRequestHandler):
             def do_request(self):
                 nonlocal pending_observations
+                host=self.headers.get('Host','').lower()
+                if (expected_host and host!=expected_host) or (not expected_host and re.fullmatch(
+                        r'preview-[0-9a-f]{32}\.localhost',host.split(':',1)[0].rstrip('.'))):
+                    self.send_error(421)
+                    return
                 if not active.is_set() or not slots.acquire(timeout=8):
                     self.send_error(503)
                     return
                 try:
-                    if self.command=='OPTIONS' and self.headers.get('Origin')=='null' and self.headers.get('Access-Control-Request-Method'):
+                    if not storage and self.command=='OPTIONS' and self.headers.get('Origin')=='null' and self.headers.get('Access-Control-Request-Method'):
                         self.send_response(204)
                         self.send_header('Access-Control-Allow-Origin','null')
                         self.send_header('Access-Control-Allow-Methods','GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS')
@@ -124,10 +133,14 @@ def serve(identifier, output, bind, port):
                     self.send_header('Content-Type',value['content_type'])
                     self.send_header('Content-Length',str(len(raw)))
                     self.send_header('Cache-Control','no-store')
-                    self.send_header('Access-Control-Allow-Origin','null')
+                    if not storage:
+                        self.send_header('Access-Control-Allow-Origin','null')
                     self.send_header('X-Content-Type-Options','nosniff')
-                    # Separate origin and opaque document: customer scripts cannot access the development app.
-                    self.send_header('Content-Security-Policy',"sandbox allow-scripts allow-forms; default-src 'none'; script-src 'unsafe-inline' 'self'; style-src 'unsafe-inline' 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'")
+                    sandbox='sandbox allow-scripts allow-forms'
+                    if storage:
+                        sandbox+=' allow-same-origin'
+                        self.send_header('Origin-Agent-Cluster','?1')
+                    self.send_header('Content-Security-Policy',sandbox+"; default-src 'none'; script-src 'unsafe-inline' 'self'; style-src 'unsafe-inline' 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; worker-src 'none'; frame-ancestors 'none'")
                     self.end_headers()
                     if self.command!='HEAD':
                         self.wfile.write(raw)
@@ -141,12 +154,12 @@ def serve(identifier, output, bind, port):
             def log_message(self,*args):
                 pass
 
-        server=ThreadingHTTPServer((bind,port),Handler)
+        server=ThreadingHTTPServer(('127.0.0.1' if storage else bind,port),Handler)
         server.daemon_threads=True
         active.set()
         thread=threading.Thread(target=server.serve_forever,daemon=True)
         thread.start()
-        cli('ready',identifier,token,{'port':port})
+        cli('ready',identifier,token,{'port':port,'hostname':hostname})
         while not stop.wait(2):
             with observation_lock:
                 observed, pending_observations = pending_observations, 0
@@ -175,7 +188,6 @@ def main():
     output.mkdir(parents=True,exist_ok=True)
     signal.signal(signal.SIGTERM,lambda *_:stop.set())
     signal.signal(signal.SIGINT,lambda *_:stop.set())
-    from uuid import uuid4
     channel=uuid4().hex
     os.environ['DEV_AGENT_COMMAND_CHANNEL']=channel
     try:
