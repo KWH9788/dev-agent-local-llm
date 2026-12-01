@@ -40,12 +40,14 @@ fill의 value는 문자열 또는 {"$sample_text":승인된 글자수}다. 길�
 click만 하고 기능을 확인했다고 하지 않는다. 초기 상태·각 조작 뒤 결과·오류 뒤 상태 보존·초기화를
 승인된 steps와 expected에서 빠짐없이 expect로 확인한다. 정상 상태가 기대값의 근거는 아니다.
 한 절차 안에 여러 입력·결과 조건이 있으면 모두 별도로 실행·관측한다.
-procedures는 승인 steps마다 source_step(1부터), steps, rationale 블록을 작성한다.
+procedures는 승인 steps마다 source_step(1부터), steps, observation, rationale 블록을 작성한다.
 approved_procedures의 approved_text가 각 블록이 수행할 원문이다. 첫 절차에 화면 열기와 조작이 함께
 있으면 초기 화면 관측 후 그 조작까지 같은 블록에서 수행한다. 초기 관측만으로 첫 절차를 대체하지 않는다.
 복합 절차의 모든 조작·반복을 그 블록에서 끝내며 뒤 절차로 밀거나 마지막 절차를 누락하지 않는다.
-각 steps는 실제 실행 순서의 조작과 기대 검사이며 마지막 항목은 반드시 expect/http다.
-각 조작 뒤 필요한 expect를 같은 순서에 배치한다. 별도 관측 배열이나 중복 항목을 만들 필요는 없다.
+steps에는 마지막 관측 이전의 조작과 중간 기대 검사를 실제 실행 순서대로 작성한다. observation에는
+이 절차의 마지막 expect 또는 http 한 개를 작성한다. 관측만 필요한 절차는 steps를 빈 배열로 둔다.
+각 조작 뒤 필요한 expect를 같은 순서에 배치한다. 최종 기대 결과가 뒤 절차에 있으면 이 절차에 해당하는
+승인 근거로 중간 결과를 확인한다. 중간 상태가 승인 근거에서 도출되지 않으면 임의 값을 만들지 않는다.
 절차 사이의 상태는 유지된다. 실행기는 블록을 순서대로 펼치고 실제 실행 순번은 시스템이 계산한다.
 번호만 되풀이하지 말고 각 절차의 모든 조건을 실제 입력·조작·관측으로 작성한다.
 권한 시나리오에만 access를 public 또는 restricted로 넣는다. public은 승인상 로그인/키 없는
@@ -57,7 +59,8 @@ HTTP 주소는 고정 loopback이고 /로 시작하는 path만 사용한다. 계
 한 case의 모든 procedures 안 steps의 항목 수 합계는 최대40개다.
 각 블록마다40개가 아니라 case 전체40개이며 중복 관측을 피하되 승인 조건을 생략하지 않는다.
 전체 조작/관측 최대300개다. 판정을 선언하지 말고 JSON만 출력한다.
-previous_proposal이 있으면 지적한 오류만 승인 기준에 맞춰 보완한다.
+previous_proposal이 있으면 지적한 오류만 승인 기준에 맞춰 보완한다. condition_index는
+approved_expected_conditions의 원문을 가리킨다. 각 지적 조건을 해당 시점에 실제로 확인한다.
 '''
 
 REVIEW='''당신은 독립 UI 검사 계획의 내용 검토자다. 승인 document와 단일 scenario/case만 받는다.
@@ -94,7 +97,8 @@ true/false만 보고 앱 상태를 단정하지 말고 실제 target·property·
 있는 것은 입력값/출력값을 관측했다는 뜻이 아니다. 해당 필드는 버튼 표시명 전용이다.
 approved_expected_conditions는 시스템이 scenario.expected 원문 전체를 문장 구획으로 나눈 목록이다.
 expected_conditions는 목록의 각 condition_index마다 status, reason과
-observations(source_step, step_index)을 작성한다. 한 구획 안의 복합 조건도 전부 대조한다. observations는 실제
+observations(source_step, step_index)을 작성한다. 해당 조건을 직접 확인하는 참조가 없으면 missing으로 판정한다.
+한 구획 안의 복합 조건도 전부 대조한다. observations는 실제
 expect/http 순번이다. 각 조건의 대상·값·시점이 확인돼야 covered다. '계속/항상/각 조작 뒤' 같은
 지속 조건은 초기 관측 한 번으로 확인할 수 없다. 필요한 각 시점의 검사가 빠지면 missing이다.
 조건마다 scope도 판정한다. 시나리오 전체에 걸쳐 같은 상태를 유지해야 하는 불변 조건은 throughout,
@@ -205,6 +209,7 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False):
     try:
         for identifier,scenario in verification_plan.scenarios(document).items():
             approved_procedures=[{'source_step':i,'approved_text':text} for i,text in enumerate(scenario['steps'],1)]
+            approved_conditions=expected_conditions(scenario)
             focused_document=copy.deepcopy(document)
             requirement=next(item for item in focused_document['content']['requirements'] if item['id']==scenario['requirement_id'])
             requirement['scenarios']=[{key:value for key,value in scenario.items() if key!='requirement_id'}]
@@ -214,8 +219,9 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False):
                 entries.append({'type':'object','properties':{
                     'source_step':{'type':'integer','const':i},
                     'rationale':{'type':'string','minLength':1,'maxLength':2000},
-                    'steps':{'type':'array','minItems':1,'maxItems':40,'items':schema['properties']['steps']['items']}},
-                    'required':['source_step','rationale','steps'],'additionalProperties':False})
+                    'steps':{'type':'array','maxItems':39,'items':schema['properties']['steps']['items']},
+                    'observation':{'anyOf':[{'$ref':'#/$defs/Expect'},{'$ref':'#/$defs/Http'}]}},
+                    'required':['source_step','rationale','steps','observation'],'additionalProperties':False})
             focused={'type':'object','properties':{'id':{'type':'string','const':identifier},
                 'procedures':{'type':'array','minItems':len(entries),'maxItems':len(entries),
                               'prefixItems':entries,'items':False}},'required':['id','procedures'],'additionalProperties':False}
@@ -226,11 +232,13 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False):
             feedback=None
             for attempt in range(2):
                 answer=request('proposal',proposal_prompt,{'document':focused_document,'scenario_id':identifier,
-                    'scenario':scenario,'approved_procedures':approved_procedures,'previous_proposal':feedback},output)
+                    'scenario':scenario,'approved_procedures':approved_procedures,'approved_expected_conditions':approved_conditions,
+                    'previous_proposal':feedback},output)
                 if set(answer)=={'error'} and isinstance(answer['error'],str):
                     raise model.ModelError('unsupported_browser_verification: '+answer['error'][:2000])
                 try:
-                    case=compile_case(answer,identifier,scenario)
+                    proposal=expand_observations(answer)
+                    case=compile_case(proposal,identifier,scenario)
                     if initial_names is not None:
                         for step in case['steps']:
                             target=step.get('target',{})
@@ -240,8 +248,8 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False):
                     browser_plan.validate({'schema_version':6,'cases':[{**case,'id':scenario['requirement_id']+':1'}]},partial,allow_storage=allow_storage)
                     review=request('review',review_prompt,{'document':focused_document,'scenario_id':identifier,
                         'scenario':scenario,'approved_procedures':approved_procedures,
-                        'approved_expected_conditions':expected_conditions(scenario),'case':review_case(answer)},review_schema(answer,scenario))
-                    validate_review(review,answer,scenario)
+                        'approved_expected_conditions':approved_conditions,'case':review_case(proposal)},review_schema(proposal,scenario))
+                    validate_review(review,proposal,scenario)
                 except ValueError as error:
                     if attempt==1:raise
                     feedback={'case':answer,'error':str(error)[:4000]}
@@ -254,6 +262,21 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False):
         return browser_plan.validate({'schema_version':6,'cases':cases},document,allow_storage=allow_storage)
     except ValueError as error:
         raise model.ModelError('invalid_browser_plan: '+str(error)[:2000]) from None
+
+
+def expand_observations(answer):
+    """Append each required final observation before compilation and content review."""
+    if not isinstance(answer.get('procedures'), list):
+        raise ValueError('The browser proposal needs an ordered list of procedures')
+    procedures = []
+    for index, block in enumerate(answer['procedures'], 1):
+        if (not isinstance(block, dict) or set(block) != {'source_step', 'rationale', 'steps', 'observation'}
+                or not isinstance(block['steps'], list) or not isinstance(block['observation'], dict)
+                or block['observation'].get('op') not in ('expect', 'http')):
+            raise ValueError(f'Procedure {index} needs an observation field with its final expect or http check')
+        procedures.append({'source_step': block['source_step'], 'rationale': block['rationale'],
+                           'steps': [*block['steps'], block['observation']]})
+    return {**answer, 'procedures': procedures}
 
 
 def review_schema(proposal,scenario):
@@ -356,7 +379,9 @@ def validate_review(review,proposal,scenario):
             if not 1<=index<=len(block) or block[index-1]['op'] not in ('expect','http'):
                 raise ValueError('Expected conditions must cite actual expected observations')
         if row['status']!='covered':problems.append(row)
-        elif not row['observations']:raise ValueError('Covered expected condition requires observation references')
+        elif not row['observations']:
+            problems.append({'condition_index':row['condition_index'],'status':'missing',
+                             'reason':'Add an observation that directly checks this approved outcome at its stated time.'})
         elif row['scope']=='throughout':
             try:
                 validate_throughout(row,proposal)

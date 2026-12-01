@@ -15,7 +15,7 @@ from dev_agent.models import model
 from dev_agent.features.requirements import service as requirements
 from dev_agent.features.verification import service as verification
 from dev_agent.main import connect
-from tests.fixtures.browser_fixture import PLAN,IMPLEMENTATION,content,files,proposal,review
+from tests.fixtures.browser_fixture import PLAN,IMPLEMENTATION,content,files,model_proposal,review
 from tests.unit.test_browser import observations
 
 
@@ -266,7 +266,7 @@ class BrowserStateTests(unittest.TestCase):
 
     def test_model_plan_and_review_trace_survive_a_held_proposal(self):
         token=UUID(verification.claim(self.session)['token'])
-        answers=[proposal(PLAN['cases'][0]),review(PLAN['cases'][0],'missing','Missing approved post-action outcome')]*2
+        answers=[model_proposal(PLAN['cases'][0]),review(PLAN['cases'][0],'missing','Missing approved post-action outcome')]*2
         with patch.object(code_model,'request_json',side_effect=answers):
             with self.assertRaises(model.ModelError):verification.prepare(self.session,token)
         verification.hold(self.session,token,'invalid plan')
@@ -282,7 +282,7 @@ class BrowserStateTests(unittest.TestCase):
     def test_accepted_model_plan_keeps_proposal_review_audit_without_code_context(self):
         token=UUID(verification.claim(self.session)['token'])
         answers=[]
-        for case in PLAN['cases']:answers += [proposal(case),review(case)]
+        for case in PLAN['cases']:answers += [model_proposal(case),review(case)]
         with patch.object(code_model,'request_json',side_effect=answers):manifest=verification.prepare(self.session,token)
         self.assertEqual(manifest['plan'],PLAN)
         trace=verification.detail(self.project,self.generation,self.session)['attempts'][0]['planning_trace']

@@ -39,15 +39,15 @@ if phase == "serve":
                 assert "files" not in payload["document"]
                 result = {"check_ids": [check["id"] for check in payload["scenario"]["http_checks"]]}
             elif '독립 UI 검증 에이전트' in body['messages'][0]['content']:
-                from tests.fixtures.browser_fixture import PLAN as UI_PLAN,proposal
-                assert set(payload)=={'document','scenario_id','scenario','approved_procedures','previous_proposal','ui_interface'}
+                from tests.fixtures.browser_fixture import PLAN as UI_PLAN,model_proposal
+                assert set(payload)=={'document','scenario_id','scenario','approved_procedures','approved_expected_conditions','previous_proposal','ui_interface'}
                 assert payload['approved_procedures']==[{'source_step':i,'approved_text':text}
                     for i,text in enumerate(payload['scenario']['steps'],1)]
                 assert payload['ui_interface']['controls'] and 'files' not in payload
                 assert 'errors' not in payload['ui_interface']
-                result=proposal(next(case for case in UI_PLAN['cases'] if case['id']==payload['scenario_id']))
+                result=model_proposal(next(case for case in UI_PLAN['cases'] if case['id']==payload['scenario_id']))
                 for block in result['procedures']:
-                    for step in block['steps']:
+                    for step in [*block['steps'],block['observation']]:
                         target=step.get('target',{})
                         if target.get('by')=='role' and target.get('value')=='button':target['bind']=None
             elif '독립 UI 검사 계획의 내용 검토자' in body['messages'][0]['content']:
