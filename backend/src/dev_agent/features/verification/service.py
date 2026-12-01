@@ -15,6 +15,7 @@ from dev_agent.features.execution import service as execution
 from dev_agent.features.generation import service as generation
 from dev_agent.features.conversation import service as interview
 from dev_agent.features.delivery import preview_feedback
+from dev_agent.features.verification import browser_plan
 from dev_agent.features.verification import verification_model
 from dev_agent.features.verification import verification_plan
 
@@ -213,11 +214,14 @@ def claim(session_id):
                 token = uuid4()
                 work_id = uuid4()
                 if action == "repair":
-                    feedback = preview_feedback.for_session(db, session_id)
-                    issue_ids = ([feedback["assessment"]["scenario_id"]] if feedback else
-                                 list(verification_plan.scenarios(source["document"])) + ["execution"])
+                    attempt = db.execute("SELECT results FROM verification_attempt WHERE id=%s AND session_id=%s",
+                                         (row["work_id"], session_id)).fetchone()
+                    results = attempt["results"] if attempt else None
+                    # Standalone execution failures can queue a repair without browser or HTTP results.
+                    issue_ids = repair_issue_ids(results) if results is not None else ["execution"]
                     issues = db.execute("""SELECT * FROM verification_issue WHERE document_id=%s AND NOT resolved
-                        AND scenario_id=ANY(%s) FOR UPDATE""", (source["document_id"], issue_ids)).fetchall()
+                        AND scenario_id=ANY(%s) AND report->>'generation_id'=%s FOR UPDATE""",
+                        (source["document_id"], issue_ids, str(source["id"]))).fetchall()
                     if not issues or any(issue["attempts"] >= 3 for issue in issues):
                         db.execute("""UPDATE verification_session SET status='held',error='repair_limit',
                             help='동일 문제의 자동 수정 3회를 소진했습니다. 결함·시도한 수정 검토와 운영자 도움이 필요합니다.',
@@ -310,6 +314,12 @@ def finish(session_id, token, evidence):
         return finish_in_database(db, session_id, token, evidence)
 
 
+def repair_issue_ids(results):
+    incomplete = any(result.get("incomplete_steps") for result in results)
+    return [result["id"] for result in results if result.get("defect")
+            and (not incomplete or result.get("mismatch_steps"))]
+
+
 def finish_in_database(db, session_id, token, evidence, *, execution_defect=None, execution_exhausted=False):
     row, source = claimed(db, session_id, token, "running")
     if (set(evidence) != {"attempt_id", "generation_id", "files_sha256", "plan_sha256", "exit_code", "log", "observations"}
@@ -344,8 +354,7 @@ def finish_in_database(db, session_id, token, evidence, *, execution_defect=None
             db.execute("UPDATE verification_issue SET resolved=true WHERE document_id=%s AND scenario_id=%s",
                        (source["document_id"], case["id"]))
             continue
-        if result.get('incomplete_steps'):
-            # Keep the attempt evidence without asserting an app defect or consuming a repair.
+        if incomplete and not result.get('mismatch_steps'):
             continue
         report = {"schema_version": 1, "scenario_id": case["id"], **source_scenarios[case["id"]],
                   "document_id": str(source["document_id"]), "document_version": source["document_version"],
@@ -356,6 +365,17 @@ def finish_in_database(db, session_id, token, evidence, *, execution_defect=None
         if row['plan']['schema_version'] in (5,6):
             report['console_errors']=result['console_errors']
             report['screenshot_sha256']=result['screenshot']['sha256']
+            if incomplete:
+                # Keep the full evidence on the attempt. Send only the confirmed reproduction to repair.
+                confirmed = result['mismatch_steps']
+                blocked = set(result['incomplete_steps'])
+                steps = browser_plan.concrete(case)['steps']
+                report['reproduction'] = [step for index, step in enumerate(steps[:confirmed[-1]], 1)
+                                          if index not in blocked]
+                report['actual'] = [{'step': index, 'check': steps[index - 1], **result['responses'][index - 1]}
+                                    for index in confirmed]
+                report.pop('console_errors')
+                report.pop('screenshot_sha256')
         if feedback:
             report["preview_request_id"] = str(feedback["id"])
             report["preview_observation_step"] = feedback["assessment"]["step"]
@@ -366,17 +386,17 @@ def finish_in_database(db, session_id, token, evidence, *, execution_defect=None
     if execution_defect:
         results.append({'id':'execution','passed':False,'responses':[], 'defect':execution_defect})
         passed = False
-    failed_ids = [item['id'] for item in results if not item['passed'] and
-                  (not feedback or item['id'] == feedback["assessment"]["scenario_id"])]
+    failed_ids = repair_issue_ids(results)
     exhausted = db.execute("""SELECT 1 FROM verification_issue WHERE document_id=%s AND scenario_id=ANY(%s)
         AND attempts>=3""", (source["document_id"], failed_ids)).fetchone()
-    exhausted = exhausted or execution_exhausted
-    status = "passed" if passed else "held" if preview_hold or exhausted or not failed_ids or incomplete else "repair_queued"
+    exhausted = exhausted or (execution_exhausted and 'execution' in failed_ids)
+    status = "passed" if passed else "held" if preview_hold or exhausted or not failed_ids else "repair_queued"
     error = None
     if status == "held":
-        error = preview_hold or ("observation_incomplete" if incomplete else "repair_limit" if exhausted else "runner_failed")
+        error = preview_hold or ("repair_limit" if exhausted else "observation_incomplete" if incomplete else "runner_failed")
     help_text = None if status != "held" else "결함과 수정 기록을 검토하세요. 동일 문제의 추가 자동 수정은 차단되며 운영자 도움이 필요합니다."
-    if incomplete:help_text='화면 대상·속성 관측 또는 조작을 완료하지 못했습니다. 실패한 조작 이후의 결과도 수정 근거로 확정하지 않습니다. 검사 오류와 앱 결함을 구분해야 하므로 코드 자동 수정을 보류했습니다. 승인 조건과 관측 기록을 유지합니다.'
+    if error == "observation_incomplete":
+        help_text = '일부 화면 관측 또는 조작을 완료하지 못했습니다. 수정에 사용할 수 있는 실제 불일치가 확인되지 않아 검증을 보류했습니다.'
     db.execute("""UPDATE verification_attempt SET status=%s,results=%s,log=%s,exit_code=%s,finished_at=now() WHERE id=%s""",
                ("passed" if passed else "held" if preview_hold else "failed", Jsonb(results), evidence["log"].replace("\x00", "\\0"),
                 execution_defect["exit_code"] if execution_defect else evidence["exit_code"], row["work_id"]))
