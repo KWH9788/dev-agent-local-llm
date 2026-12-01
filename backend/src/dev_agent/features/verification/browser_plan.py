@@ -105,7 +105,7 @@ class Press(Strict):
 class Expect(Strict):
     op: Literal['expect']
     target: Target
-    property: Literal['text','value','visible','enabled','checked','count']
+    property: Literal['text','value','visible','enabled','checked','count','present']
     value: str | bool | int
     within: RoleTarget | None = None
     has: RoleTarget | ButtonTarget | None = None
@@ -117,6 +117,8 @@ class Expect(Strict):
             raise ValueError('Expected value must match the observed property type')
         if self.property=='count' and not 0<=self.value<=1000:
             raise ValueError('Count is outside the observation limit')
+        if self.property == 'present' and (not isinstance(self.target, ButtonTarget) or self.target.bind is not None):
+            raise ValueError('Button presence requires a current named button')
         if self.property=='checked' and not isinstance(self.target,CheckableTarget):
             raise ValueError('Checked is only for checkable controls; ordinary button labels are text, not checked state')
         if self.property=='value' and not compatible(self.target,INPUT_ROLES):
@@ -304,7 +306,7 @@ def evaluate(plan,evidence):
                 if step['property']=='text' and isinstance(observed,str):
                     observed=' '.join(observed.split());expected=' '.join(expected.split())
                 match=match and type(observed) is type(expected) and observed==expected
-                match=match and (actual['count']==1 or step['property'] in ('count','visible'))
+                match=match and (actual['count']==1 or step['property'] in ('count','visible','present'))
                 needs_visible=(step['property'] in ('value','enabled','checked')
                                or (step['property']=='text' and bool(expected))
                                or (step['property']=='visible' and expected))
@@ -320,6 +322,8 @@ def evaluate(plan,evidence):
                 value_type=str if prop in ('text','value') else int if prop=='count' else bool
                 readable=type(observed) is value_type
                 if prop=='count':readable=readable and observed==actual['count']
+                elif prop=='present':
+                    readable = readable and actual['count'] is not None and observed == (actual['count'] > 0)
                 else:readable=readable and (actual['count']==1 or
                     (prop=='visible' and actual['count']==0 and observed is False and step['value'] is False))
                 if prop in ('value','enabled','checked') or (prop=='text' and observed) or (prop=='visible' and observed is True):

@@ -137,6 +137,8 @@ ui_interface가 있으면 같은 생성본의 격리 화면에서 수집한 기�
 현재 버튼 표시명은 초기 연결 정보이며 조작 이후 이름과 상태는 승인 규칙에 따라 검사한다.
 observed_scope가 지정된 조건은 이전 상태와 조작·새로고침 뒤에 동일한 within을 사용한다.
 observed_scope의 역할을 name으로 반복하거나 다른 이름을 추가하지 않는다.
+업무 문서의 목록은 실제 UI에서 표나 그리드일 수 있다. 승인에서 기술 역할을 지정하지 않았다면
+수집된 역할과 이름으로 연결하고, 동일한 업무 컬렉션을 확인하는 다른 관측에서도 같은 영역을 사용한다.
 '''
 
 
@@ -286,6 +288,11 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False):
                     raise model.ModelError('unsupported_browser_verification: '+answer['error'][:2000])
                 try:
                     proposal=expand_observations(answer)
+                    for prefill in prefills:
+                        index = prefill['source_step'] - 1
+                        steps = proposal['procedures'][index]['steps']
+                        if browser_obligations.observes_prefill(prefill, steps):
+                            browser_obligations.observe_editor_button(description, scenario['steps'][index], prefill, steps)
                     case=compile_case(proposal,identifier,scenario)
                     if initial_names is not None:
                         for step in case['steps']:
@@ -395,6 +402,7 @@ def expected_conditions(scenario,description='',ui_interface=None):
         }
         for kind, obligation in observations.items():
             if obligation is not None:
+                obligation['within_roles'] = browser_interface.observation_roles(obligation['within_roles'], ui_interface)
                 scope = browser_interface.unique_region(obligation['within_roles'], ui_interface)
                 if scope is not None:
                     obligation['observed_scope'] = scope
