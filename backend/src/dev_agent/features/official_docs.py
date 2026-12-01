@@ -1,0 +1,99 @@
+"""Independent World Bank Indicators v2 document retrieval for Track B."""
+
+import argparse
+import json
+import re
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from urllib.request import urlopen
+
+
+BASE = "https://api.worldbank.org/v2/ko"
+GUIDE = "https://datahelpdesk.worldbank.org/knowledgebase/articles/898581-api-basic-call-structures"
+TERMS = "https://data.worldbank.org/summary-terms-of-use"
+INDICATORS = ("SP.POP.TOTL", "SP.DYN.LE00.IN")
+
+
+def read_rows(url):
+    with urlopen(url, timeout=45) as response:
+        payload = json.load(response)
+    if len(payload) != 2 or not isinstance(payload[1], list) or len(payload[1]) != 1:
+        raise ValueError(f"Expected one World Bank record from {url}")
+    return payload[1][0]
+
+
+def collect(indicator):
+    metadata_url = f"{BASE}/indicator/{indicator}?source=2&format=json"
+    sample_url = f"{BASE}/country/CAN/indicator/{indicator}?date=2019&source=2&format=json"
+    metadata = read_rows(metadata_url)
+    example = read_rows(sample_url)
+    if (metadata["id"] != indicator or metadata["source"]["id"] != "2"
+            or not metadata["name"] or example["indicator"]["id"] != indicator
+            or example["countryiso3code"] != "CAN" or example["date"] != "2019"
+            or example["value"] is None):
+        raise ValueError(f"Inconsistent metadata or example for {indicator}")
+    return {
+        "indicator": indicator, "title": metadata["name"], "description": metadata["sourceNote"],
+        "method": "GET", "endpoint": BASE + "/country/{country}/indicator/{indicator}",
+        "required_path": ["country", "indicator"],
+        "query": {"format": "json", "source": "2", "date": "YYYY or YYYY:YYYY (optional)"},
+        "response_shape": "[pagination, observations]", "example_observation": example,
+        "sources": {"metadata": metadata_url, "example": sample_url, "guide": GUIDE,
+                    "terms": TERMS, "attribution": metadata["sourceOrganization"]},
+    }
+
+
+def refresh(path):
+    documents = [collect(indicator) for indicator in INDICATORS]
+    snapshot = {"api_version": "v2", "retrieved_at": datetime.now(timezone.utc).isoformat(),
+                "documents": documents}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=path.parent) as staging:
+        temp_path = Path(staging) / "snapshot.json"
+        temp_path.write_text(json.dumps(snapshot, ensure_ascii=False, indent=2), encoding="utf-8")
+        temp_path.replace(path)
+    return snapshot
+
+
+def load_for_search(path):
+    if path.exists():
+        snapshot = json.loads(path.read_text(encoding="utf-8"))
+        age = datetime.now(timezone.utc) - datetime.fromisoformat(snapshot["retrieved_at"])
+        if timedelta(0) <= age < timedelta(days=7):
+            return snapshot
+    return refresh(path)
+
+
+def search(snapshot, requirement):
+    # Match Korean title words including common grammatical particles in the query.
+    words = re.findall(r"[가-힣]+", requirement)
+    stems = {re.sub(r"(에서|으로|을|를|의|이|가|과|와|은|는)$", "", word) for word in words}
+    tokens = {word for word in stems if len(word) >= 2}
+    codes = set(re.findall(r"[A-Z0-9]+(?:\.[A-Z0-9]+)+", requirement.upper()))
+    results = []
+    for document in snapshot["documents"]:
+        title = document["title"].split("(")[0]
+        if document["indicator"] in codes or any(token in title for token in tokens):
+            results.append(document)
+    return {"requirement": requirement, "api_version": snapshot["api_version"],
+            "retrieved_at": snapshot["retrieved_at"], "documents": results}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cache", type=Path, required=True)
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("refresh")
+    commands.add_parser("search").add_argument("requirement")
+    args = parser.parse_args()
+    if args.command == "refresh":
+        snapshot = refresh(args.cache)
+        result = {"retrieved_at": snapshot["retrieved_at"], "count": len(snapshot["documents"])}
+    else:
+        result = search(load_for_search(args.cache), args.requirement)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    main()
