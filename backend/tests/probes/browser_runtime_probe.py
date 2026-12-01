@@ -102,8 +102,8 @@ def manifest(runtime,variant):
             'expected':'Initially none selected; Beta selection is exclusive; Reset clears every choice.'}]
     elif variant in ('scoped-removed', 'scoped-hidden', 'scoped-missing'):
         source['static/index.html'] = '''<!doctype html><html><body>
-<ul id="active" aria-label="Active badges"><li>Amber badge</li></ul>
-<ul aria-label="Archive"><li>Amber badge</li></ul>
+<ul id="active" aria-label="Active badges"><li>Amber badge <button>Details</button></li></ul>
+<ul aria-label="Archive"><li><span>Amber badge</span><button>Details</button></li></ul>
 <button id="dismiss">Dismiss</button><script src="/static/js/main.js"></script></body></html>'''
         effect = {'scoped-removed': 'list.firstElementChild.remove()', 'scoped-hidden': 'list.firstElementChild.hidden=true',
                   'scoped-missing': 'list.remove()'}[variant]
