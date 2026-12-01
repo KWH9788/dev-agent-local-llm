@@ -14,7 +14,7 @@ def content():
         'roles': [{'name': 'Visitor', 'permissions': ['Use without signing in.']}],
         'in_scope': ['Add, view, edit, delete, filter and save items.'],
         'out_of_scope': ['Accounts', 'Server storage'], 'open_questions': [],
-        'requirements': [{'title': 'Browser item list', 'description': 'Save the list as browser JSON data.', 'scenarios': [
+        'requirements': [{'title': 'Browser item list', 'description': 'Save the list as browser JSON data. Edit fills Item with the current name.', 'scenarios': [
             {'kind': 'normal', 'steps': ['Add, filter, edit, reload, delete and reload.'],
              'expected': 'The edited item remains after reload. The deleted item stays absent.'},
             {'kind': 'exception', 'steps': ['Try to add a blank item.'],
@@ -42,7 +42,8 @@ def plan():
     steps = [
         [fill('Item', 'Quartz'), click('Add'), items('Quartz'),
          fill('Filter', 'Missing'), items(''), fill('Filter', ''), items('Quartz'),
-         fill('Item', 'Ochre'), click('Rename'), items('Ochre'), {'op': 'reload'}, items('Ochre'),
+         click('Edit'), expect('label', 'Item', 'value', 'Quartz'), fill('Item', 'Ochre'), click('Rename'),
+         items('Ochre'), {'op': 'reload'}, items('Ochre'),
          click('Delete'), items(''), {'op': 'reload'}, items('')],
         [click('Add'), error('Name is required'), items('')],
         [fill('Item', 'Quartz'), click('Add'), items('Quartz'),
@@ -65,7 +66,7 @@ def files():
                        '    def test_html_exists(self):\n        self.assertTrue(Path("static/index.html").is_file())\n',
         'static/index.html': '''<!doctype html><html lang="en"><meta charset="utf-8"><title>Browser list</title><body>
 <h1>Browser list</h1><label>Item<input id="item"></label><label>Filter<input id="filter"></label>
-<button id="add">Add</button><button id="rename">Rename</button><button id="delete">Delete</button>
+<button id="add">Add</button><button id="edit">Edit</button><button id="rename">Rename</button><button id="delete">Delete</button>
 <p><output aria-label="Items" id="items"></output></p><p role="alert" id="error"></p>
 <script src="/static/main.js"></script></body></html>''',
         'static/main.js': '''const item = document.querySelector('#item');
@@ -91,6 +92,7 @@ function withName(change) {
   save(change(value));
 }
 document.querySelector('#add').onclick = () => withName(name => [...records, name]);
+document.querySelector('#edit').onclick = () => { item.value = records[0] || ''; };
 document.querySelector('#rename').onclick = () => withName(name => [name, ...records.slice(1)]);
 document.querySelector('#delete').onclick = () => save(records.slice(1));
 filter.oninput = render;

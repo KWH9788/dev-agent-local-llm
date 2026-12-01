@@ -409,6 +409,103 @@ class BrowserPlanTests(unittest.TestCase):
         self.assertEqual(after['properties']['target']['properties']['value']['const'], 'Current pass')
         self.assertIn('within', after['required'])
 
+    def test_empty_list_counts_rows_with_the_approved_row_control(self):
+        scenario = {'steps': ['Submit a blank name.'], 'expected': 'The list has no records.'}
+        description = 'Each row has buttons labelled Open and Remove.'
+        condition = browser_model.expected_conditions(scenario, description)[0]['collection_observation']
+        check = {'op': 'expect', 'target': {'by': 'role', 'value': 'listitem'}, 'property': 'count', 'value': 0,
+                 'within': {'by': 'role', 'value': 'list'}, 'has': {'by': 'role', 'value': 'button', 'name': 'Open'}}
+        for observation, matches in ((check, True), ({**check, 'target': check['within']}, False),
+                                     ({**check, 'has': None}, False),
+                                     ({**check, 'has': {**check['has'], 'name': 'Unrelated'}}, False)):
+            with self.subTest(observation=observation):
+                self.assertEqual(browser_model.observation_findings(
+                    [{'collection_observation': condition, 'condition_index': 1}],
+                    {'procedures': [{'steps': [observation]}]}), [] if matches else [1])
+        schema = browser_plan.Expect.model_validate(check).model_dump(exclude_none=True)
+        self.assertEqual(schema['has'], check['has'])
+        with self.assertRaises(ValueError):
+            browser_plan.Expect.model_validate({**check, 'property': 'visible', 'value': True})
+
+    def test_empty_collection_preserves_the_approved_action_and_the_region(self):
+        scenario = {'steps': ['Leave Title blank and click Submit.'], 'expected': 'The table is empty.'}
+        description = 'The form has a Submit button. Each row has a button labelled Open.'
+        conditions = browser_model.expected_conditions(scenario, description)
+        region = {'by': 'role', 'value': 'table'}
+        button = {'op': 'click', 'target': {'by': 'role', 'value': 'button', 'name': 'Submit'}}
+        check = {'op': 'expect', 'target': {'by': 'role', 'value': 'row'}, 'property': 'count', 'value': 0,
+                 'within': region, 'has': {'by': 'role', 'value': 'button', 'name': 'Open'}}
+        absent = {'op': 'expect', 'target': region, 'property': 'count', 'value': 0}
+        for steps, missing in (([button, check], []), ([check], [1]), ([check, button], [1]),
+                               ([button, absent, check], [1]), ([absent, button, check], [])):
+            self.assertEqual(browser_model.observation_findings(conditions, {'procedures': [{'steps': steps}]}), missing)
+
+    def test_display_message_defined_by_requirement_needs_positive_observation(self):
+        scenario = {'steps': ['Open the form.', 'Submit an expired request.'], 'expected': 'Request expired is visible.'}
+        conditions = browser_model.expected_conditions(scenario, 'Show Request expired for an expired request.')
+        message = {'op': 'expect', 'target': {'by': 'text', 'value': 'Request expired'},
+                   'property': 'visible', 'value': True}
+        for steps, missing in (([message], []), ([{**message, 'value': False}], [1])):
+            self.assertEqual(browser_model.observation_findings(conditions, {'procedures': [
+                {'steps': [message]}, {'steps': steps},
+            ]}), missing)
+        self.assertNotIn('visible_observation', browser_model.expected_conditions(scenario, 'Open a form.')[0])
+
+    def test_explicit_visible_value_after_reload_requires_post_reload_evidence(self):
+        scenario = {'steps': ['Enter Amber in Title.', 'Reload the page.'],
+                    'expected': 'After reload, Amber is visible in the table.'}
+        conditions = browser_model.expected_conditions(scenario)
+        check = {'op': 'expect', 'target': {'by': 'text', 'value': 'Amber'}, 'property': 'visible', 'value': True,
+                 'within': {'by': 'role', 'value': 'table'}}
+        reload = {'op': 'reload'}
+        for steps, expected in (([reload, check], []), ([check, reload], [1]),
+                                ([reload, {**check, 'property': 'count', 'value': 1}], [1]),
+                                ([reload, {**check, 'target': {'by': 'text', 'value': 'Old value'}}], [1])):
+            self.assertEqual(browser_model.observation_findings(conditions, {'procedures': [
+                {'steps': [check]}, {'steps': steps}]}), expected)
+
+    def test_reload_observation_schema_keeps_both_current_presence_and_previous_absence(self):
+        scenario = {'kind': 'normal', 'steps': ['Enter Amber, replacing Bronze.', 'Reload the page.'],
+                    'expected': 'After reload, Amber is visible in the table. After reload, Bronze is not in the table.'}
+        doc = document()
+        doc['content']['requirements'][0]['scenarios'] = [scenario]
+        with patch.object(code_model, 'request_json', return_value={'error': 'stop after schema'}) as client:
+            with self.assertRaises(model.ModelError):
+                browser_model.generate(doc)
+        _, after = client.call_args.kwargs['schema']['anyOf'][0]['properties']['procedures']['prefixItems']
+        self.assertIn('after_observation', after['required'])
+        absence = after['properties']['observation']
+        presence, = after['properties']['after_observation']['prefixItems']
+        self.assertEqual(absence['properties']['target']['properties']['value']['const'], 'Bronze')
+        self.assertEqual(presence['properties']['target']['properties']['value']['const'], 'Amber')
+        region = {'by': 'role', 'value': 'table'}
+        absent = {'op': 'expect', 'target': {'by': 'text', 'value': 'Bronze'}, 'within': region,
+                  'property': 'count', 'value': 0}
+        present = {**absent, 'target': {'by': 'text', 'value': 'Amber'}, 'property': 'visible', 'value': True}
+        reload = {'op': 'reload'}
+        proposal = browser_model.expand_observations({'procedures': [
+            {'source_step': 1, 'rationale': 'enter', 'steps': [], 'observation': present},
+            {'source_step': 2, 'rationale': 'reload', 'steps': [reload],
+             'observation': absent, 'after_observation': [present]},
+        ]})
+        self.assertEqual(proposal['procedures'][1]['steps'], [reload, absent, present])
+        self.assertEqual(browser_model.observation_findings(browser_model.expected_conditions(scenario), proposal), [])
+
+    def test_approved_prefill_must_be_observed_between_action_and_overwrite(self):
+        from dev_agent.features.verification import browser_obligations
+        description = 'Opening a row presents its title in the Title field.'
+        procedures = ['Click Open in the Draft note row, then enter Final note in Title.']
+        obligation, = browser_obligations.approved_prefills(description, procedures)
+        self.assertEqual(obligation, {'source_step': 1, 'button': 'Open', 'label': 'Title', 'value': 'Draft note'})
+        field = {'by': 'label', 'value': 'Title:'}
+        opening = {'op': 'click', 'target': {'by': 'role', 'value': 'button', 'name': 'Open'}}
+        check = {'op': 'expect', 'target': field, 'property': 'value', 'value': 'Draft note'}
+        fill = {'op': 'fill', 'target': field, 'value': 'Final note'}
+        self.assertTrue(browser_obligations.observes_prefill(obligation, [opening, check, fill]))
+        for sequence in ([check, opening, fill], [opening, fill, check], [opening, {**check, 'value': 'Final note'}, fill]):
+            self.assertFalse(browser_obligations.observes_prefill(obligation, sequence))
+        self.assertEqual(browser_obligations.approved_prefills('Enter the title manually.', procedures), [])
+
     def test_procedure_compiler_preserves_obligations_without_model_selected_ordinals(self):
         case=PLAN['cases'][0];scenario=verification_plan.scenarios(document())[case['id']]
         self.assertEqual(browser_model.compile_case(proposal(case),case['id'],scenario),case)

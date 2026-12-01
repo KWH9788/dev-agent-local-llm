@@ -1,4 +1,4 @@
-"""Check explicit negative UI assertions against the approval and cited plan steps."""
+"""Check explicit UI observations against the approval and cited plan steps."""
 
 import re
 
@@ -15,6 +15,134 @@ _KOREAN = re.compile(
 _HIDDEN = {'not visible', 'hidden', 'not shown', 'not displayed', '보이지 않는다', '표시되지 않는다'}
 _REGIONS = {'list': ('list', 'listbox'), 'table': ('table', 'grid'), 'dialog': ('dialog',)}
 _RELOAD_STEP = re.compile(r'(?:^|[.!?]\s+|\b(?:and|then)\s+)(?:reload|refresh)\b|새로고침한다', re.I)
+_EMPTY = re.compile(r'(?:the )?(?P<region>list|table) (?:is empty|has no [\w-]+s)', re.I)
+_ROW_BUTTON = re.compile(r'\beach\s+(?:row|item|entry)\s+has\s+(?:an?\s+)?buttons?\s+labell?ed\s+([^.!,?;]+)', re.I)
+_FINAL_CLICK = re.compile(r'\bclick\s+(?P<button>[^.,;!?]+)$', re.I)
+_VISIBLE = re.compile(
+    r'(?P<event>after (?:reload(?:ing)?|refresh(?:ing)?)(?: the page)?,\s*)?(?P<subject>[^,;]+?) is visible'
+    r'(?: in the (?P<region>list|table|dialog))?', re.I,
+)
+_ITEM_ROLES = {'list': ('listitem',), 'listbox': ('option',), 'table': ('row',), 'grid': ('row',)}
+_PREFILL = re.compile(r'\b(?:presents|prefills|fills) (?:its|the selected (?:row|item|entry)\'s) '
+                      r'(?:name|title|value|label) (?:in|into) (?:the )?([^.!?,;]+?) (?:input|field)\b', re.I)
+_ROW_ACTION = re.compile(r'\bclick (?:the )?(?P<button>[^,.]+?) in (?:the )?(?P<record>[^,.]+?) '
+                         r'(?:row|item|entry),\s*(?:then\s+)?(?:enter|type|fill)\b', re.I)
+
+
+def approved_prefills(description, procedures):
+    matches = _PREFILL.findall(description)
+    if len(matches) != 1:
+        return []
+    label = matches[0].strip(' "\'“”‘’')
+    return [{'source_step': i, 'button': match['button'].strip(' "\'“”‘’'), 'label': label,
+             'value': match['record'].strip(' "\'“”‘’')}
+            for i, step in enumerate(procedures, 1) if (match := _ROW_ACTION.search(step))
+            and re.search(rf'(?<!\w){re.escape(label)}(?!\w)', step[match.end():], re.I)]
+
+
+def observes_prefill(obligation, steps):
+    def is_input(target):
+        label = target.get('value') if target.get('by') == 'label' else target.get('name')
+        return isinstance(label,str) and label.rstrip(':').strip()==obligation['label']
+
+    editing = observed = False
+    for step in steps:
+        target = step.get('target', {})
+        if step['op']=='click' and target.get('value')=='button' and target.get('name')==obligation['button']:
+            editing, observed = True, False
+        elif step['op']=='fill' and is_input(target):
+            return editing and observed
+        elif step['op']=='expect' and editing and step['property']=='value' and is_input(target):
+            observed = step.get('value')==obligation['value']
+    return False
+
+
+def empty_collection(text, approved_steps, description):
+    match = _EMPTY.fullmatch(text.rstrip('.!。！'))
+    if match is None:
+        return None
+    region = match['region'].lower()
+    controls = _ROW_BUTTON.search(description)
+    if controls is None:
+        return None  # The approval does not identify business rows separately from display rows.
+    markers = [label.strip(' \t"\'“”‘’')
+        for label in re.split(r'\s+and\s+', controls[1])]
+    markers = [label for label in markers if 0 < len(label) <= 500]
+    if not markers:
+        return None
+    obligation = {'within_roles': list(_REGIONS[region]), 'source_step': len(approved_steps), 'row_buttons': markers}
+    click = _FINAL_CLICK.search(approved_steps[-1].rstrip('.!。！'))
+    button = click['button'].strip(' "\'“”‘’') if click else ''
+    if re.fullmatch(r'[\w-]+(?: [\w-]+)?', button) and re.search(
+            rf'(?<!\w){re.escape(button)} button\b', description, re.I):
+        obligation['after_click'] = button
+    return obligation
+
+
+def explicit_visibility(text, approved_steps, description):
+    match = _VISIBLE.fullmatch(text.rstrip('.!。！'))
+    if match is None:
+        return None
+    literal = match['subject'].strip(' \t"\'“”‘’')
+    after_reload = bool(match['event'])
+    sources = approved_steps if after_reload else [description]
+    prefix = r'(?<!\w)' if after_reload else r'\b(?:shows?|displays?)\s+["“\']?'
+    if not 0 < len(literal) <= 500 or not any(
+        re.search(rf'{prefix}{re.escape(literal)}(?!\w)', source, re.I) for source in sources
+    ):
+        return None
+    steps = [i for i, step in enumerate(approved_steps, 1) if _RELOAD_STEP.search(step)] if after_reload else [len(approved_steps)]
+    if len(steps) != 1:
+        return None
+    return {'target_text': literal, 'property': 'visible', 'value': True,
+            'within_roles': list(_REGIONS.get((match['region'] or '').lower(), ())),
+            'source_step': steps[0], 'after_reload': after_reload, 'previous_visibility_steps': []}
+
+
+def observes_empty_collection(obligation, step):
+    region = step.get('within') or {}
+    role = region.get('value')
+    item = step.get('target') or {}
+    marker = step.get('has') or {}
+    if (step['op'] != 'expect' or step['property'] != 'count' or type(step.get('value')) is not int or step['value'] != 0
+            or role not in obligation['within_roles'] or item.get('by') != 'role'
+            or item.get('value') not in _ITEM_ROLES[role] or item.get('name') is not None):
+        return False
+    return marker.get('value') == 'button' and marker.get('name') in obligation['row_buttons']
+
+
+def observes_empty_after_action(obligation, steps, index):
+    observation = steps[index]
+    last_action = max((i for i, step in enumerate(steps) if step['op'] != 'expect'), default=-1)
+    if index <= last_action or not observes_empty_collection(obligation, observation):
+        return False
+    button = obligation.get('after_click')
+    if button and not any(step['op'] == 'click' and step['target'].get('value') == 'button'
+                          and step['target'].get('name') == button for step in steps[:index]):
+        return False
+    region = observation['within']
+    return not any(step['property'] == 'count' and step.get('value') == 0 and not step.get('within')
+                   and step['target']['by'] == 'role' and step['target'].get('value') == region['value']
+                   and step['target'].get('name') in (None, region.get('name')) for step in steps[last_action+1:])
+
+
+def collection_observation_schema(obligation):
+    def by_role(roles, name=None, allow_name=False):
+        properties = {'by': {'type': 'string', 'const': 'role'}, 'value': {'type': 'string', 'enum': list(roles)}}
+        required = list(properties)
+        if name is not None:
+            properties['name'] = {'type': 'string', 'enum': name}
+            required.append('name')
+        elif allow_name:
+            properties['name'] = {'type': 'string', 'minLength': 1, 'maxLength': 500}
+        return {'type': 'object', 'properties': properties, 'required': required, 'additionalProperties': False}
+
+    regions = obligation['within_roles']
+    properties = {'op': {'type':'string','const':'expect'}, 'property': {'type':'string','const':'count'},
+        'value': {'type':'integer','const':0}, 'within': by_role(regions, allow_name=True),
+        'target': by_role(dict.fromkeys(item for role in regions for item in _ITEM_ROLES[role])),
+        'has': by_role(('button',), obligation['row_buttons'])}
+    return {'type': 'object', 'properties': properties, 'required': list(properties), 'additionalProperties': False}
 
 
 def from_approval(text, approved_steps):
@@ -58,10 +186,14 @@ def final_observation_schema(conditions, source_step, default):
     if len(candidates) != 1:
         return default
     item = candidates[0]
-    value = item['value'] if negative else True
+    return text_observation_schema(item if negative else {**item, 'property': 'visible', 'value': True})
+
+
+def text_observation_schema(item):
+    value = item['value']
     properties = {
         'op': {'type': 'string', 'const': 'expect'},
-        'property': {'type': 'string', 'const': item['property'] if negative else 'visible'},
+        'property': {'type': 'string', 'const': item['property']},
         'value': {'type': 'boolean' if type(value) is bool else 'integer', 'const': value},
         'target': {'type': 'object', 'properties': {'by': {'type': 'string', 'const': 'text'},
                    'value': {'type': 'string', 'const': item['target_text']}},
@@ -103,7 +235,8 @@ def has_observation(obligation, procedures, references):
             continue
         preceding = [(pos, operation) for pos, procedure in enumerate(procedures[:source], 1)
                      for operation in (procedure['steps'] if pos < source else block[:index - 1])]
-        if obligation['after_reload'] and not any(s['op'] == 'reload' for _, s in preceding):
+        if obligation['after_reload'] and not any(s['op'] == 'reload' and (required_step is None or pos==source)
+                                                  for pos, s in preceding):
             continue
         earlier = [pos for pos in obligation['previous_visibility_steps'] if pos < source]
         if earlier and not any(pos in earlier and s['op'] == 'expect' and same_text(s)

@@ -124,6 +124,8 @@ def main():
                         if within is not None and scope.count()!=1:
                             raise ValueError('Observation scope must resolve to exactly one region')
                         locator=bound[json.dumps(spec,sort_keys=True)] if spec.get('bind')=='initial' else target(scope,spec)
+                        if step.get('has') is not None:
+                            locator=locator.filter(has=target(page,step['has']))
                         if op=='expect':
                             deadline=time.monotonic()+3
                             while True:

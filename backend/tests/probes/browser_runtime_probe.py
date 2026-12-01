@@ -14,11 +14,13 @@ from tests.fixtures.verification_fixture import NODE_FIXED,NODE_IMPLEMENTATION
 
 
 def manifest(runtime,variant):
-    if variant in ('storage-fixed','storage-volatile'):
+    if variant in ('storage-fixed','storage-volatile','storage-empty-editor'):
         source=browser_storage_fixture.files()
         if variant=='storage-volatile':
             source['static/main.js']=source['static/main.js'].replace(
                 "localStorage.setItem('browser-list', JSON.stringify(next));", 'JSON.stringify(next);')
+        if variant=='storage-empty-editor':
+            source['static/main.js']=source['static/main.js'].replace("item.value = records[0] || '';", "item.value = '';")
         return bundle(browser_storage_fixture.document(),browser_storage_fixture.plan(),
                       source,browser_storage_fixture.STORAGE_IMPLEMENTATION)
     doc=document();plan=copy.deepcopy(PLAN)
@@ -115,6 +117,24 @@ def manifest(runtime,variant):
         plan = {'schema_version': 6, 'cases': [case]}
         doc['content']['requirements'][0]['scenarios'] = [{'kind': 'normal', 'steps': ['Show Amber badge in active badges.', 'Click Dismiss.'],
             'expected': 'Remove Amber badge from active badges. The archived badge stays visible.'}]
+    elif variant in ('empty-collection', 'retained-collection', 'missing-collection'):
+        source['static/index.html'] = '''<!doctype html><html><body>
+<ul id="active" aria-label="Active notices"><li>Review needed <button>Read</button></li></ul>
+<button id="clear">Clear</button><script src="/static/js/main.js"></script></body></html>'''
+        effect = {'empty-collection': "list.innerHTML='<li>No new notices</li>'",
+                  'retained-collection': "list.append(document.createElement('li'))",
+                  'missing-collection': 'list.remove()'}[variant]
+        js = f"document.querySelector('#clear').onclick=()=>{{const list=document.querySelector('#active');{effect};}};"
+        rows = {'op': 'expect', 'target': {'by': 'role', 'value': 'listitem'}, 'property': 'count',
+                'within': {'by': 'role', 'value': 'list', 'name': 'Active notices'},
+                'has': {'by': 'role', 'value': 'button', 'name': 'Read'}}
+        case = {'id':'REQ-001:1', 'steps':[{**rows,'value':1},
+            {'op':'click','target':{'by':'role','value':'button','name':'Clear'}},{**rows,'value':0}],
+            'coverage':[{'source_step':1,'step_indices':[1,2,3],'rationale':'Observe the record count before and after clearing'}]}
+        plan={'schema_version':6,'cases':[case]}
+        requirement=doc['content']['requirements'][0]
+        requirement['description']='Each row has a button labelled Read.'
+        requirement['scenarios']=[{'kind':'normal','steps':['Clear the active notices.'],'expected':'The list is empty.'}]
     elif variant=='bad-validation':js=js.replace('if(!valid(amount.value))','if(false)')
     elif variant=='console':js+='\nsetTimeout(()=>{throw new Error("Synthetic app error")},0);'
     elif variant=='external':js+='\nfetch("http://198.51.100.9/should-not-leave").catch(()=>{});'

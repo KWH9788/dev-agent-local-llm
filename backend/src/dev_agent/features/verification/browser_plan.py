@@ -107,6 +107,7 @@ class Expect(Strict):
     property: Literal['text','value','visible','enabled','checked','count']
     value: str | bool | int
     within: RoleTarget | None = None
+    has: RoleTarget | ButtonTarget | None = None
 
     @model_validator(mode='after')
     def expected_type(self):
@@ -121,6 +122,10 @@ class Expect(Strict):
             raise ValueError('Value is only for input/select controls; displayed output uses text')
         if self.within is not None and isinstance(self.target, ButtonTarget) and self.target.bind == 'initial':
             raise ValueError('Scoped observations require current target lookup')
+        if self.has is not None and (self.property != 'count' or self.within is None
+                or not isinstance(self.target, RoleTarget) or self.target.value not in ('listitem', 'row', 'option')
+                or isinstance(self.has, ButtonTarget) and self.has.bind is not None):
+            raise ValueError('A descendant filter requires a scoped count of collection items')
         return self
 
 
@@ -169,6 +174,8 @@ def case_dict(payload):
         if 'target' in step and step['target'].get('bind') is None:step['target'].pop('bind',None)
         if step.get('within') is None:step.pop('within',None)
         elif step['within'].get('name') is None:step['within'].pop('name',None)
+        if step.get('has') is None:step.pop('has',None)
+        else:step['has']={key:value for key,value in step['has'].items() if value is not None}
     return value
 
 
