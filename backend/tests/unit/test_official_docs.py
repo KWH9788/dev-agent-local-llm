@@ -1,3 +1,4 @@
+import copy
 import json
 import unittest
 from datetime import datetime, timezone
@@ -47,6 +48,30 @@ class OfficialDocumentsTests(unittest.TestCase):
         self.assertEqual(first["documents"], [self.snapshot["documents"][0]])
         self.assertEqual(second["documents"], [])
         self.assertEqual(json.dumps(document), before)
+
+    def test_verify_received_handoff_against_original_cache(self):
+        document = {"document_id": "doc", "version": 1, "content": {"requirements": [
+            {"id": "r1", "title": "소비량", "description": "조회"},
+            {"id": "r2", "title": "메모", "description": "저장"},
+        ]}}
+        self.snapshot["documents"][0]["sources"] = {"metadata": "https://example.org/energy"}
+        original = official_docs.handoff(self.snapshot, document)
+        received = json.loads(json.dumps(original, sort_keys=True))
+        report = official_docs.verify_handoff(self.snapshot, document, received)
+        self.assertEqual(report, {"document_id": "doc", "version": 1, "verified_requirements": 2})
+        for change in ("version", "source", "missing_empty", "requirement_id"):
+            with self.subTest(change=change):
+                altered = copy.deepcopy(received)
+                if change == "version":
+                    altered["version"] = True
+                elif change == "source":
+                    altered["references"][0]["documents"][0]["sources"]["metadata"] += "/other"
+                elif change == "missing_empty":
+                    altered["references"].pop()
+                else:
+                    altered["references"][0]["requirement_id"] = "r2"
+                with self.assertRaises(ValueError):
+                    official_docs.verify_handoff(self.snapshot, document, altered)
 
     def test_example_for_wrong_indicator_is_rejected(self):
         metadata = {"id": "A.B", "source": {"id": "2"}, "name": "전력 소비량"}

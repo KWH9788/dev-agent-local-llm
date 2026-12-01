@@ -89,6 +89,15 @@ def handoff(snapshot, document):
             "references": references}
 
 
+def verify_handoff(snapshot, document, received):
+    expected = handoff(snapshot, document)
+    # Ignore object key order while preserving JSON types, including true versus 1.
+    if json.dumps(received, sort_keys=True) != json.dumps(expected, sort_keys=True):
+        raise ValueError("Received references differ from the approved snapshot and source cache")
+    return {"document_id": expected["document_id"], "version": expected["version"],
+            "verified_requirements": len(expected["references"])}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cache", type=Path, required=True)
@@ -97,6 +106,9 @@ def main():
     commands.add_parser("search").add_argument("requirement")
     commands.add_parser("handoff").add_argument("document", type=Path,
                                                 help="JSON snapshot of an approved document")
+    verify = commands.add_parser("verify-handoff", help="Compare received JSON with the original cache")
+    verify.add_argument("document", type=Path)
+    verify.add_argument("received", type=Path)
     args = parser.parse_args()
     if args.command == "refresh":
         snapshot = refresh(args.cache)
@@ -104,6 +116,11 @@ def main():
     elif args.command == "handoff":
         document = json.loads(args.document.read_text(encoding="utf-8-sig"))
         result = handoff(load_for_search(args.cache), document)
+    elif args.command == "verify-handoff":
+        snapshot = json.loads(args.cache.read_text(encoding="utf-8"))
+        document = json.loads(args.document.read_text(encoding="utf-8-sig"))
+        received = json.loads(args.received.read_text(encoding="utf-8-sig"))
+        result = verify_handoff(snapshot, document, received)
     else:
         result = search(load_for_search(args.cache), args.requirement)
     print(json.dumps(result, ensure_ascii=False, indent=2))
