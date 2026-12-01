@@ -27,6 +27,7 @@ _PREFILL = re.compile(r'\b(?:presents|prefills|fills) (?:its|the selected (?:row
                       r'(?:name|title|value|label) (?:in|into) (?:the )?([^.!?,;]+?) (?:input|field)\b', re.I)
 _ROW_ACTION = re.compile(r'\bclick (?:the )?(?P<button>[^,.]+?) in (?:the )?(?P<record>[^,.]+?) '
                          r'(?:row|item|entry),\s*(?:then\s+)?(?:enter|type|fill)\b', re.I)
+_EDITOR_BUTTON = re.compile(r'\s+and (?:an? |the )?([^.!?,;]+?) button\b', re.I)
 _BLOCK_STORAGE = re.compile(r'^block (?:browser storage|localStorage) writes\b', re.I)
 _CORRUPT_STORAGE = re.compile(r'^corrupt [^.!?;]+\b(?:browser storage|localStorage)\b', re.I)
 
@@ -65,6 +66,25 @@ def observes_prefill(obligation, steps):
         elif step['op']=='expect' and editing and step['property']=='value' and is_input(target):
             observed = step.get('value')==obligation['value']
     return False
+
+
+def observe_editor_button(description, procedure, obligation, steps):
+    """Observe an explicitly approved editor button before attempting its approved click."""
+    prefill = _PREFILL.search(description)
+    declared = _EDITOR_BUTTON.match(description, prefill.end())
+    final_click = _FINAL_CLICK.search(procedure.rstrip('.!。！'))
+    if not declared or not final_click:
+        return
+    name = declared[1].strip(' "\'“”‘’')
+    if name != final_click['button'].strip(' "\'“”‘’') or name == obligation['button']:
+        return
+    target = {'by': 'role', 'value': 'button', 'name': name}
+    clicks = [i for i, step in enumerate(steps) if step['op'] == 'click'
+              and {key: value for key, value in step['target'].items() if value is not None} == target
+              and observes_prefill(obligation, steps[:i])]
+    if len(clicks) != 1:
+        raise ValueError('Click the approved editor button by its current name after observing and filling the field.')
+    steps.insert(clicks[0], {'op': 'expect', 'target': target, 'property': 'present', 'value': True})
 
 
 def empty_collection(text, approved_steps, description):

@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 from dev_agent.features.verification import browser_interface
 from dev_agent.features.verification import browser_model
+from dev_agent.features.verification import browser_obligations
 from dev_agent.features.verification import browser_plan
 from dev_agent.features.generation import code_model
 from dev_agent.models import model
@@ -497,6 +498,44 @@ class BrowserPlanTests(unittest.TestCase):
             row, = browser_model.expected_conditions(scenario, ui_interface=uncertain)
             self.assertNotIn('observed_scope', row['negative_observation'])
 
+    def test_business_list_resolves_to_an_observed_table_only_with_unique_evidence(self):
+        scenario = {'steps': ['Clear entries.'], 'expected': 'The list is empty.'}
+        description = 'Each entry has a button labelled Open.'
+        counts = {'list': 0, 'listbox': 0, 'table': 1, 'grid': 0}
+        condition, = browser_model.expected_conditions(scenario, description, {'region_counts': counts})
+        obligation = condition['collection_observation']
+        self.assertEqual(obligation['observed_scope'], {'by': 'role', 'value': 'table'})
+        schema = browser_obligations.collection_observation_schema(obligation)
+        self.assertEqual(schema['properties']['target']['properties']['value']['enum'], ['row'])
+        for context in ({'region_counts': {**counts, 'list': 1}}, {'region_counts': counts, 'truncated': True},
+                        {'region_counts': {'table': 1, 'grid': 0}}):
+            condition, = browser_model.expected_conditions(scenario, description, context)
+            self.assertNotIn('observed_scope', condition['collection_observation'])
+
+    def test_approved_editor_button_presence_precedes_click_and_survives_its_failure(self):
+        description = 'Opening a row presents its title in the Title field and a Commit button.'
+        procedure = 'Click Open in the Draft note row, then enter Final note in Title, then click Commit.'
+        obligation, = browser_obligations.approved_prefills(description, [procedure])
+        field = {'by': 'label', 'value': 'Title'}
+        button = {'by': 'role', 'value': 'button', 'name': 'Commit'}
+        steps = [{'op': 'click', 'target': {'by': 'role', 'value': 'button', 'name': 'Open'}},
+                 {'op': 'expect', 'target': field, 'property': 'value', 'value': 'Draft note'},
+                 {'op': 'fill', 'target': field, 'value': 'Final note'},
+                 {'op': 'click', 'target': button}]
+        browser_obligations.observe_editor_button(description, procedure, obligation, steps)
+        self.assertEqual(steps[3], {'op': 'expect', 'target': button, 'property': 'present', 'value': True})
+        case = {'id': 'REQ-001:1', 'steps': steps}
+        plan = {'cases': [case]}
+        for count in (0, 2):
+            evidence = observations(plan)
+            responses = evidence['cases'][0]['responses']
+            responses[3].update(actual=bool(count), count=count, box=None,
+                                error='' if count else 'Observation timeout: present')
+            responses[4].update(error='Click target missing or ambiguous')
+            result, = browser_plan.evaluate(plan, evidence)
+            self.assertEqual(result['mismatch_steps'], [] if count else [4])
+            self.assertEqual(result['incomplete_steps'], [5])
+
     def test_display_message_defined_by_requirement_needs_positive_observation(self):
         scenario = {'steps': ['Open the form.', 'Submit an expired request.'], 'expected': 'Request expired is visible.'}
         conditions = browser_model.expected_conditions(scenario, 'Show Request expired for an expired request.')
@@ -549,7 +588,6 @@ class BrowserPlanTests(unittest.TestCase):
         self.assertEqual(browser_model.observation_findings(browser_model.expected_conditions(scenario), proposal), [])
 
     def test_approved_prefill_must_be_observed_between_action_and_overwrite(self):
-        from dev_agent.features.verification import browser_obligations
         description = 'Opening a row presents its title in the Title field.'
         procedures = ['Click Open in the Draft note row, then enter Final note in Title.']
         obligation, = browser_obligations.approved_prefills(description, procedures)

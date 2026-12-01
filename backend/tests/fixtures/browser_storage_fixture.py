@@ -42,7 +42,8 @@ def plan():
     steps = [
         [fill('Item', 'Quartz'), click('Add'), items('Quartz'),
          fill('Filter', 'Missing'), items(''), fill('Filter', ''), items('Quartz'),
-         click('Edit'), expect('label', 'Item', 'value', 'Quartz'), fill('Item', 'Ochre'), click('Rename'),
+         click('Edit'), expect('label', 'Item', 'value', 'Quartz'), fill('Item', 'Ochre'),
+         {'op': 'expect', 'target': click('Rename')['target'], 'property': 'present', 'value': True}, click('Rename'),
          items('Ochre'), {'op': 'reload'}, items('Ochre'),
          click('Delete'), items(''), {'op': 'reload'}, items('')],
         [click('Add'), error('Name is required'), items('')],
@@ -52,6 +53,7 @@ def plan():
          fill('Item', 'Ochre'), click('Add'), error('Storage write failed'), items('Quartz'),
          click('Edit'), fill('Item', 'Ochre'), click('Rename'), error('Storage write failed'), items('Quartz'),
          click('Delete'), error('Storage write failed'), items('Quartz'),
+         fill('Filter', 'Ochre'), items(''), fill('Filter', ''), items('Quartz'),
          {'op': 'reload'}, items('Quartz')],
         [expect('text', 'Add', 'enabled', True)],
     ]

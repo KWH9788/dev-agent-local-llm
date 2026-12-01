@@ -14,8 +14,10 @@ from tests.fixtures.verification_fixture import NODE_FIXED,NODE_IMPLEMENTATION
 
 
 def manifest(runtime,variant):
-    if variant in ('storage-fixed','storage-volatile','storage-empty-editor','storage-uncommitted'):
+    if variant in ('storage-fixed','storage-volatile','storage-empty-editor','storage-uncommitted','editor-button-missing'):
         source=browser_storage_fixture.files()
+        if variant=='editor-button-missing':
+            source['static/index.html']=source['static/index.html'].replace('>Rename</button>', '>Apply</button>')
         if variant=='storage-volatile':
             source['static/main.js']=source['static/main.js'].replace(
                 "localStorage.setItem('browser-list', JSON.stringify(next));", 'JSON.stringify(next);')

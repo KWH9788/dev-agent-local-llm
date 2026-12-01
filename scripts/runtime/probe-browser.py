@@ -56,6 +56,7 @@ class InitialButton:
 def read(page,locator,spec,prop):
     count=locator.count()
     if prop=='count':return count
+    if prop=='present':return count>0
     if prop=='visible' and count==0:return False
     if count!=1:return None
     if prop!='visible' and not locator.is_visible():return '' if prop=='text' else None

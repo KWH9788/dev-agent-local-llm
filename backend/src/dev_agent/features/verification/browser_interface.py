@@ -6,6 +6,7 @@ from dev_agent.features.verification.verification_plan import Strict
 Text=Annotated[str,Field(max_length=500)]
 RegionRole=Literal['list','listbox','table','grid','dialog']
 RegionCount=Annotated[int,Field(strict=True,ge=0,le=1001)]
+COLLECTION_ROLES = ('list', 'listbox', 'table', 'grid')
 
 
 class Control(Strict):
@@ -58,3 +59,15 @@ def unique_region(roles, context):
         role = next(role for role in roles if counts[role] == 1)
         return {'by':'role','value':role}
     return None
+
+
+def observation_roles(roles, context):
+    """A business list can be rendered as a list, selection widget, table or grid."""
+    if tuple(roles) != COLLECTION_ROLES[:2] or not context:
+        return roles
+    if context.get('truncated') or context.get('discovery_errors_present'):
+        return roles
+    counts = context.get('region_counts', {})
+    if all(role in counts for role in COLLECTION_ROLES):
+        return list(COLLECTION_ROLES)
+    return roles
