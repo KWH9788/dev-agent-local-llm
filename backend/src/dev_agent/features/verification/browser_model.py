@@ -38,6 +38,9 @@ by=text로 text를 검사할 때는 target.value에 기대 문자열을 한 번�
 visible/enabled/checked는 불리언, count는 정수다. text는 표시 텍스트 전체를 공백 정규화해 비교한다.
 비표시는 visible=false, 특정 표시 문구의 DOM 부재는 by=text와 count=0으로 확인한다.
 expect에 within={"by":"role","value":"list"}처럼 단일 영역을 지정할 수 있다. 이름이 있는 영역은 name을 포함한다.
+빈 컬렉션은 지정 영역의 업무 항목 count=0으로 관측한다. 목록 자체의 count=0은 목록 부재를 검사한다.
+업무 행마다 승인된 버튼이 있으면 has={"by":"role","value":"button","name":"승인 버튼 이름"}로
+해당 버튼을 자손으로 가진 업무 행만 센다. 표의 제목 행을 제외하려면 데이터 셀 역할을 has에 지정한다.
 같은 대상과 범위가 전환 전에 표시됐다고 승인본에 있으면 앞서 visible=true로 확인한다.
 fill의 value는 문자열 또는 {"$sample_text":승인된 글자수}다. 길이 표본을 직접 세지 않는다.
 click만 하고 기능을 확인했다고 하지 않는다. 초기 상태·각 조작 뒤 결과·오류 뒤 상태 보존·초기화를
@@ -48,9 +51,12 @@ approved_procedures의 approved_text가 각 블록이 수행할 원문이다. �
 있으면 초기 화면 관측 후 그 조작까지 같은 블록에서 수행한다. 초기 관측만으로 첫 절차를 대체하지 않는다.
 복합 절차의 모든 조작·반복을 그 블록에서 끝내며 뒤 절차로 밀거나 마지막 절차를 누락하지 않는다.
 steps에는 마지막 관측 이전의 조작과 중간 기대 검사를 실제 실행 순서대로 작성한다. observation에는
-이 절차의 마지막 expect 또는 http 한 개를 작성한다. 관측만 필요한 절차는 steps를 빈 배열로 둔다.
+이 절차의 마지막 expect 또는 http 한 개를 작성한다. 스키마에 after_observation이 있으면 같은 조작
+뒤의 추가 기대 관측을 그 배열에 모두 작성한다. 관측만 필요한 절차는 steps를 빈 배열로 둘 수 있다.
 각 조작 뒤 필요한 expect를 같은 순서에 배치한다. 최종 기대 결과가 뒤 절차에 있으면 이 절차에 해당하는
 승인 근거로 중간 결과를 확인한다. 중간 상태가 승인 근거에서 도출되지 않으면 임의 값을 만들지 않는다.
+승인된 업무 설명에 조작 직후 입력값 자동 채움이 있고 절차에 같은 입력의 변경이 있으면, 값을 덮어쓰기 전에
+그 입력의 value를 확인한다. 새로고침 이후 상태는 반드시 reload 뒤에 별도로 관측한다.
 절차 사이의 상태는 유지된다. 실행기는 블록을 순서대로 펼치고 실제 실행 순번은 시스템이 계산한다.
 번호만 되풀이하지 말고 각 절차의 모든 조건을 실제 입력·조작·관측으로 작성한다.
 권한 시나리오에만 access를 public 또는 restricted로 넣는다. public은 승인상 로그인/키 없는
@@ -66,6 +72,11 @@ previous_proposal이 있으면 지적한 오류만 승인 기준에 맞춰 보�
 approved_expected_conditions의 원문을 가리킨다. 각 지적 조건을 해당 시점에 실제로 확인한다.
 negative_observation이 있으면 명확한 승인 문구에서 도출한 관측 조건이다. 같은 표시 문구의 관측을
 지정된 속성·값·영역에서 수행한다. source_step이 주어지면 그 절차 조작 뒤, after_reload면 reload 뒤 확인한다.
+collection_observation은 지정 절차에서 컨테이너 내부의 업무 항목 count=0을 뜻한다. row_buttons가
+있으면 승인된 이름 하나를 정확히 has에 사용한다. 목록·표 자체가 없는지 확인하는 관측은 추가하지 않는다.
+after_click이 지정되면 버튼을 누른 뒤 관측한다. visible_observation은 지정 절차 후반에 문구를
+지정된 영역에서 visible=true로 확인한다. after_reload가 true이면 reload 뒤에 관측한다.
+approved_prefills가 있으면 지정 절차에서 해당 버튼을 누르고 같은 입력을 수정하기 전에 승인된 value를 관측한다.
 '''
 
 REVIEW='''당신은 독립 UI 검사 계획의 내용 검토자다. 승인 document와 단일 scenario/case만 받는다.
@@ -88,6 +99,8 @@ bind="initial" 버튼은 초기 exact role/name으로 연결한 동일 DOM 요�
 아니므로 변경된 버튼 text 기대값과 초기 name이 다르다는 이유로 모순이라 하지 않는다.
 앞 expect 후에 다음 조작과 expect로 이어진다. 각 expect의 target/property/value가 해당 시점의
 승인 조건을 검사하는지 대조한다. 블록 사이의 상태 변화와 시점을 구분하며 다른 블록의 값을 섞지 않는다.
+업무 설명이 승인한 입력값 자동 채움은 사용자 입력으로 덮어쓰기 전의 value 관측으로 대조한다.
+새로고침 직전 관측은 새로고침 뒤 상태의 근거가 아니다. 빈 컬렉션은 업무 항목 수를 인용한다.
 true/false만 보고 앱 상태를 단정하지 말고 실제 target·property·value를 함께 해석한다.
 문제를 인용할 때는 source_step과 그 블록의 조작/관측을 구체적으로 대조한다.
 가독성·취향·스타일을 추가 승인 기준으로 만들지 않는다. 한도 내 단순 중복 관측은 그 자체로 문제가 아니다.
@@ -214,21 +227,37 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False):
     try:
         for identifier,scenario in verification_plan.scenarios(document).items():
             approved_procedures=[{'source_step':i,'approved_text':text} for i,text in enumerate(scenario['steps'],1)]
-            approved_conditions=expected_conditions(scenario)
             focused_document=copy.deepcopy(document)
             requirement=next(item for item in focused_document['content']['requirements'] if item['id']==scenario['requirement_id'])
+            description=requirement.get('description','')
+            approved_conditions=expected_conditions(scenario,description)
+            prefills=browser_obligations.approved_prefills(description,scenario['steps'])
             requirement['scenarios']=[{key:value for key,value in scenario.items() if key!='requirement_id'}]
             focused_document['content']['requirements']=[requirement]
             entries=[]
+            collections=[row['collection_observation'] for row in approved_conditions if 'collection_observation' in row]
             for i in range(1,len(scenario['steps'])+1):
-                observation=browser_obligations.final_observation_schema(approved_conditions,i,
-                    {'anyOf':[{'$ref':'#/$defs/Expect'},{'$ref':'#/$defs/Http'}]})
-                entries.append({'type':'object','properties':{
+                default_observation={'anyOf':[{'$ref':'#/$defs/Expect'},{'$ref':'#/$defs/Http'}]}
+                observation=browser_obligations.final_observation_schema(approved_conditions,i,default_observation)
+                if len(collections)==1 and collections[0]['source_step']==i:
+                    observation=browser_obligations.collection_observation_schema(collections[0])
+                visible = [browser_obligations.text_observation_schema(row['visible_observation'])
+                           for row in approved_conditions if row.get('visible_observation', {}).get('source_step') == i]
+                if visible and observation is default_observation:
+                    observation = visible.pop(0)
+                entry={'type':'object','properties':{
                     'source_step':{'type':'integer','const':i},
                     'rationale':{'type':'string','minLength':1,'maxLength':2000},
                     'steps':{'type':'array','maxItems':39,'items':schema['properties']['steps']['items']},
                     'observation':observation},
-                    'required':['source_step','rationale','steps','observation'],'additionalProperties':False})
+                    'required':['source_step','rationale','steps','observation'],'additionalProperties':False}
+                if visible:
+                    entry['properties']['after_observation'] = {
+                        'type':'array', 'minItems':len(visible), 'maxItems':len(visible), 'items':False,
+                        'prefixItems':visible,
+                    }
+                    entry['required'].append('after_observation')
+                entries.append(entry)
             focused={'type':'object','properties':{'id':{'type':'string','const':identifier},
                 'procedures':{'type':'array','minItems':len(entries),'maxItems':len(entries),
                               'prefixItems':entries,'items':False}},'required':['id','procedures'],'additionalProperties':False}
@@ -238,9 +267,11 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False):
             output={'$defs':definitions,'anyOf':[focused,error_schema]}
             feedback=None
             for attempt in range(2):
-                answer=request('proposal',proposal_prompt,{'document':focused_document,'scenario_id':identifier,
+                payload={'document':focused_document,'scenario_id':identifier,
                     'scenario':scenario,'approved_procedures':approved_procedures,'approved_expected_conditions':approved_conditions,
-                    'previous_proposal':feedback},output)
+                    'previous_proposal':feedback}
+                if prefills:payload['approved_prefills']=prefills
+                answer=request('proposal',proposal_prompt,payload,output)
                 if set(answer)=={'error'} and isinstance(answer['error'],str):
                     raise model.ModelError('unsupported_browser_verification: '+answer['error'][:2000])
                 try:
@@ -253,10 +284,21 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False):
                                 raise ValueError('Initial button name is not in the executed initial interface; use an observed initial name or a current lookup')
                     partial={'content':{'requirements':[{'id':scenario['requirement_id'],'scenarios':[scenario]}]}}
                     browser_plan.validate({'schema_version':6,'cases':[{**case,'id':scenario['requirement_id']+':1'}]},partial,allow_storage=allow_storage)
+                    missing = set(observation_findings(approved_conditions,proposal))
+                    findings=[{'condition_index':row['condition_index'],'status':'missing',
+                            'reason':('Observe the scoped row count after the approved action without asserting that the collection itself is absent.'
+                                      if 'collection_observation' in row else
+                                      'Add the exact approved visible-state observation at the approved time.')}
+                            for row in approved_conditions if row['condition_index'] in missing]
+                    findings.extend({'source_step':row['source_step'],'status':'missing',
+                        'reason':'Observe the approved prefilled input value after opening the editor and before filling the input.'}
+                        for row in prefills if not browser_obligations.observes_prefill(
+                            row,proposal['procedures'][row['source_step']-1]['steps']))
+                    if findings:raise ReviewFindings(findings)
                     review=request('review',review_prompt,{'document':focused_document,'scenario_id':identifier,
                         'scenario':scenario,'approved_procedures':approved_procedures,
                         'approved_expected_conditions':approved_conditions,'case':review_case(proposal)},review_schema(proposal,scenario))
-                    validate_review(review,proposal,scenario)
+                    validate_review(review,proposal,scenario,approved_conditions)
                 except ValueError as error:
                     if attempt==1:raise
                     feedback={'case':answer,'error':str(error)[:4000]}
@@ -272,17 +314,21 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False):
 
 
 def expand_observations(answer):
-    """Append each required final observation before compilation and content review."""
+    """Append the recorded end-of-procedure observations in execution order."""
     if not isinstance(answer.get('procedures'), list):
         raise ValueError('The browser proposal needs an ordered list of procedures')
     procedures = []
     for index, block in enumerate(answer['procedures'], 1):
-        if (not isinstance(block, dict) or set(block) != {'source_step', 'rationale', 'steps', 'observation'}
+        if (not isinstance(block, dict) or set(block) - {'after_observation'} != {'source_step', 'rationale', 'steps', 'observation'}
                 or not isinstance(block['steps'], list) or not isinstance(block['observation'], dict)
                 or block['observation'].get('op') not in ('expect', 'http')):
             raise ValueError(f'Procedure {index} needs an observation field with its final expect or http check')
+        additional = block.get('after_observation', [])
+        if not isinstance(additional, list) or any(not isinstance(step, dict) or step.get('op') != 'expect'
+                                                   for step in additional):
+            raise ValueError(f'Procedure {index} requires expect checks for its additional observations')
         procedures.append({'source_step': block['source_step'], 'rationale': block['rationale'],
-                           'steps': [*block['steps'], block['observation']]})
+                           'steps': [*block['steps'], block['observation'], *additional]})
     return {**answer, 'procedures': procedures}
 
 
@@ -325,7 +371,7 @@ def initial_button_names(ui_interface):
                    if c['role']=='button' and (c['aria_label'] or c['label'] or c['visible_text'])})
 
 
-def expected_conditions(scenario):
+def expected_conditions(scenario,description=''):
     # Preserve approval text even when a direct negative observation can be derived.
     parts=[text.strip() for text in re.split(r'(?<=[.!?。！？;；])\s+|\n+',scenario['expected']) if text.strip()]
     if not 1<=len(parts)<=100:raise ValueError('Expected result exceeds the bounded review partition limit')
@@ -334,8 +380,32 @@ def expected_conditions(scenario):
         condition={'condition_index':index,'approved_text':text}
         obligation=browser_obligations.from_approval(text,scenario['steps'])
         if obligation is not None:condition['negative_observation']=obligation
+        collection=browser_obligations.empty_collection(text,scenario['steps'],description)
+        if collection is not None:condition['collection_observation']=collection
+        visible=browser_obligations.explicit_visibility(text,scenario['steps'],description)
+        if visible is not None:condition['visible_observation']=visible
         conditions.append(condition)
     return conditions
+
+
+def observes_condition(condition,procedures,references):
+    if 'collection_observation' in condition:
+        obligation=condition['collection_observation']
+        steps=procedures[obligation['source_step']-1]['steps']
+        return any(ref['source_step']==obligation['source_step']
+                   and browser_obligations.observes_empty_after_action(obligation,steps,ref['step_index']-1)
+                   for ref in references)
+    if 'visible_observation' in condition:
+        return browser_obligations.has_observation(condition['visible_observation'],procedures,references)
+    return True
+
+
+def observation_findings(conditions,proposal):
+    procedures=proposal['procedures']
+    references=[{'source_step':source,'step_index':index}
+                for source,block in enumerate(procedures,1) for index,step in enumerate(block['steps'],1)
+                if step['op']=='expect']
+    return [row['condition_index'] for row in conditions if not observes_condition(row,procedures,references)]
 
 
 def review_case(proposal):
@@ -357,7 +427,7 @@ class ReviewFindings(ValueError):
         super().__init__('Content review: ' + json.dumps(self.findings, ensure_ascii=False))
 
 
-def validate_review(review,proposal,scenario):
+def validate_review(review,proposal,scenario,approved_conditions=None):
     if set(review)!={'procedures','expected_conditions'} or not isinstance(review['procedures'],list) or len(review['procedures'])!=len(proposal['procedures']):
         raise ValueError('Every approved procedure needs a content review')
     problems=[]
@@ -373,7 +443,7 @@ def validate_review(review,proposal,scenario):
         elif not any(block['steps'][i-1]['op'] in ('expect','http') for i in row['checked_steps']):
             raise ValueError('Covered review must cite actual expected observations, not only IDs or actions')
     conditions=review['expected_conditions']
-    approved_conditions=expected_conditions(scenario)
+    if approved_conditions is None:approved_conditions=expected_conditions(scenario)
     if not isinstance(conditions,list) or len(conditions)!=len(approved_conditions):
         raise ValueError('Every expected condition needs a content review')
     for approved,row in zip(approved_conditions,conditions):
@@ -398,7 +468,10 @@ def validate_review(review,proposal,scenario):
                              'reason':'Add an observation that directly checks this approved outcome at its stated time.'})
         else:
             obligation=approved.get('negative_observation')
-            if obligation and not browser_obligations.has_observation(obligation,proposal['procedures'],row['observations']):
+            if not observes_condition(approved,proposal['procedures'],row['observations']):
+                problems.append({'condition_index':row['condition_index'],'status':'missing',
+                                 'reason':'Cite the specified collection count or visible-state observation.'})
+            elif obligation and not browser_obligations.has_observation(obligation,proposal['procedures'],row['observations']):
                 problems.append({'condition_index':row['condition_index'],'status':'missing',
                                  'reason':'Cite the approved negative observation with its exact target, expected value, scope and timing. Observe earlier visibility when the approval establishes it.'})
             elif row['scope']=='throughout':
