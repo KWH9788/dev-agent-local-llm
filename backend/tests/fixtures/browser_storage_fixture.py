@@ -19,10 +19,10 @@ def content():
              'expected': 'The edited item remains after reload. The deleted item stays absent.'},
             {'kind': 'exception', 'steps': ['Try to add a blank item.'],
              'expected': 'A required-name error appears and the list remains empty.'},
-            {'kind': 'exception', 'steps': ['Save an item, corrupt stored JSON and reload.'],
+            {'kind': 'exception', 'steps': ['Save an item.', 'Corrupt the data in browser storage and reload.'],
              'expected': 'A stored-data error appears and the list opens empty.'},
-            {'kind': 'exception', 'steps': ['Save an item, block storage writes, try to add another and reload.'],
-             'expected': 'A storage error appears and only the original item remains.'},
+            {'kind': 'exception', 'steps': ['Save an item.', 'Block browser storage writes. Try to add, rename and delete. Reload.'],
+             'expected': 'Each rejected write shows a storage error. Only the original item remains before and after reload.'},
             {'kind': 'permission', 'steps': ['Open the list without signing in.'],
              'expected': 'The visitor can see and use the Add button.'},
         ]}],
@@ -50,12 +50,19 @@ def plan():
          {'op': 'corrupt_storage'}, {'op': 'reload'}, error('Stored data is unreadable'), items('')],
         [fill('Item', 'Quartz'), click('Add'), items('Quartz'), {'op': 'block_storage_writes'},
          fill('Item', 'Ochre'), click('Add'), error('Storage write failed'), items('Quartz'),
+         click('Edit'), fill('Item', 'Ochre'), click('Rename'), error('Storage write failed'), items('Quartz'),
+         click('Delete'), error('Storage write failed'), items('Quartz'),
          {'op': 'reload'}, items('Quartz')],
         [expect('text', 'Add', 'enabled', True)],
     ]
     cases = [{'id': f'REQ-001:{index}', 'steps': case_steps, 'coverage': [
         {'source_step': 1, 'step_indices': list(range(1, len(case_steps)+1)), 'rationale': 'Observe approved list behavior'}]}
         for index, case_steps in enumerate(steps, 1)]
+    for index in (2, 3):
+        cases[index]['coverage'] = [
+            {'source_step': 1, 'step_indices': [1, 2, 3], 'rationale': 'Commit the initial item'},
+            {'source_step': 2, 'step_indices': list(range(4, len(steps[index])+1)), 'rationale': 'Run approved storage setup and observe outcome'},
+        ]
     cases[-1]['access'] = 'public'
     return {'schema_version': 6, 'cases': cases}
 

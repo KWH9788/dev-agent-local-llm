@@ -4,7 +4,7 @@ import json
 import re
 import time
 
-from dev_agent.features.verification import browser_obligations, browser_plan
+from dev_agent.features.verification import browser_interface, browser_obligations, browser_plan
 from dev_agent.features.generation import code_model
 from dev_agent.models import model
 from dev_agent.features.verification import verification_plan
@@ -130,11 +130,13 @@ case의 각 steps에는 시스템이 계산한 블록 내부 step_index가 표�
 
 INTERFACE='''
 ui_interface가 있으면 같은 생성본의 격리 화면에서 수집한 기술 인터페이스 표지다.
-역할·라벨·버튼 표시명·이름 있는 영역만 선택자 연결에 사용할 수 있다.
+역할·라벨·버튼 표시명·이름 있는 영역·초기 화면의 영역 역할 개수를 선택자 연결에 사용할 수 있다.
 구현 소스·입력값·출력 본문은 없으며 기대값·업무 규칙의 근거는 오직 승인 document다.
 예를 들어 라벨의 장식 문자를 실제 표지에 맞출 수 있지만 승인된 결과를 관측값으로 바꾸면 안 된다.
 필수 요소가 수집되지 않았다고 승인 조건을 생략하거나 부재를 정상으로 인정하지 않는다.
 현재 버튼 표시명은 초기 연결 정보이며 조작 이후 이름과 상태는 승인 규칙에 따라 검사한다.
+observed_scope가 지정된 조건은 이전 상태와 조작·새로고침 뒤에 동일한 within을 사용한다.
+observed_scope의 역할을 name으로 반복하거나 다른 이름을 추가하지 않는다.
 '''
 
 
@@ -143,6 +145,7 @@ STORAGE='''
 {"op":"corrupt_storage"}, {"op":"reload"} 순서로 실행한다. 기존 JSON 값만 손상시키며 키나 값을 지정하지 않는다.
 승인된 저장 실패 예외에서는 {"op":"block_storage_writes"} 후 저장을 시도한다. 그 시나리오의 setItem 쓰기가 거부된다.
 두 동작은 준비 단계다. 승인된 예외 표시와 기존 데이터 상태는 실제 화면으로 확인한다.
+승인 절차가 저장 준비로 시작하면 지정된 준비 동작부터 실행한다. 준비 동작을 앱의 HTTP 요청으로 대체하지 않는다.
 새로고침 뒤 유지·복구가 승인됐으면 reload와 그 뒤의 관측이 모두 있어야 한다.
 '''
 
@@ -230,12 +233,14 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False):
             focused_document=copy.deepcopy(document)
             requirement=next(item for item in focused_document['content']['requirements'] if item['id']==scenario['requirement_id'])
             description=requirement.get('description','')
-            approved_conditions=expected_conditions(scenario,description)
+            approved_conditions=expected_conditions(scenario,description,ui_interface)
             prefills=browser_obligations.approved_prefills(description,scenario['steps'])
             requirement['scenarios']=[{key:value for key,value in scenario.items() if key!='requirement_id'}]
             focused_document['content']['requirements']=[requirement]
             entries=[]
             collections=[row['collection_observation'] for row in approved_conditions if 'collection_observation' in row]
+            setups = {i: action for i, text in enumerate(scenario['steps'], 1)
+                      if allow_storage and (action := browser_obligations.storage_setup(text))}
             for i in range(1,len(scenario['steps'])+1):
                 default_observation={'anyOf':[{'$ref':'#/$defs/Expect'},{'$ref':'#/$defs/Http'}]}
                 observation=browser_obligations.final_observation_schema(approved_conditions,i,default_observation)
@@ -251,6 +256,11 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False):
                     'steps':{'type':'array','maxItems':39,'items':schema['properties']['steps']['items']},
                     'observation':observation},
                     'required':['source_step','rationale','steps','observation'],'additionalProperties':False}
+                if i in setups:
+                    entry['properties']['steps'].update(minItems=1, prefixItems=[{
+                        'type':'object', 'properties':{'op': {'type':'string','const':setups[i]}},
+                        'required':['op'], 'additionalProperties':False,
+                    }])
                 if visible:
                     entry['properties']['after_observation'] = {
                         'type':'array', 'minItems':len(visible), 'maxItems':len(visible), 'items':False,
@@ -288,7 +298,7 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False):
                     findings=[{'condition_index':row['condition_index'],'status':'missing',
                             'reason':('Observe the scoped row count after the approved action without asserting that the collection itself is absent.'
                                       if 'collection_observation' in row else
-                                      'Add the exact approved visible-state observation at the approved time.')}
+                                      'Use the approved observation at its required time and keep the same observed scope for related checks.')}
                             for row in approved_conditions if row['condition_index'] in missing]
                     findings.extend({'source_step':row['source_step'],'status':'missing',
                         'reason':'Observe the approved prefilled input value after opening the editor and before filling the input.'}
@@ -371,19 +381,24 @@ def initial_button_names(ui_interface):
                    if c['role']=='button' and (c['aria_label'] or c['label'] or c['visible_text'])})
 
 
-def expected_conditions(scenario,description=''):
+def expected_conditions(scenario,description='',ui_interface=None):
     # Preserve approval text even when a direct negative observation can be derived.
     parts=[text.strip() for text in re.split(r'(?<=[.!?。！？;；])\s+|\n+',scenario['expected']) if text.strip()]
     if not 1<=len(parts)<=100:raise ValueError('Expected result exceeds the bounded review partition limit')
     conditions=[]
     for index, text in enumerate(parts, 1):
         condition={'condition_index':index,'approved_text':text}
-        obligation=browser_obligations.from_approval(text,scenario['steps'])
-        if obligation is not None:condition['negative_observation']=obligation
-        collection=browser_obligations.empty_collection(text,scenario['steps'],description)
-        if collection is not None:condition['collection_observation']=collection
-        visible=browser_obligations.explicit_visibility(text,scenario['steps'],description)
-        if visible is not None:condition['visible_observation']=visible
+        observations = {
+            'negative_observation': browser_obligations.from_approval(text,scenario['steps']),
+            'collection_observation': browser_obligations.empty_collection(text,scenario['steps'],description),
+            'visible_observation': browser_obligations.explicit_visibility(text,scenario['steps'],description),
+        }
+        for kind, obligation in observations.items():
+            if obligation is not None:
+                scope = browser_interface.unique_region(obligation['within_roles'], ui_interface)
+                if scope is not None:
+                    obligation['observed_scope'] = scope
+                condition[kind] = obligation
         conditions.append(condition)
     return conditions
 
@@ -397,6 +412,9 @@ def observes_condition(condition,procedures,references):
                    for ref in references)
     if 'visible_observation' in condition:
         return browser_obligations.has_observation(condition['visible_observation'],procedures,references)
+    negative = condition.get('negative_observation', {})
+    if 'observed_scope' in negative:
+        return browser_obligations.has_observation(negative,procedures,references)
     return True
 
 

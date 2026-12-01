@@ -11,6 +11,7 @@ while time.monotonic()<deadline:
         with socket.create_connection(('127.0.0.1',8080),timeout=.5):break
     except OSError:time.sleep(.2)
 roles=['button','textbox','spinbutton','searchbox','checkbox','radio','switch','combobox','listbox']
+region_roles=('list','listbox','table','grid','dialog')
 controls=[];regions=[];errors=[];truncated=False
 with sync_playwright() as p:
     browser=p.chromium.launch()
@@ -43,6 +44,7 @@ with sync_playwright() as p:
             value=nodes.nth(index).evaluate('''element => ({tag:element.tagName.toLowerCase(),
                 aria_label:element.getAttribute('aria-label')||'',declared_role:element.getAttribute('role')||''})''')
             regions.append({key:str(text).replace('\x00','\\0')[:500] for key,text in value.items()})
-        print(json.dumps({'schema_version':1,'controls':controls,'named_regions':regions,
+        region_counts={role:min(1001,page.get_by_role(role).count()) for role in region_roles}
+        print(json.dumps({'schema_version':1,'controls':controls,'named_regions':regions,'region_counts':region_counts,
                           'errors':[e.replace('\x00','\\0')[:500] for e in errors[:30]],'truncated':truncated},ensure_ascii=False))
     finally:context.close();browser.close()

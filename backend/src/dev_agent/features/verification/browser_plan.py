@@ -8,6 +8,7 @@ import re
 from typing import Annotated, Literal
 
 from pydantic import Field, field_validator, model_validator
+from dev_agent.features.verification.browser_obligations import storage_setup
 from dev_agent.features.verification.verification_plan import Strict, Step as HttpStep, digest, scenarios, required_lengths, materialize_body
 
 
@@ -221,6 +222,11 @@ def validate(payload,document,allow_storage=False):
                     or any(i<1 or i>len(case['steps']) for i in indices)
                     or not any(case['steps'][i-1]['op'] in ('expect','http') for i in indices)):
                 raise ValueError('Each source step needs executed observations, not only actions')
+            if allow_storage:
+                source_step = entry['source_step']
+                setup = storage_setup(scenario['steps'][source_step-1])
+                if setup and case['steps'][min(indices)-1]['op'] != setup:
+                    raise ValueError(f'Approved procedure {source_step} must start with browser setup {setup}')
         if not any(step['op']=='expect' for step in case['steps']):
             raise ValueError('A browser case must observe actual UI state')
         approved=[check['request'] for check in scenario.get('http_checks',[])]
