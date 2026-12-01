@@ -27,6 +27,16 @@ _PREFILL = re.compile(r'\b(?:presents|prefills|fills) (?:its|the selected (?:row
                       r'(?:name|title|value|label) (?:in|into) (?:the )?([^.!?,;]+?) (?:input|field)\b', re.I)
 _ROW_ACTION = re.compile(r'\bclick (?:the )?(?P<button>[^,.]+?) in (?:the )?(?P<record>[^,.]+?) '
                          r'(?:row|item|entry),\s*(?:then\s+)?(?:enter|type|fill)\b', re.I)
+_BLOCK_STORAGE = re.compile(r'^block (?:browser storage|localStorage) writes\b', re.I)
+_CORRUPT_STORAGE = re.compile(r'^corrupt [^.!?;]+\b(?:browser storage|localStorage)\b', re.I)
+
+
+def storage_setup(text):
+    if _BLOCK_STORAGE.search(text):
+        return 'block_storage_writes'
+    if _CORRUPT_STORAGE.search(text):
+        return 'corrupt_storage'
+    return None
 
 
 def approved_prefills(description, procedures):
@@ -105,7 +115,7 @@ def observes_empty_collection(obligation, step):
     item = step.get('target') or {}
     marker = step.get('has') or {}
     if (step['op'] != 'expect' or step['property'] != 'count' or type(step.get('value')) is not int or step['value'] != 0
-            or role not in obligation['within_roles'] or item.get('by') != 'role'
+            or not scope_matches(obligation, region) or item.get('by') != 'role'
             or item.get('value') not in _ITEM_ROLES[role] or item.get('name') is not None):
         return False
     return marker.get('value') == 'button' and marker.get('name') in obligation['row_buttons']
@@ -126,23 +136,35 @@ def observes_empty_after_action(obligation, steps, index):
                    and step['target'].get('name') in (None, region.get('name')) for step in steps[last_action+1:])
 
 
-def collection_observation_schema(obligation):
-    def by_role(roles, name=None, allow_name=False):
-        properties = {'by': {'type': 'string', 'const': 'role'}, 'value': {'type': 'string', 'enum': list(roles)}}
-        required = list(properties)
-        if name is not None:
-            properties['name'] = {'type': 'string', 'enum': name}
-            required.append('name')
-        elif allow_name:
-            properties['name'] = {'type': 'string', 'minLength': 1, 'maxLength': 500}
-        return {'type': 'object', 'properties': properties, 'required': required, 'additionalProperties': False}
+def role_schema(roles, names=None, allow_name=False):
+    properties = {'by': {'type': 'string', 'const': 'role'}, 'value': {'type': 'string', 'enum': list(roles)}}
+    required = list(properties)
+    if names is not None:
+        properties['name'] = {'type': 'string', 'enum': names}
+        required.append('name')
+    elif allow_name:
+        properties['name'] = {'type': 'string', 'minLength': 1, 'maxLength': 500}
+    return {'type': 'object', 'properties': properties, 'required': required, 'additionalProperties': False}
 
+
+def scope_matches(obligation, within):
+    scope = obligation.get('observed_scope')
+    if scope is not None:
+        return {key: value for key,value in within.items() if value is not None} == scope
+    roles = obligation['within_roles']
+    return within.get('value') in roles if roles else not within
+
+
+def collection_observation_schema(obligation):
+    scope = obligation.get('observed_scope')
     regions = obligation['within_roles']
-    properties = {'op': {'type':'string','const':'expect'}, 'property': {'type':'string','const':'count'},
-        'value': {'type':'integer','const':0}, 'within': by_role(regions, allow_name=True),
-        'target': by_role(dict.fromkeys(item for role in regions for item in _ITEM_ROLES[role])),
-        'has': by_role(('button',), obligation['row_buttons'])}
-    return {'type': 'object', 'properties': properties, 'required': list(properties), 'additionalProperties': False}
+    variants = []
+    for region in (scope['value'],) if scope else regions:
+        properties = {'op': {'type':'string','const':'expect'}, 'property': {'type':'string','const':'count'},
+            'value': {'type':'integer','const':0}, 'within': role_schema((region,), allow_name=scope is None),
+            'target': role_schema(_ITEM_ROLES[region]), 'has': role_schema(('button',), obligation['row_buttons'])}
+        variants.append({'type':'object','properties':properties,'required':list(properties),'additionalProperties':False})
+    return variants[0] if len(variants)==1 else {'anyOf': variants}
 
 
 def from_approval(text, approved_steps):
@@ -200,10 +222,8 @@ def text_observation_schema(item):
                    'required': ['by', 'value'], 'additionalProperties': False},
     }
     if item['within_roles']:
-        properties['within'] = {'type': 'object', 'properties': {'by': {'type': 'string', 'const': 'role'},
-                                'value': {'type': 'string', 'enum': item['within_roles']},
-                                'name': {'type': 'string', 'minLength': 1, 'maxLength': 500}},
-                                'required': ['by', 'value'], 'additionalProperties': False}
+        scope = item.get('observed_scope')
+        properties['within'] = role_schema((scope['value'],) if scope else item['within_roles'], allow_name=scope is None)
     return {'type': 'object', 'properties': properties, 'required': list(properties), 'additionalProperties': False}
 
 
@@ -226,9 +246,8 @@ def has_observation(obligation, procedures, references):
             continue
         if step['property'] == 'count' and step['target']['by'] != 'text':
             continue  # Role locators may exclude hidden matches.
-        roles = obligation['within_roles']
         within = lookup(step, 'within')
-        if (roles and within.get('value') not in roles) or (not roles and within):
+        if not scope_matches(obligation, within):
             continue
         required_step = obligation['source_step']
         if required_step is not None and (source != required_step or any(s['op'] != 'expect' for s in block[index:])):

@@ -51,6 +51,20 @@ class BrowserPlanTests(unittest.TestCase):
                 self.assertFalse(result['passed'])
                 self.assertEqual(result['incomplete_steps'],[])
 
+    def test_explicit_storage_preparation_cannot_be_replaced_with_a_request_or_shifted(self):
+        plan = browser_storage_fixture.plan()
+        approved = browser_storage_fixture.document()
+        implementation = browser_storage_fixture.STORAGE_IMPLEMENTATION
+        setup = plan['cases'][3]['steps']
+        replacement = {'op': 'http', 'request': {'method': 'POST', 'path': '/setup', 'headers': {},
+                       'body': None, 'expected': {'status': 200, 'content_type': 'application/json',
+                                                  'format': 'json', 'body': {}}}}
+        for first, second in ((replacement, setup[4]), (setup[4], setup[3])):
+            broken = copy.deepcopy(plan)
+            broken['cases'][3]['steps'][3:5] = [first, second]
+            with self.assertRaisesRegex(ValueError, 'must start with browser setup block_storage_writes'):
+                verification_plan.validate(broken, approved, implementation)
+
     def test_property_error_and_missing_value_cannot_be_evidence_of_an_app_defect(self):
         for error in ('Node is not an input element',''):
             proof=observations()
@@ -439,6 +453,49 @@ class BrowserPlanTests(unittest.TestCase):
         for steps, missing in (([button, check], []), ([check], [1]), ([check, button], [1]),
                                ([button, absent, check], [1]), ([absent, button, check], [])):
             self.assertEqual(browser_model.observation_findings(conditions, {'procedures': [{'steps': steps}]}), missing)
+
+    def test_collection_plan_schema_pairs_rows_with_the_observed_list_role(self):
+        doc = document()
+        requirement = doc['content']['requirements'][0]
+        requirement['description'] = 'Each entry has a button labelled Open.'
+        requirement['scenarios'] = [{'kind': 'normal', 'steps': ['Clear the selection.'],
+                                     'expected': 'The list is empty.'}]
+        for counts, expected in (({'list': 1, 'listbox': 0}, [('list', 'listitem')]),
+                                 ({'list': 0, 'listbox': 1}, [('listbox', 'option')]),
+                                 ({'list': 2, 'listbox': 0}, [('list', 'listitem'), ('listbox', 'option')]),
+                                 ({'list': 0, 'listbox': 0}, [('list', 'listitem'), ('listbox', 'option')])):
+            interface = {'controls': [], 'region_counts': counts}
+            with patch.object(code_model, 'request_json', return_value={'error': 'stop after schema'}) as client:
+                with self.assertRaises(model.ModelError):
+                    browser_model.generate(doc, ui_interface=interface)
+            block, = client.call_args.kwargs['schema']['anyOf'][0]['properties']['procedures']['prefixItems']
+            schema = block['properties']['observation']
+            pairs = [(variant['properties']['within']['properties']['value']['enum'][0],
+                      variant['properties']['target']['properties']['value']['enum'][0])
+                     for variant in schema.get('anyOf', [schema])]
+            self.assertEqual(pairs, expected)
+            if len(expected) == 1:
+                self.assertNotIn('name', schema['properties']['within']['properties'])
+
+    def test_table_presence_and_reload_absence_require_the_same_observed_scope(self):
+        scenario = {'steps': ['Amber is listed.', 'Reload the page.'],
+                    'expected': 'After reload, Amber is not in the table.'}
+        interface = {'region_counts': {'table': 1, 'grid': 0}}
+        conditions = browser_model.expected_conditions(scenario, ui_interface=interface)
+        scope = {'by': 'role', 'value': 'table'}
+        present = {'op': 'expect', 'target': {'by': 'text', 'value': 'Amber'}, 'within': scope,
+                   'property': 'visible', 'value': True}
+        absent = {**present, 'property': 'count', 'value': 0}
+        for earlier, later, missing in ((scope, scope, []), ({**scope, 'name': 'table'}, scope, [1]),
+                                        (scope, {'by': 'role', 'value': 'grid'}, [1])):
+            self.assertEqual(browser_model.observation_findings(conditions, {'procedures': [
+                {'steps': [{**present, 'within': earlier}]},
+                {'steps': [{'op': 'reload'}, {**absent, 'within': later}]},
+            ]}), missing)
+        for uncertain in ({'region_counts': {'table': 1}}, {**interface, 'truncated': True},
+                          {**interface, 'discovery_errors_present': True}):
+            row, = browser_model.expected_conditions(scenario, ui_interface=uncertain)
+            self.assertNotIn('observed_scope', row['negative_observation'])
 
     def test_display_message_defined_by_requirement_needs_positive_observation(self):
         scenario = {'steps': ['Open the form.', 'Submit an expired request.'], 'expected': 'Request expired is visible.'}

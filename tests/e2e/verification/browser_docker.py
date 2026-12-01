@@ -23,7 +23,8 @@ cases += [('python-3.12-stdlib','unreadable-property',{'REQ-001:1'}),
           ('python-3.12-stdlib','uneditable-control',{'REQ-001:1','REQ-001:2'})]
 cases += [('python-3.12-stdlib','storage-fixed',set()),
           ('python-3.12-stdlib','storage-volatile',{'REQ-001:1','REQ-001:3','REQ-001:4'}),
-          ('python-3.12-stdlib','storage-empty-editor',{'REQ-001:1'})]
+          ('python-3.12-stdlib','storage-empty-editor',{'REQ-001:1'}),
+          ('python-3.12-stdlib','storage-uncommitted',{'REQ-001:4'})]
 cases += [('python-3.12-stdlib','scoped-removed',set()),
           ('python-3.12-stdlib','scoped-hidden',{'REQ-001:1'}),
           ('python-3.12-stdlib','scoped-missing',{'REQ-001:1'})]
@@ -47,7 +48,7 @@ assert len(manifests)==len(cases)
 for index,(runtime,variant,expected_failures) in enumerate(cases):
     manifest=manifests[index]
     source=root/f'{index}-manifest.json';source.write_text(json.dumps(manifest))
-    if variant=='fixed':
+    if variant in ('fixed','empty-collection','scoped-removed'):
         generation=root/f'{index}-generation.json';generation.write_text(json.dumps(manifest['generation']))
         inventory=subprocess.run(['bash','scripts/runtime/run-ui-interface.sh',str(generation),str(root/f'{index}-interface')],
             capture_output=True,timeout=180)
@@ -55,9 +56,17 @@ for index,(runtime,variant,expected_failures) in enumerate(cases):
         snapshot=json.loads(inventory.stdout)
         assert snapshot['generation_id']==manifest['generation']['id']
         assert snapshot['files_sha256']==manifest['generation']['files_sha256']
-        assert any(c['role']=='button' and c['visible_text']=='Add' for c in snapshot['controls'])
         assert all(set(c)=={'role','tag','input_type','aria_label','label','visible_text'} for c in snapshot['controls'])
-        assert any(r['aria_label']=='Value' for r in snapshot['named_regions'])
+        counts=snapshot['region_counts']
+        if variant=='fixed':
+            assert any(c['role']=='button' and c['visible_text']=='Add' for c in snapshot['controls'])
+            assert any(r['aria_label']=='Value' for r in snapshot['named_regions'])
+        elif variant=='empty-collection':
+            assert counts['list']==1 and counts['listbox']==0 and counts['table']==1
+            assert any(r['aria_label']=='Receipt history' for r in snapshot['named_regions'])
+            assert 'Private record' not in inventory.stdout.decode()
+        else:
+            assert counts['list']==2
         (root/f'{index}-interface.json').write_text(json.dumps(snapshot))
     output=root/f'{index}-observed'
     completed=subprocess.run(['bash','scripts/runtime/run-verification.sh',str(source),str(output)],capture_output=True,timeout=420)
