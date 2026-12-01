@@ -54,7 +54,7 @@ def document():
 
 
 def proposal(case):
-    """Internal model stand-in output, based on an independently written fixed plan."""
+    """Expanded proposal for an independently written fixed plan."""
     blocks=[]
     for entry in case['coverage']:
         steps=[copy.deepcopy(case['steps'][i-1]) for i in entry['step_indices']]
@@ -63,6 +63,13 @@ def proposal(case):
                        'steps':steps})
     value={'id':case['id'],'procedures':blocks}
     if 'access' in case:value['access']=case['access']
+    return value
+
+
+def model_proposal(case):
+    value = proposal(case)
+    for block in value['procedures']:
+        block['observation'] = block['steps'].pop()
     return value
 
 

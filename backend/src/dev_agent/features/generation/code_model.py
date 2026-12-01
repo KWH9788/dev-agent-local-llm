@@ -24,7 +24,7 @@ files의 값은 소스의 줄 배열이다. 각 배열 항목은 한 줄이며 �
 시스템이 줄 사이에 줄바꿈을 넣어 파일로 저장한다. Python 문장을 공백으로 이어 합치지 않는다.
 웹 앱은 127.0.0.1:8080에서 서비스를 제공한다.
 검사 환경은 네트워크가 없고 작업 폴더가 읽기 전용이다. /tmp의 데이터는 컨테이너 종료 시 사라진다.
-따라서 영구 저장이나 외부 서비스가 필수인 요구사항은 이 초기 환경으로 지원할 수 없다.
+서버의 영구 저장과 외부 서비스는 지원하지 않는다. 브라우저 저장은 아래의 localStorage 범위에서 지원한다.
 요구사항과 정상·예외·권한 시나리오를 변경하거나 생략하지 않는다. 실현할 수 없으면
 {"error":"이유"}만 출력한다. 확정하지 않은 업무 규칙을 만들어 내지 않는다.
 JSON 객체 하나만 출력한다. Python 선택 시 형식은
@@ -45,10 +45,13 @@ JS 모듈은 .js 확장자와 명시적 상대 경로로 참조한다. CDN·원�
 static/ 안에 하위 폴더를 둘 수 있다. 파일명은 영문·숫자·밑줄·하이픈·점만 쓰고
 절대 경로·상위 경로·숨김 파일은 쓰지 않는다. 정적 자산 최대20개, 각 파일 최대50000자,
 전체 UTF-8 파일 크기 최대500000바이트다. 서버는 static/ 외 파일을 HTTP로 공개하지 않는다.
-브라우저 앱에서 승인된 새로고침 후 저장이 필요하면 implementation에 "storage":"localStorage"를 추가한다.
+브라우저 앱의 implementation에는 storage를 반드시 포함한다. 승인본에 브라우저 저장 또는 새로고침 후
+데이터 유지가 요구될 때 "storage":"localStorage"를 선택한다.
 앱의 브라우저 JavaScript가 JSON 데이터를 localStorage에 쓰고 시작할 때 읽는다. 데이터 손상·저장 실패는
 승인된 예외 동작에 맞게 처리한다. 저장하지 못한 변경을 저장된 것처럼 표시하지 않는다.
-필요 없는 경우 storage를 생략한다. HTTP 앱의 서버 상태는 메모리이며 기기 기능과 외부 API는 미지원이다.
+현재 페이지의 메모리 상태만 필요하거나 승인본에 브라우저 저장 요구가 없으면 "storage":"none"을 선택하고
+localStorage를 사용하지 않는다. HTTP 앱은 storage를 생략하고 서버 상태는
+메모리에 둔다. 기기 기능과 외부 API는 미지원이다.
 서버 공유 상태나 API 업무 규칙이 필요 없는 화면 세션의 상태는 브라우저 메모리로 관리할 수 있다.
 승인 기능에 불필요한 서버 왕복을 추가하지 않는다.
 browser-static은 Python 3.12 표준 라이브러리의 공통 정적 호스트를 시스템이 app.py로 제공한다.
@@ -135,7 +138,16 @@ def source_text(value):
 
 
 def generate_artifact(document):
-    return validate_artifact(request_json(PROMPT, document, schema=artifact_schema()))
+    payload = request_json(PROMPT, document, schema=artifact_schema())
+    implementation = payload.get('implementation')
+    if isinstance(implementation, dict) and implementation.get('interface') in ('browser-static', 'browser-ui'):
+        storage = implementation.get('storage')
+        if storage not in ('none', 'localStorage'):
+            raise model.ModelError('invalid_browser_storage_declaration')
+        if storage == 'none':
+            # Keep the stored representation used by existing non-storage apps and workers.
+            payload = {**payload, 'implementation': {k: v for k, v in implementation.items() if k != 'storage'}}
+    return validate_artifact(payload)
 
 
 def artifact_schema(runtime=None, interface=None):
@@ -156,10 +168,10 @@ def artifact_schema(runtime=None, interface=None):
                 'runtime':{'type':'string','const':name},'interface':{'type':'string','const':kind},
                 'reason':{'type':'string','minLength':1,'maxLength':4000}}
             if kind!='http-api':
-                properties['storage']={'type':'string','const':'localStorage'}
+                properties['storage']={'type':'string','enum':['none','localStorage']}
             variants.append({'type':'object','properties':{
                 'implementation':{'type':'object','properties':properties,
-                    'required':['runtime','reason','interface'],'additionalProperties':False},
+                    'required':list(properties),'additionalProperties':False},
                 'files':{'type':'object','properties':{key:source for key in required},
                     'required':required,'additionalProperties':source,'maxProperties':23}},
                 'required':['implementation','files'],'additionalProperties':False})

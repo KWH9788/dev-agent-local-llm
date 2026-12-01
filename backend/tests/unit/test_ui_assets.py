@@ -11,9 +11,36 @@ from http.server import ThreadingHTTPServer
 from dev_agent.shared import artifacts
 from dev_agent.features.generation import code_model
 from dev_agent.features.generation.static_host import Handler
+from dev_agent.models import model
 
 
 class AssetTests(unittest.TestCase):
+    def test_new_browser_generation_requires_explicit_storage_choice(self):
+        files = self.files()
+        files.pop('app.py')
+        choice = {'runtime': 'python-3.12-stdlib', 'reason': 'Browser state', 'interface': 'browser-static'}
+        document = {'content': {'purpose': 'Record device settings'}}
+        with patch.object(code_model, 'request_json') as client:
+            for selection in ({}, {'storage': 'sessionStorage'}):
+                client.return_value = {'files': files, 'implementation': {**choice, **selection}}
+                with self.assertRaisesRegex(model.ModelError, 'invalid_browser_storage_declaration'):
+                    code_model.generate_artifact(document)
+            for storage, saved in (('none', choice), ('localStorage', {**choice, 'storage': 'localStorage'})):
+                client.return_value = {'files': files, 'implementation': {**choice, 'storage': storage}}
+                _, implementation = code_model.generate_artifact(document)
+                self.assertEqual(implementation, saved)
+        schema = code_model.artifact_schema()['anyOf']
+        for variant in schema:
+            implementation = variant['properties'].get('implementation')
+            if implementation is None:
+                continue
+            properties = implementation['properties']
+            if properties['interface']['const'] == 'http-api':
+                self.assertNotIn('storage', properties)
+            else:
+                self.assertIn('storage', implementation['required'])
+                self.assertCountEqual(properties['storage']['enum'], ('none', 'localStorage'))
+
     def test_delta_repair_preserves_unmodified_files_and_runtime_and_protects_host(self):
         files=self.files();impl={'runtime':'python-3.12-stdlib','reason':'Existing choice'}
         with patch.object(code_model,'request_json',return_value={'changes':{'static/styles/main.css':['body{color:red}']}}):
@@ -23,7 +50,6 @@ class AssetTests(unittest.TestCase):
             if name!='static/styles/main.css':self.assertEqual(result[name],files[name])
         self.assertEqual(files['static/styles/main.css'],'body{color:green}')
         impl={**impl,'interface':'browser-static'}
-        from dev_agent.models import model
         with patch.object(code_model,'request_json',return_value={'changes':{'app.py':['changed host']}}):
             with self.assertRaises(model.ModelError):code_model.repair_artifact({},files,impl,[])
     def test_static_interface_injects_only_the_generic_host(self):

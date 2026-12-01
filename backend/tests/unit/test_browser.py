@@ -10,7 +10,7 @@ from dev_agent.features.verification import browser_plan
 from dev_agent.features.generation import code_model
 from dev_agent.models import model
 from dev_agent.features.verification import verification_plan
-from tests.fixtures.browser_fixture import PLAN,IMPLEMENTATION,document,proposal,review
+from tests.fixtures.browser_fixture import PLAN,IMPLEMENTATION,document,model_proposal,proposal,review
 from tests.fixtures import browser_storage_fixture
 
 PNG=base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZlS8AAAAASUVORK5CYII=')
@@ -91,9 +91,9 @@ class BrowserPlanTests(unittest.TestCase):
         case=PLAN['cases'][0]
         rejected=review(case,'missing','A'*2000)
         rejected['expected_conditions'][0].update(status='covered',scope='throughout')
-        answers=[proposal(case),rejected]
+        answers=[model_proposal(case),rejected]
         for accepted in PLAN['cases']:
-            answers.extend([proposal(accepted),review(accepted)])
+            answers.extend([model_proposal(accepted),review(accepted)])
         with patch.object(code_model,'request_json',side_effect=answers) as client:
             self.assertEqual(browser_model.generate(document()),PLAN)
         findings=client.call_args_list[2].args[1]['previous_proposal']['findings']
@@ -122,9 +122,9 @@ class BrowserPlanTests(unittest.TestCase):
 
     def test_initial_button_schema_uses_interface_facts_and_rejects_unknown_binding(self):
         context={'controls':[{'role':'button','aria_label':'','label':'','visible_text':name} for name in ('Add','Reset')]}
-        wrong=proposal(PLAN['cases'][0]);wrong['procedures'][1]['steps'][1]['target'].update(name='Not initially present',bind='initial')
+        wrong=model_proposal(PLAN['cases'][0]);wrong['procedures'][1]['steps'][1]['target'].update(name='Not initially present',bind='initial')
         answers=[wrong]
-        for case in PLAN['cases']:answers += [proposal(case),review(case)]
+        for case in PLAN['cases']:answers += [model_proposal(case),review(case)]
         with patch.object(code_model,'request_json',side_effect=answers) as client:
             self.assertEqual(browser_model.generate(document(),ui_interface=context),PLAN)
         buttons=client.call_args_list[0].kwargs['schema']['$defs']['ButtonTarget']['anyOf']
@@ -145,8 +145,8 @@ class BrowserPlanTests(unittest.TestCase):
 
     def test_recovered_first_scenario_review_continues_to_remaining_scenarios(self):
         first=PLAN['cases'][0]
-        answers=[proposal(first),review(first,'missing','Synthetic missing condition'),proposal(first),review(first)]
-        for case in PLAN['cases'][1:]:answers += [proposal(case),review(case)]
+        answers=[model_proposal(first),review(first,'missing','Synthetic missing condition'),model_proposal(first),review(first)]
+        for case in PLAN['cases'][1:]:answers += [model_proposal(case),review(case)]
         with patch.object(code_model,'request_json',side_effect=answers) as client:
             self.assertEqual(browser_model.generate(document()),PLAN)
         self.assertEqual(len(client.call_args_list),8)
@@ -196,7 +196,7 @@ class BrowserPlanTests(unittest.TestCase):
         invalid=copy.deepcopy(snapshot);invalid['controls'][0]['value']='must not cross boundary'
         with self.assertRaises(ValueError):browser_interface.validate(invalid,{'id':'generation','files_sha256':{'app.py':'sha'}})
         answers=[]
-        for case in PLAN['cases']:answers += [proposal(case),review(case)]
+        for case in PLAN['cases']:answers += [model_proposal(case),review(case)]
         with patch.object(code_model,'request_json',side_effect=answers) as client:
             self.assertEqual(browser_model.generate(document(),ui_interface=context),PLAN)
         for call in client.call_args_list:
@@ -290,7 +290,7 @@ class BrowserPlanTests(unittest.TestCase):
 
     def test_generated_case_and_review_use_approval_only_and_keep_feedback(self):
         answers=[]
-        for case in PLAN['cases']:answers += [proposal(case),review(case)]
+        for case in PLAN['cases']:answers += [model_proposal(case),review(case)]
         with patch.object(code_model,'request_json',side_effect=answers) as client:
             self.assertEqual(browser_model.generate(document()),PLAN)
         for call in client.call_args_list:
@@ -303,6 +303,10 @@ class BrowserPlanTests(unittest.TestCase):
         self.assertNotIn('observations',reviewed[0])
         ordinary=client.call_args_list[0].kwargs['schema']
         restricted=client.call_args_list[4].kwargs['schema']
+        block=ordinary['anyOf'][0]['properties']['procedures']['prefixItems'][0]
+        self.assertIn('observation',block['required'])
+        self.assertEqual(block['properties']['observation']['anyOf'],[{'$ref':'#/$defs/Expect'},{'$ref':'#/$defs/Http'}])
+        self.assertEqual(block['properties']['steps']['maxItems'],39)
         self.assertNotIn('access',ordinary['anyOf'][0]['properties'])
         self.assertIn('access',restricted['anyOf'][0]['required'])
         self.assertEqual(restricted['anyOf'][0]['properties']['access']['enum'],['public','restricted'])
@@ -311,12 +315,38 @@ class BrowserPlanTests(unittest.TestCase):
         self.assertEqual(checked['properties']['target'],{'$ref':'#/$defs/CheckableTarget'})
         literal=next(s for s in ordinary['$defs']['Expect']['anyOf'] if s['properties']['target'].get('properties',{}).get('by',{}).get('const')=='text')
         self.assertNotIn('value',literal['properties']);self.assertNotIn('value',literal['required'])
-        rejected=[proposal(PLAN['cases'][0]),review(PLAN['cases'][0],'missing','The approved reset state is not covered')]*2
+        rejected=[model_proposal(PLAN['cases'][0]),review(PLAN['cases'][0],'missing','The approved reset state is not covered')]*2
         with patch.object(code_model,'request_json',side_effect=rejected) as client:
             with self.assertRaises(model.ModelError):browser_model.generate(document())
             self.assertIsNotNone(client.call_args_list[2].args[1]['previous_proposal'])
         with patch.object(code_model,'request_json',return_value={'error':'Unsupported device input'}):
             with self.assertRaises(model.ModelError):browser_model.generate(document())
+
+    def test_action_only_proposal_is_retried_without_invoking_content_review(self):
+        missing = model_proposal(PLAN['cases'][0])
+        missing['procedures'][1].pop('observation')
+        action = copy.deepcopy(missing)
+        action['procedures'][1]['observation'] = action['procedures'][1]['steps'][-1]
+        with patch.object(code_model, 'request_json', side_effect=[missing, action]) as client:
+            with self.assertRaisesRegex(model.ModelError, 'invalid_browser_plan: Procedure 2 needs an observation'):
+                browser_model.generate(document())
+        self.assertEqual(client.call_count, 2)
+        self.assertEqual(client.call_args.args[1]['previous_proposal']['case'], missing)
+
+    def test_review_without_references_returns_the_missing_condition_to_the_planner(self):
+        first = PLAN['cases'][0]
+        rejected = review(first)
+        rejected['expected_conditions'][0]['observations'] = []
+        replies = [model_proposal(first), rejected]
+        for case in PLAN['cases']:
+            replies.extend([model_proposal(case), review(case)])
+        with patch.object(code_model, 'request_json', side_effect=replies) as client:
+            self.assertEqual(browser_model.generate(document()), PLAN)
+        retry = client.call_args_list[2].args[1]
+        findings = retry['previous_proposal']['findings']
+        self.assertEqual([(row['condition_index'], row['status']) for row in findings], [(1, 'missing')])
+        self.assertIn('observation', findings[0]['reason'])
+        self.assertEqual(retry['approved_expected_conditions'], browser_model.expected_conditions(retry['scenario']))
 
     def test_procedure_compiler_preserves_obligations_without_model_selected_ordinals(self):
         case=PLAN['cases'][0];scenario=verification_plan.scenarios(document())[case['id']]
