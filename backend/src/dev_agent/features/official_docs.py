@@ -80,16 +80,30 @@ def search(snapshot, requirement):
             "retrieved_at": snapshot["retrieved_at"], "documents": results}
 
 
+def handoff(snapshot, document):
+    references = []
+    for requirement in document["content"]["requirements"]:
+        query = requirement["title"] + " " + requirement["description"]
+        references.append({"requirement_id": requirement["id"], **search(snapshot, query)})
+    return {"document_id": document["document_id"], "version": document["version"],
+            "references": references}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cache", type=Path, required=True)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("refresh")
     commands.add_parser("search").add_argument("requirement")
+    commands.add_parser("handoff").add_argument("document", type=Path,
+                                                help="JSON snapshot of an approved document")
     args = parser.parse_args()
     if args.command == "refresh":
         snapshot = refresh(args.cache)
         result = {"retrieved_at": snapshot["retrieved_at"], "count": len(snapshot["documents"])}
+    elif args.command == "handoff":
+        document = json.loads(args.document.read_text(encoding="utf-8-sig"))
+        result = handoff(load_for_search(args.cache), document)
     else:
         result = search(load_for_search(args.cache), args.requirement)
     print(json.dumps(result, ensure_ascii=False, indent=2))

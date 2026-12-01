@@ -32,6 +32,22 @@ class OfficialDocumentsTests(unittest.TestCase):
         with patch.object(official_docs, "collect", side_effect=AssertionError):
             self.assertEqual(official_docs.load_for_search(self.path), self.snapshot)
 
+    def test_handoff_preserves_document_and_maps_each_requirement(self):
+        document = {"document_id": "example", "version": 3, "content": {
+            "out_of_scope": ["철도 화물량"], "requirements": [
+                {"id": "REQ-002", "title": "월별 소비량", "description": "표로 표시한다"},
+                {"id": "REQ-003", "title": "메모", "description": "저장한다"},
+            ]}}
+        before = json.dumps(document)
+        output = official_docs.handoff(self.snapshot, document)
+        self.assertEqual(output["document_id"], document["document_id"])
+        self.assertEqual(output["version"], 3)
+        first, second = output["references"]
+        self.assertEqual([first["requirement_id"], second["requirement_id"]], ["REQ-002", "REQ-003"])
+        self.assertEqual(first["documents"], [self.snapshot["documents"][0]])
+        self.assertEqual(second["documents"], [])
+        self.assertEqual(json.dumps(document), before)
+
     def test_example_for_wrong_indicator_is_rejected(self):
         metadata = {"id": "A.B", "source": {"id": "2"}, "name": "전력 소비량"}
         example = {"indicator": {"id": "C.D"}}
