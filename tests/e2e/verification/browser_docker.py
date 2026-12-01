@@ -21,6 +21,7 @@ cases += [('python-3.12-stdlib','dynamic-control',set()),
           ('python-3.12-stdlib','selection-fixed',set()),('python-3.12-stdlib','selection-broken',{'REQ-001:1'})]
 cases += [('python-3.12-stdlib','unreadable-property',{'REQ-001:1'}),
           ('python-3.12-stdlib','uneditable-control',{'REQ-001:1','REQ-001:2'})]
+cases.append(('python-3.12-stdlib','bad-event-missing-control',{'REQ-001:1','REQ-001:2','REQ-001:3'}))
 cases += [('python-3.12-stdlib','storage-fixed',set()),
           ('python-3.12-stdlib','storage-volatile',{'REQ-001:1','REQ-001:3','REQ-001:4'}),
           ('python-3.12-stdlib','storage-empty-editor',{'REQ-001:1'}),
@@ -82,6 +83,9 @@ for index,(runtime,variant,expected_failures) in enumerate(cases):
         'unreadable-property','uneditable-control') else set()
     if variant=='storage-volatile':expected_incomplete={'REQ-001:3'}
     if variant in ('scoped-missing','missing-collection'):expected_incomplete={'REQ-001:1'}
+    if variant=='bad-event-missing-control':
+        expected_incomplete={'REQ-001:1','REQ-001:2'}
+        assert [r['mismatch_steps'] for r in results]==[[5,7],[],[2]]
     assert incomplete==expected_incomplete,(variant,incomplete,expected_incomplete)
     assert all(r['screenshot']['sha256'] for r in results)
     assert any(s['box'] for r in results for s in r['responses'])

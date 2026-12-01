@@ -104,11 +104,13 @@ class BrowserStateTests(unittest.TestCase):
         token,manifest=self.prepare()
         proof=self.evidence(manifest)
         proof['observations']['cases'][0]['responses'][2].update(error='Input is not editable')
+        proof['observations']['cases'][0]['responses'][4].update(actual='0', error='Observation timeout: text')
         proof['observations']['cases'][0]['console_errors']=['Synthetic console error after incomplete input']
         outcome=verification.finish(self.session,token,proof)
         self.assertEqual(outcome['status'],'held')
         self.assertNotIn('defect',outcome['results'][0])
         self.assertEqual(outcome['results'][0]['incomplete_steps'],list(range(3,11)))
+        self.assertEqual(outcome['results'][0]['mismatch_steps'],[])
 
     def test_incomplete_recheck_preserves_prior_issue_report_and_repair_count(self):
         token,manifest=self.prepare()
@@ -123,6 +125,42 @@ class BrowserStateTests(unittest.TestCase):
         with interview.connection() as db:
             issue=db.execute('SELECT attempts,report,resolved FROM verification_issue').fetchone()
         self.assertEqual(issue,{'attempts':2,'report':previous,'resolved':False})
+
+    def test_confirmed_mismatch_reaches_repair_before_a_later_failed_action(self):
+        from psycopg.types.json import Jsonb
+        token, manifest = self.prepare()
+        with interview.connection() as db:
+            db.execute('INSERT INTO verification_issue(document_id,scenario_id,attempts,report) VALUES (%s,%s,2,%s)',
+                       (self.document['id'], 'REQ-001:2', Jsonb({'generation_id': str(self.generation)})))
+        proof = self.evidence(manifest, fail=True)
+        proof['observations']['cases'][0]['responses'][5].update(error='Action target missing')
+        proof['observations']['cases'][1]['responses'][0].update(actual=None, count=0, box=None, error='Target missing')
+        outcome = verification.finish(self.session, token, proof)
+        self.assertEqual(outcome['status'], 'repair_queued')
+        first, second = outcome['results'][:2]
+        self.assertEqual(first['mismatch_steps'], [5])
+        self.assertEqual(first['incomplete_steps'], list(range(6, 11)))
+        self.assertEqual(first['defect']['reproduction'], PLAN['cases'][0]['steps'][:5])
+        self.assertEqual([item['step'] for item in first['defect']['actual']], [5])
+        self.assertNotIn('defect', second)
+        self.assertEqual(second['mismatch_steps'], [])
+
+        repair_token = UUID(verification.claim(self.session)['token'])
+        with patch.object(code_model, 'repair_artifact', return_value=(files(), IMPLEMENTATION)) as repair:
+            verification.repair(self.session, repair_token)
+        self.assertEqual(repair.call_args.args[3], [first['defect']])
+        token, candidate = self.prepare()
+        self.assertEqual(candidate['plan_sha256'], manifest['plan_sha256'])
+        proof = self.evidence(candidate)
+        proof['observations']['cases'][0]['responses'][5].update(error='Action target missing')
+        outcome = verification.finish(self.session, token, proof)
+        self.assertEqual(outcome['status'], 'held')
+        self.assertEqual(outcome['results'][0]['mismatch_steps'], [])
+        self.assertTrue(outcome['results'][0]['incomplete_steps'])
+        self.assertNotIn('defect', outcome['results'][0])
+        detail = verification.detail(self.project, self.generation, self.session)
+        self.assertEqual(detail['error'], 'observation_incomplete')
+        self.assertEqual(detail['repairs'][0]['issue_counts'], {'REQ-001:1': 1})
 
     def test_held_verification_releases_only_its_own_interrupted_execution(self):
         token,manifest=self.prepare()

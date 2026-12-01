@@ -272,8 +272,8 @@ def evaluate(plan,evidence):
             raise ValueError('Invalid browser console observations')
         if not isinstance(row['responses'],list) or len(row['responses'])!=len(case['steps']):
             raise ValueError('Unexecuted browser operations cannot pass')
-        matches=[];incomplete_steps=[];action_incomplete=False
-        for step,actual in zip(concrete(case)['steps'],row['responses']):
+        matches=[];incomplete_steps=[];mismatch_steps=[];action_incomplete=False
+        for index,(step,actual) in enumerate(zip(concrete(case)['steps'],row['responses']),1):
             if (not isinstance(actual,dict) or set(actual)!={'op','actual','error','count','box'} or actual['op']!=step['op']
                     or not isinstance(actual['error'],str) or len(actual['error'])>1000
                     or len(json.dumps(actual))>70000
@@ -327,12 +327,16 @@ def evaluate(plan,evidence):
                 error=actual['error']
                 mismatch_timeout=error=='Observation timeout: '+prop and observed!=step['value']
                 incomplete=incomplete or not readable or bool(error and not mismatch_timeout)
-            elif step['op']!='http':
+            elif step['op']!='http' or actual['error']:
                 action_incomplete=action_incomplete or not match
                 incomplete=incomplete or action_incomplete
-            if incomplete:incomplete_steps.append(len(matches)+1)
+            if incomplete:
+                incomplete_steps.append(index)
+            elif not match and (step['op']=='expect' or (step['op']=='http' and not actual['error'])):
+                mismatch_steps.append(index)
             match=match and not incomplete
             matches.append(match)
         results.append({'id':case['id'],'passed':all(matches) and not errors,'responses':row['responses'],
-                        'console_errors':errors,'screenshot':row['screenshot'],'incomplete_steps':incomplete_steps})
+                        'console_errors':errors,'screenshot':row['screenshot'],'incomplete_steps':incomplete_steps,
+                        'mismatch_steps':mismatch_steps})
     return results

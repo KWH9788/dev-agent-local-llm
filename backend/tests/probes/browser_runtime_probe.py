@@ -45,7 +45,10 @@ def manifest(runtime,variant):
             'coverage':[{'source_step':i,'step_indices':[i],'rationale':reason} for i,reason in enumerate(
                 ['Observe initial screen','Direct unauthenticated API denial','Observe no private mounts in customer process'],1)]}
     js=source['static/js/main.js']
-    if variant=='bad-event':js=js.replace('value.textContent=Number(value.textContent)+Number(amount.value);','value.textContent=Number(value.textContent);')
+    if variant in ('bad-event', 'bad-event-missing-control'):
+        js=js.replace('value.textContent=Number(value.textContent)+Number(amount.value);','value.textContent=Number(value.textContent);')
+        if variant=='bad-event-missing-control':
+            source['static/index.html']=source['static/index.html'].replace('>Reset</button>','>Gone</button>')
     elif variant in ('dynamic-control','bound-control','bound-replaced','bound-ambiguous'):
         js=js.replace("error.textContent='';};", "error.textContent='';document.querySelector('#add').textContent='Added';};",1)
         js=js.replace("amount.value='1';error.textContent='';", "amount.value='1';error.textContent='';document.querySelector('#add').textContent='Add';")
