@@ -94,6 +94,27 @@ def manifest(runtime,variant):
         plan={'schema_version':5,'cases':[case]}
         doc['content']['requirements'][0]['scenarios']=[{'kind':'normal','steps':['Open screen','Choose Beta','Reset'],
             'expected':'Initially none selected; Beta selection is exclusive; Reset clears every choice.'}]
+    elif variant in ('scoped-removed', 'scoped-hidden', 'scoped-missing'):
+        source['static/index.html'] = '''<!doctype html><html><body>
+<ul id="active" aria-label="Active badges"><li>Amber badge</li></ul>
+<ul aria-label="Archive"><li>Amber badge</li></ul>
+<button id="dismiss">Dismiss</button><script src="/static/js/main.js"></script></body></html>'''
+        effect = {'scoped-removed': 'list.firstElementChild.remove()', 'scoped-hidden': 'list.firstElementChild.hidden=true',
+                  'scoped-missing': 'list.remove()'}[variant]
+        js = f"document.querySelector('#dismiss').onclick=()=>{{const list=document.querySelector('#active');{effect};}};"
+        item = {'by': 'text', 'value': 'Amber badge'}
+        active = {'by': 'role', 'value': 'list', 'name': 'Active badges'}
+        archive = {'by': 'role', 'value': 'list', 'name': 'Archive'}
+        case = {'id': 'REQ-001:1', 'steps': [
+            {'op': 'expect', 'target': item, 'within': active, 'property': 'visible', 'value': True},
+            {'op': 'click', 'target': {'by': 'role', 'value': 'button', 'name': 'Dismiss'}},
+            {'op': 'expect', 'target': item, 'within': active, 'property': 'count', 'value': 0},
+            {'op': 'expect', 'target': item, 'within': archive, 'property': 'visible', 'value': True}],
+            'coverage': [{'source_step': 1, 'step_indices': [1], 'rationale': 'Show active badge'},
+                         {'source_step': 2, 'step_indices': [2, 3, 4], 'rationale': 'Remove only from active badges'}]}
+        plan = {'schema_version': 6, 'cases': [case]}
+        doc['content']['requirements'][0]['scenarios'] = [{'kind': 'normal', 'steps': ['Show Amber badge in active badges.', 'Click Dismiss.'],
+            'expected': 'Remove Amber badge from active badges. The archived badge stays visible.'}]
     elif variant=='bad-validation':js=js.replace('if(!valid(amount.value))','if(false)')
     elif variant=='console':js+='\nsetTimeout(()=>{throw new Error("Synthetic app error")},0);'
     elif variant=='external':js+='\nfetch("http://198.51.100.9/should-not-leave").catch(()=>{});'

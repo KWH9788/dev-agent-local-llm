@@ -106,6 +106,7 @@ class Expect(Strict):
     target: Target
     property: Literal['text','value','visible','enabled','checked','count']
     value: str | bool | int
+    within: RoleTarget | None = None
 
     @model_validator(mode='after')
     def expected_type(self):
@@ -118,6 +119,8 @@ class Expect(Strict):
             raise ValueError('Checked is only for checkable controls; ordinary button labels are text, not checked state')
         if self.property=='value' and not compatible(self.target,INPUT_ROLES):
             raise ValueError('Value is only for input/select controls; displayed output uses text')
+        if self.within is not None and isinstance(self.target, ButtonTarget) and self.target.bind == 'initial':
+            raise ValueError('Scoped observations require current target lookup')
         return self
 
 
@@ -164,6 +167,8 @@ def case_dict(payload):
         if 'target' in step and step['target'].get('name') is None:step['target'].pop('name',None)
         if 'target' in step and step['target'].get('checked') is None:step['target'].pop('checked',None)
         if 'target' in step and step['target'].get('bind') is None:step['target'].pop('bind',None)
+        if step.get('within') is None:step.pop('within',None)
+        elif step['within'].get('name') is None:step['within'].pop('name',None)
     return value
 
 
@@ -187,8 +192,8 @@ def validate(payload,document,allow_storage=False):
     for case in plan['cases']:
         if plan['schema_version']==5 and any(s.get('target',{}).get('bind') for s in case['steps']):
             raise ValueError('Initial button binding requires browser plan version 6')
-        if plan['schema_version']==5 and any(s['op'] in PAGE_ACTIONS for s in case['steps']):
-            raise ValueError('Page operations require browser plan version 6')
+        if plan['schema_version']==5 and any(s['op'] in PAGE_ACTIONS or 'within' in s for s in case['steps']):
+            raise ValueError('Page operations and scoped observations require browser plan version 6')
         if not allow_storage and any(step['op'] in STORAGE_ACTIONS for step in case['steps']):
             raise ValueError('Storage setup requires a browser localStorage generation')
         for index,step in enumerate(case['steps']):

@@ -119,11 +119,17 @@ def main():
                         page.evaluate(BLOCK_STORAGE_WRITES)
                     else:
                         spec=step['target']
-                        locator=bound[json.dumps(spec,sort_keys=True)] if spec.get('bind')=='initial' else target(page,spec)
+                        within=step.get('within')
+                        scope=target(page,within) if within is not None else page
+                        if within is not None and scope.count()!=1:
+                            raise ValueError('Observation scope must resolve to exactly one region')
+                        locator=bound[json.dumps(spec,sort_keys=True)] if spec.get('bind')=='initial' else target(scope,spec)
                         if op=='expect':
                             deadline=time.monotonic()+3
                             while True:
                                 row['actual']=read(page,locator,step['target'],step['property'])
+                                if within is not None and scope.count()!=1:
+                                    raise ValueError('Observation scope must resolve to exactly one region')
                                 value=step['value'];actual=row['actual']
                                 if step['property']=='text' and isinstance(actual,str):
                                     value=' '.join(value.split());actual=' '.join(actual.split())

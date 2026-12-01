@@ -348,6 +348,67 @@ class BrowserPlanTests(unittest.TestCase):
         self.assertIn('observation', findings[0]['reason'])
         self.assertEqual(retry['approved_expected_conditions'], browser_model.expected_conditions(retry['scenario']))
 
+    def test_explicit_negative_visibility_requires_right_target_and_transition(self):
+        card = {'by': 'text', 'value': 'Help panel'}
+        action = {'op': 'click', 'target': {'by': 'role', 'value': 'button', 'name': 'Dismiss'}}
+        visible = {'op': 'expect', 'target': card, 'property': 'visible', 'value': True}
+        scenario = {'kind': 'normal', 'steps': ['Verify Help panel is visible.', 'Click Dismiss. Verify Help panel is hidden.'],
+                    'expected': 'After dismissal, Help panel is not visible.'}
+        proposal = {'procedures': [{'source_step': 1, 'steps': [visible]},
+                                   {'source_step': 2, 'steps': [action, {**visible, 'value': False}]}]}
+        review = {'procedures': [{'source_step': i, 'status': 'covered', 'checked_steps': [i], 'reason': 'Observed panel'} for i in (1, 2)],
+                  'expected_conditions': [{'condition_index': 1, 'scope': 'specific', 'status': 'covered',
+                      'reason': 'Panel dismissed', 'observations': [{'source_step': 2, 'step_index': 2}]}]}
+        browser_model.validate_review(review, proposal, scenario)
+        for update in ({'value': True}, {'target': {'by': 'text', 'value': 'Other panel'}}, {'property': 'count', 'value': 0}):
+            wrong = copy.deepcopy(proposal)
+            wrong['procedures'][1]['steps'][1].update(update)
+            with self.subTest(update=update), self.assertRaises(browser_model.ReviewFindings):
+                browser_model.validate_review(review, wrong, scenario)
+        early = copy.deepcopy(review)
+        early['expected_conditions'][0]['observations'] = [{'source_step': 1, 'step_index': 1}]
+        with self.assertRaises(browser_model.ReviewFindings):
+            browser_model.validate_review(early, proposal, scenario)
+        missing_anchor = copy.deepcopy(proposal)
+        missing_anchor['procedures'][0]['steps'][0]['target'] = {'by': 'text', 'value': 'Other panel'}
+        with self.assertRaises(browser_model.ReviewFindings):
+            browser_model.validate_review(review, missing_anchor, scenario)
+
+    def test_approved_absence_requires_scoped_count_after_reload(self):
+        scenario = {'kind': 'normal', 'steps': ['Reload the page.'],
+                    'expected': '새로고침 후 “Expired pass”가 목록에 없다.'}
+        finding = browser_model.expected_conditions(scenario)[0]['negative_observation']
+        self.assertEqual((finding['property'], finding['value']), ('count', 0))
+        self.assertTrue(finding['after_reload'])
+        absence = {'op': 'expect', 'target': {'by': 'text', 'value': 'Expired pass'}, 'property': 'count', 'value': 0,
+                   'within': {'by': 'role', 'value': 'list', 'name': 'Current passes'}}
+        refs = [{'source_step': 1, 'step_index': 2}]
+        from dev_agent.features.verification import browser_obligations
+        self.assertTrue(browser_obligations.has_observation(finding, [{'steps': [{'op': 'reload'}, absence]}], refs))
+        self.assertFalse(browser_obligations.has_observation(finding, [{'steps': [absence, {'op': 'reload'}]}],
+                                                            [{'source_step': 1, 'step_index': 1}]))
+        for region in (None, {'by': 'role', 'value': 'dialog'}):
+            self.assertFalse(browser_obligations.has_observation(finding, [{'steps': [{'op': 'reload'}, {**absence, 'within': region}]}], refs))
+        for approved in ('The list is not visible.', 'After reset, all items are absent.', 'Amber or Green is not present.'):
+            self.assertIsNone(browser_obligations.from_approval(approved, ['Observe the named display.']))
+
+    def test_unambiguous_approval_guides_final_observation_in_each_procedure(self):
+        doc = document()
+        doc['content']['requirements'][0]['scenarios'] = [{'kind': 'normal',
+            'steps': ['Verify Current pass is visible.', 'Reload the page.'],
+            'expected': 'After reload, Current pass is not in the list.'}]
+        with patch.object(code_model, 'request_json', return_value={'error': 'test stops after schema emission'}) as client:
+            with self.assertRaises(model.ModelError):
+                browser_model.generate(doc)
+        blocks = client.call_args.kwargs['schema']['anyOf'][0]['properties']['procedures']['prefixItems']
+        before, after = [block['properties']['observation'] for block in blocks]
+        self.assertEqual(before['properties']['property']['const'], 'visible')
+        self.assertIs(before['properties']['value']['const'], True)
+        self.assertEqual(after['properties']['property']['const'], 'count')
+        self.assertEqual(after['properties']['value']['const'], 0)
+        self.assertEqual(after['properties']['target']['properties']['value']['const'], 'Current pass')
+        self.assertIn('within', after['required'])
+
     def test_procedure_compiler_preserves_obligations_without_model_selected_ordinals(self):
         case=PLAN['cases'][0];scenario=verification_plan.scenarios(document())[case['id']]
         self.assertEqual(browser_model.compile_case(proposal(case),case['id'],scenario),case)

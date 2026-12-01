@@ -4,7 +4,7 @@ import json
 import re
 import time
 
-from dev_agent.features.verification import browser_plan
+from dev_agent.features.verification import browser_obligations, browser_plan
 from dev_agent.features.generation import code_model
 from dev_agent.models import model
 from dev_agent.features.verification import verification_plan
@@ -36,6 +36,9 @@ by=text로 text를 검사할 때는 target.value에 기대 문자열을 한 번�
 시스템이 같은 문자열을 명시적 text 기대값으로 펼친다. 이름이 바뀐 대상을 과거 text로
 찾지 않는다. 상태가 바뀌는 요소의 정체성은 role/label 또는 초기 버튼 연결로 보존한다.
 visible/enabled/checked는 불리언, count는 정수다. text는 표시 텍스트 전체를 공백 정규화해 비교한다.
+비표시는 visible=false, 특정 표시 문구의 DOM 부재는 by=text와 count=0으로 확인한다.
+expect에 within={"by":"role","value":"list"}처럼 단일 영역을 지정할 수 있다. 이름이 있는 영역은 name을 포함한다.
+같은 대상과 범위가 전환 전에 표시됐다고 승인본에 있으면 앞서 visible=true로 확인한다.
 fill의 value는 문자열 또는 {"$sample_text":승인된 글자수}다. 길이 표본을 직접 세지 않는다.
 click만 하고 기능을 확인했다고 하지 않는다. 초기 상태·각 조작 뒤 결과·오류 뒤 상태 보존·초기화를
 승인된 steps와 expected에서 빠짐없이 expect로 확인한다. 정상 상태가 기대값의 근거는 아니다.
@@ -61,6 +64,8 @@ HTTP 주소는 고정 loopback이고 /로 시작하는 path만 사용한다. 계
 전체 조작/관측 최대300개다. 판정을 선언하지 말고 JSON만 출력한다.
 previous_proposal이 있으면 지적한 오류만 승인 기준에 맞춰 보완한다. condition_index는
 approved_expected_conditions의 원문을 가리킨다. 각 지적 조건을 해당 시점에 실제로 확인한다.
+negative_observation이 있으면 명확한 승인 문구에서 도출한 관측 조건이다. 같은 표시 문구의 관측을
+지정된 속성·값·영역에서 수행한다. source_step이 주어지면 그 절차 조작 뒤, after_reload면 reload 뒤 확인한다.
 '''
 
 REVIEW='''당신은 독립 UI 검사 계획의 내용 검토자다. 승인 document와 단일 scenario/case만 받는다.
@@ -216,11 +221,13 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False):
             focused_document['content']['requirements']=[requirement]
             entries=[]
             for i in range(1,len(scenario['steps'])+1):
+                observation=browser_obligations.final_observation_schema(approved_conditions,i,
+                    {'anyOf':[{'$ref':'#/$defs/Expect'},{'$ref':'#/$defs/Http'}]})
                 entries.append({'type':'object','properties':{
                     'source_step':{'type':'integer','const':i},
                     'rationale':{'type':'string','minLength':1,'maxLength':2000},
                     'steps':{'type':'array','maxItems':39,'items':schema['properties']['steps']['items']},
-                    'observation':{'anyOf':[{'$ref':'#/$defs/Expect'},{'$ref':'#/$defs/Http'}]}},
+                    'observation':observation},
                     'required':['source_step','rationale','steps','observation'],'additionalProperties':False})
             focused={'type':'object','properties':{'id':{'type':'string','const':identifier},
                 'procedures':{'type':'array','minItems':len(entries),'maxItems':len(entries),
@@ -319,10 +326,16 @@ def initial_button_names(ui_interface):
 
 
 def expected_conditions(scenario):
-    # This is a lossless text partition, not semantic extraction or an expected test answer.
+    # Preserve approval text even when a direct negative observation can be derived.
     parts=[text.strip() for text in re.split(r'(?<=[.!?。！？;；])\s+|\n+',scenario['expected']) if text.strip()]
     if not 1<=len(parts)<=100:raise ValueError('Expected result exceeds the bounded review partition limit')
-    return [{'condition_index':i,'approved_text':text} for i,text in enumerate(parts,1)]
+    conditions=[]
+    for index, text in enumerate(parts, 1):
+        condition={'condition_index':index,'approved_text':text}
+        obligation=browser_obligations.from_approval(text,scenario['steps'])
+        if obligation is not None:condition['negative_observation']=obligation
+        conditions.append(condition)
+    return conditions
 
 
 def review_case(proposal):
@@ -360,11 +373,12 @@ def validate_review(review,proposal,scenario):
         elif not any(block['steps'][i-1]['op'] in ('expect','http') for i in row['checked_steps']):
             raise ValueError('Covered review must cite actual expected observations, not only IDs or actions')
     conditions=review['expected_conditions']
-    if not isinstance(conditions,list) or len(conditions)!=len(expected_conditions(scenario)):
+    approved_conditions=expected_conditions(scenario)
+    if not isinstance(conditions,list) or len(conditions)!=len(approved_conditions):
         raise ValueError('Every expected condition needs a content review')
-    for index,row in enumerate(conditions,1):
+    for approved,row in zip(approved_conditions,conditions):
         if (not isinstance(row,dict) or set(row)!={'condition_index','scope','status','reason','observations'}
-                or type(row['condition_index']) is not int or row['condition_index']!=index
+                or type(row['condition_index']) is not int or row['condition_index']!=approved['condition_index']
                 or row['scope'] not in ('specific','throughout')
                 or row['status'] not in ('covered','missing','contradictory')
                 or not isinstance(row['reason'],str) or not row['reason'].strip() or len(row['reason'])>2000
@@ -382,11 +396,16 @@ def validate_review(review,proposal,scenario):
         elif not row['observations']:
             problems.append({'condition_index':row['condition_index'],'status':'missing',
                              'reason':'Add an observation that directly checks this approved outcome at its stated time.'})
-        elif row['scope']=='throughout':
-            try:
-                validate_throughout(row,proposal)
-            except ValueError as error:
-                problems.append({'condition_index':row['condition_index'],'status':'missing','reason':str(error)})
+        else:
+            obligation=approved.get('negative_observation')
+            if obligation and not browser_obligations.has_observation(obligation,proposal['procedures'],row['observations']):
+                problems.append({'condition_index':row['condition_index'],'status':'missing',
+                                 'reason':'Cite the approved negative observation with its exact target, expected value, scope and timing. Observe earlier visibility when the approval establishes it.'})
+            elif row['scope']=='throughout':
+                try:
+                    validate_throughout(row,proposal)
+                except ValueError as error:
+                    problems.append({'condition_index':row['condition_index'],'status':'missing','reason':str(error)})
     if problems:raise ReviewFindings(problems)
 
 
