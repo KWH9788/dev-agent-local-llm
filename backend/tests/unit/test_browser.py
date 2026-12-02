@@ -1,6 +1,7 @@
 import base64
 import copy
 import hashlib
+import json
 import unittest
 from unittest.mock import patch
 
@@ -446,11 +447,45 @@ class BrowserPlanTests(unittest.TestCase):
         payload=client.call_args.args[1]
         self.assertEqual(payload['public_data_transport'],transport)
         self.assertIn('required_public_data',payload['previous_proposal']['error'])
-        fixture={'source_step':2,'query':{'port':'west'},'status':200,'body':'{}'}
-        bound=browser_model.bind_required_public_data({**proposal,'required_public_data':fixture})
-        operations=bound['procedures'][1]['steps']
+        fixture={'source_step':2,'query':{'port':'west'},'status':200,'body':'{"height":731}',
+                 'screen_text':['731','Harbor Authority']}
+        lookup=copy.deepcopy(proposal)
+        lookup['procedures'][1]['observation']=None
+        bound=browser_model.bind_required_public_data({**lookup,'required_public_data':fixture})
+        operations=browser_model.expand_observations(bound)['procedures'][1]['steps']
         self.assertEqual(operations[0]['op'],'public_data_fixture')
-        self.assertEqual(operations[-1],{'op':'public_data_observe','fixture':20})
+        self.assertEqual(operations[-3],{'op':'public_data_observe','fixture':20})
+        self.assertEqual(operations[-2:], [
+            {'op':'expect','target':{'by':'text_fragment','value':value},'property':'visible','value':True}
+            for value in fixture['screen_text']])
+        for step in operations[-2:]:
+            browser_plan.Expect.model_validate(step)
+        for texts in ([],[' '],['731',' 731 ']):
+            with self.subTest(texts=texts), self.assertRaisesRegex(ValueError,'distinct visible texts'):
+                browser_model.bind_required_public_data({**lookup,'required_public_data':{**fixture,'screen_text':texts}})
+
+    def test_observation_sample_is_the_value_asserted_on_screen(self):
+        lookup=model_proposal(PLAN['cases'][0])
+        query={'country':'JPN','indicator':'SP.DYN.LE00.IN','year':'2015'}
+        sample={'source_step':2,'query':query,'sample_value':79.25,'source_text':'World Bank'}
+        proposal={**lookup,'required_public_data':sample}
+        with self.assertRaisesRegex(ValueError,'Use null as the lookup observation'):
+            browser_model.bind_required_public_data(proposal,True,{2})
+        lookup['procedures'][1]['observation']=None
+        bound=browser_model.bind_required_public_data(proposal,True,{2})
+        steps=browser_model.expand_observations(bound)['procedures'][1]['steps']
+        self.assertEqual(json.loads(steps[0]['body']),{'observations':[{**query,'value':79.25}]})
+        self.assertEqual([step['target']['value'] for step in steps[-2:]],['79.25','World Bank'])
+        self.assertEqual(len(steps), len(lookup['procedures'][1]['steps'])+4)
+        case={'id':'REQ-001:1','steps':steps[-2:]}
+        plan={'schema_version':6,'cases':[case]}
+        evidence=observations(plan)
+        self.assertTrue(browser_plan.evaluate(plan,evidence)[0]['passed'])
+        evidence['cases'][0]['responses'][0].update(actual=False,count=0,box=None,error='Observation timeout: visible')
+        result=browser_plan.evaluate(plan,evidence)[0]
+        self.assertFalse(result['passed'])
+        self.assertEqual(result['mismatch_steps'],[1])
+        self.assertEqual(result['incomplete_steps'],[])
 
     def test_review_without_references_returns_the_missing_condition_to_the_planner(self):
         first = PLAN['cases'][0]

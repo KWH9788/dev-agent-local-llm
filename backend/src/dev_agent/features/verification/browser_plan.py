@@ -102,9 +102,21 @@ class Press(Strict):
     value: Literal['Enter','Space','Tab','Escape','ArrowUp','ArrowDown','ArrowLeft','ArrowRight']
 
 
+class TextFragmentTarget(Strict):
+    by: Literal['text_fragment']
+    value: str = Field(min_length=1,max_length=500)
+
+    @field_validator('value')
+    @classmethod
+    def nonblank(cls, value):
+        if not value.strip():
+            raise ValueError('A screen text fragment cannot be blank')
+        return value
+
+
 class Expect(Strict):
     op: Literal['expect']
-    target: Target
+    target: Target | TextFragmentTarget
     property: Literal['text','value','visible','enabled','checked','count','present']
     value: str | bool | int
     within: RoleTarget | None = None
@@ -112,6 +124,8 @@ class Expect(Strict):
 
     @model_validator(mode='after')
     def expected_type(self):
+        if isinstance(self.target, TextFragmentTarget) and (self.property != 'visible' or self.value is not True):
+            raise ValueError('Screen text fragments require a positive visibility observation')
         expected_type=str if self.property in ('text','value') else int if self.property=='count' else bool
         if type(self.value) is not expected_type or (isinstance(self.value,str) and len(self.value)>8192):
             raise ValueError('Expected value must match the observed property type')
@@ -251,7 +265,8 @@ def validate(payload,document,allow_storage=False,public_data=None,require_publi
             checked_public.add(requirement_id)
         if plan['schema_version']==5 and any(s.get('target',{}).get('bind') for s in case['steps']):
             raise ValueError('Initial button binding requires browser plan version 6')
-        if plan['schema_version']==5 and any(s['op'] in PAGE_ACTIONS or 'within' in s for s in case['steps']):
+        if plan['schema_version']==5 and any(s['op'] in PAGE_ACTIONS or 'within' in s
+                                            or s.get('target',{}).get('by')=='text_fragment' for s in case['steps']):
             raise ValueError('Page operations and scoped observations require browser plan version 6')
         if not allow_storage and any(step['op'] in STORAGE_ACTIONS for step in case['steps']):
             raise ValueError('Storage setup requires a browser localStorage generation')
@@ -387,9 +402,9 @@ def evaluate(plan,evidence):
                     readable = readable and actual['count'] is not None and observed == (actual['count'] > 0)
                 else:
                     absent = prop=='visible' and actual['count']==0 and observed is False and box is None
-                    exact_text_absent = (absent and step['target']['by']=='text' and not errors
+                    text_absent = (absent and step['target']['by'] in ('text','text_fragment') and not errors
                                          and actual['error']=='Observation timeout: visible')
-                    readable = readable and (actual['count']==1 or exact_text_absent
+                    readable = readable and (actual['count']==1 or text_absent
                                              or (absent and step['value'] is False))
                 if prop in ('value','enabled','checked') or (prop=='text' and observed) or (prop=='visible' and observed is True):
                     readable=readable and visible_box

@@ -4,6 +4,7 @@ import json
 import re
 import time
 
+from dev_agent.features import official_docs
 from dev_agent.features.verification import browser_interface, browser_obligations, browser_plan
 from dev_agent.features.generation import code_model
 from dev_agent.models import model
@@ -171,14 +172,39 @@ public_data_transport가 있는 요구사항의 승인 조회 조작에는 publi
 관측한 다음 public_data_release로 첫 응답을 보내고 최신 화면 결과가 유지되는지 관측한다.
 이 동작은 현재 앱의 고정 공개 API 규격만 모형으로 실행한다. 외부 주소를 호출하지 않는다.
 required_public_data가 출력 형식에 있으면 실제 조회를 조작하는 source_step과 쿼리·응답을 지정한다.
-검사기가 등록과 관측을 그 절차에 배치한다. fixture 번호 20은 예약이다.
+screen_text에는 이 응답 이후 화면에 보여야 할 실제 값과 승인된 표시 문구를 각각 적는다.
+성공 결과를 표시해야 하면 고정 규격에 맞춰 비어 있지 않은 응답을 만들고, 본문에 넣은 값을 화면에서도 확인한다.
+sample_value 필드가 있으면 승인 조건에 맞는 시험 숫자를 넣는다. 시스템이 해당 쿼리의 정상 JSON 응답과
+그 값의 표시 검사를 만든다. 승인된 숫자 형식이 없으면
+자리 구분이 필요 없는 간단한 정수를 선택한다. 승인 절차가 빈 결과를 요구하는 경우에만 sample_value를
+null로 두고 screen_text에 승인된 빈 결과 표시를 적는다.
+source_text 필드가 있으면 승인된 출처 표시에서 보여야 할 실제 제공자 명칭을 여기에 적는다.
+승인 기대 결과가 출처 표시를 요구하면 반드시 명칭을 작성한다. 출처 표시 요구가 없을 때만 null을 사용한다.
+성공 응답에 별도로 승인된 화면 조건이 있으면 steps에서 관측한다. 이미 생성되는 숫자나 출처를
+되풀이하거나 승인에 없는 머리말, 구두점, 숫자 형식 등을 추가하지 않는다.
+기대 문장 전체나 영역 이름·개수로 값 검사를 대신하지 않는다.
+검사기가 등록, 요청 관측, 각 화면 문구의 표시 관측을 순서대로 배치한다. 해당 절차의 observation 스키마가
+null을 허용하면 null로 두고, 승인에 따라 추가로 필요한 중간 관측은 steps에 배치한다. fixture 번호 20은 예약이다.
+"""
+
+PUBLIC_DATA_REVIEW = """
+public_data_fixture.body는 독립 검사가 제공하는 응답이다. public_data_observe는 요청만 입증한다.
+그 다음의 expect 중 by=text_fragment, visible=true는 대상 문자열이 실제 화면에 포함되는지 확인한다.
+승인된 결과의 값은 모형 응답과 대조하고, 출처 등 함께 표시해야 할 내용은 승인 문서와 대조한다.
+출처 표시 조건에는 실제 제공자 이름의 관측을 별도로 인용한다. 값·조회 조건의 관측만 있으면 missing이다.
+빈 응답은 정상 값 표시를 검사할 수 없다. 승인된 값을 모두 직접 확인하는 관측을 인용한다.
+표시 문구가 단순히 시나리오 설명이나 영역명일 경우 실제 결과를 확인하지 못한 것이다.
+값이나 출처에 승인되지 않은 머리말·구두점·형식을 붙인 기대 문구는 과도한 검사로 지적한다.
+fixture는 시험 준비 단계다. 승인된 입력과 클릭, 요청 관측, 실제 결과 검사를 순서대로 평가한다.
+외부 응답 예외를 재현할 때는 브라우저 요청에 모형 응답을 준비한다. 앱과 별개인 직접 HTTP 요청은 그 예외를 만들지 못한다.
 """
 
 
 def generate(document,audit=None,ui_interface=None,allow_storage=False,public_data=None):
     proposal_prompt=PROMPT+STORAGE if allow_storage else PROMPT
     review_prompt=REVIEW+STORAGE if allow_storage else REVIEW
-    protocol=verification_plan.digest([proposal_prompt,review_prompt,INTERFACE]+([PUBLIC_DATA] if public_data else []))
+    protocol=verification_plan.digest([proposal_prompt,review_prompt,INTERFACE]+
+                                      ([PUBLIC_DATA,PUBLIC_DATA_REVIEW] if public_data else []))
     def request(stage,prompt,payload,schema):
         begin=time.monotonic()
         if ui_interface is not None:
@@ -186,7 +212,7 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
             prompt+=INTERFACE
         if public_data and payload['scenario']['requirement_id'] in public_data['requirement_ids']:
             payload={**payload,'public_data_transport':public_data}
-            prompt+=PUBLIC_DATA
+            prompt+=PUBLIC_DATA if stage=='proposal' else PUBLIC_DATA_REVIEW
         answer=code_model.request_json(prompt,payload,schema=schema)
         if audit:audit({'stage':stage,'scenario_id':payload['scenario_id'],'protocol_sha256':protocol,
             'elapsed_seconds':round(time.monotonic()-begin,3),'payload':answer})
@@ -221,6 +247,8 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
             variants.append(initial)
         definitions['ButtonTarget']={'anyOf':variants}
     expected=definitions['Expect']
+    expected['properties']['target']['anyOf'].remove({'$ref':'#/$defs/TextFragmentTarget'})
+    del definitions['TextFragmentTarget']
     label_target=copy.deepcopy(definitions['TextTarget'])
     label_target['properties']['by']={'type':'string','const':'label'}
     definitions['LabelTarget']=label_target
@@ -273,6 +301,8 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
     try:
         for identifier,scenario in approved_scenarios.items():
             require_request=identifier in required_cases.values()
+            sample_observation=(require_request and scenario['kind']=='normal'
+                                and public_data['path']==official_docs.OBSERVATIONS_PATH)
             approved_procedures=[{'source_step':i,'approved_text':text} for i,text in enumerate(scenario['steps'],1)]
             focused_document=copy.deepcopy(document)
             requirement=next(item for item in focused_document['content']['requirements'] if item['id']==scenario['requirement_id'])
@@ -286,6 +316,7 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
             requirement['scenarios']=[{key:value for key,value in scenario.items() if key!='requirement_id'}]
             focused_document['content']['requirements']=[requirement]
             entries=[]
+            lookup_observation_slots=set()
             collections=[row['collection_observation'] for row in approved_conditions if 'collection_observation' in row]
             setups = {i: action for i, text in enumerate(scenario['steps'], 1)
                       if allow_storage and (action := browser_obligations.storage_setup(text))}
@@ -315,6 +346,10 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                         'prefixItems':visible,
                     }
                     entry['required'].append('after_observation')
+                if require_request and observation is default_observation:
+                    lookup_observation_slots.add(i)
+                    entry['properties']['observation']=({'type':'null'} if len(approved_procedures)==1 else
+                                                        {'anyOf':[observation,{'type':'null'}]})
                 entries.append(entry)
             focused={'type':'object','properties':{'id':{'type':'string','const':identifier},
                 'procedures':{'type':'array','minItems':len(entries),'maxItems':len(entries),
@@ -324,12 +359,21 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                 focused['properties']['access']={'type':'string','enum':['public','restricted']}
             if require_request:
                 fixture_fields=definitions['PublicDataFixture']['properties']
+                base_fields={'source_step':{'type':'integer','enum':list(range(1,len(entries)+1))},
+                             'query':fixture_fields['query']}
+                screen_text={'type':'array','minItems':1,'maxItems':8,
+                             'items':{'type':'string','minLength':1,'maxLength':500}}
+                if sample_observation:
+                    source_text={'type':['string','null'],'minLength':1,'maxLength':500}
+                    variants=[{**base_fields,'sample_value':{'type':'number'},'source_text':source_text},
+                              {**base_fields,'sample_value':{'type':'null'},'screen_text':screen_text}]
+                else:
+                    variants=[{**base_fields,'screen_text':screen_text,
+                               **{name:fixture_fields[name] for name in ('status','body')}}]
                 focused['required'].append('required_public_data')
-                focused['properties']['required_public_data']={
-                    'type':'object','additionalProperties':False,
-                    'required':['source_step','query','status','body'],
-                    'properties':{'source_step':{'type':'integer','enum':list(range(1,len(entries)+1))},
-                                  **{name:fixture_fields[name] for name in ('query','status','body')}}}
+                schemas=[{'type':'object','additionalProperties':False,'required':list(fields),'properties':fields}
+                         for fields in variants]
+                focused['properties']['required_public_data']=(schemas[0] if len(schemas)==1 else {'anyOf':schemas})
             output={'$defs':definitions,'anyOf':[focused,error_schema]}
             feedback=None
             for attempt in range(2):
@@ -341,7 +385,11 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                 if set(answer)=={'error'} and isinstance(answer['error'],str):
                     raise model.ModelError('unsupported_browser_verification: '+answer['error'][:2000])
                 try:
-                    proposal=expand_observations(bind_required_public_data(answer) if require_request else answer)
+                    if require_request:
+                        bound=bind_required_public_data(answer,sample_observation,lookup_observation_slots)
+                    else:
+                        bound=answer
+                    proposal=expand_observations(bound)
                     for prefill in prefills:
                         index = prefill['source_step'] - 1
                         steps = proposal['procedures'][index]['steps']
@@ -390,23 +438,55 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
         raise model.ModelError('invalid_browser_plan: '+str(error)[:2000]) from None
 
 
-def bind_required_public_data(answer):
+def bind_required_public_data(answer,sample_observation=False,lookup_observation_slots=()):
     fixture=answer.get('required_public_data')
     procedures=answer.get('procedures')
-    if (not isinstance(fixture,dict) or set(fixture)!={'source_step','query','status','body'}
+    has_sample=sample_observation and isinstance(fixture,dict) and fixture.get('sample_value') is not None
+    if sample_observation:
+        response_fields={'sample_value','source_text'} if has_sample else {'sample_value','screen_text'}
+    else:
+        response_fields={'status','body','screen_text'}
+    if (not isinstance(fixture,dict) or set(fixture)!={'source_step','query'}|response_fields
             or not isinstance(procedures,list) or type(fixture['source_step']) is not int
             or not 1<=fixture['source_step']<=len(procedures)):
-        raise ValueError('Identify the approved lookup procedure and its required_public_data fixture')
+        raise ValueError('Identify the approved lookup procedure and its required_public_data fixture with screen_text')
     index=fixture['source_step']-1
     block=procedures[index]
     if (not isinstance(block,dict) or not isinstance(block.get('steps'),list)
             or not any(isinstance(step,dict) and step.get('op') in ('click','press') for step in block['steps'])):
         raise ValueError('The required_public_data procedure must perform the lookup')
-    setup={'op':'public_data_fixture','fixture':20,'hold':False,
-           **{name:fixture[name] for name in ('query','status','body')}}
+    setup={'op':'public_data_fixture','fixture':20,'hold':False,'query':fixture['query']}
     observe={'op':'public_data_observe','fixture':20}
+    if has_sample:
+        value,source_text=fixture['sample_value'],fixture['source_text']
+        if source_text is not None and (not isinstance(source_text,str) or not source_text.strip() or len(source_text)>500):
+            raise ValueError('Provide a visible source name in required_public_data.source_text')
+        setup.update(status=200,body=json.dumps(official_docs.observation_fixture(setup['query'],value)))
+        texts=[format(value,'.15g') if type(value) is float else str(value)]
+        if source_text is not None:texts.append(source_text)
+    else:
+        texts=fixture['screen_text']
+        if (not isinstance(texts,list) or not 1<=len(texts)<=8
+                or any(not isinstance(value,str) or not value.strip() or len(value)>500 for value in texts)
+                or len({' '.join(value.split()) for value in texts})!=len(texts)):
+            raise ValueError('Provide distinct visible texts for the outcomes in required_public_data.screen_text')
+        if sample_observation:
+            setup.update(status=200,body=json.dumps(official_docs.observation_fixture(setup['query'],None)))
+        else:
+            setup.update(status=fixture['status'],body=fixture['body'])
+    checks=[{'op':'expect','target':{'by':'text_fragment','value':value},'property':'visible','value':True}
+            for value in texts]
+    observation=block.get('observation')
+    if fixture['source_step'] in lookup_observation_slots and observation is not None:
+        raise ValueError('Use null as the lookup observation; required_public_data supplies the visible result checks')
+    if observation is None:
+        observation=checks.pop(0)
     procedures=[*procedures]
-    procedures[index]={**block,'steps':[setup,*block['steps'],observe]}
+    additional=block.get('after_observation',[])
+    if not isinstance(additional,list):
+        raise ValueError('The lookup procedure needs an array of additional observations')
+    procedures[index]={**block,'steps':[setup,*block['steps'],observe],'observation':observation,
+                       'after_observation':[*checks,*additional]}
     return {**{key:value for key,value in answer.items() if key!='required_public_data'},'procedures':procedures}
 
 
