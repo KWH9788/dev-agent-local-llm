@@ -88,8 +88,12 @@ for runtime in python-3.12-stdlib node-22-stdlib; do
 done
 "${compose[@]}" exec -T backend python tests/probes/execution_repair_http_probe.py http://frontend seed python-3.12-stdlib verify > "$scratch/repair-build.json"
 wait_probe "${compose[@]}" exec -T backend python tests/probes/execution_repair_http_probe.py http://frontend read python-3.12-stdlib < "$scratch/repair-build.json"
-phase browser-pipeline-preview
+phase preview-public-api
 docker build -t dev-agent-browser:1.56.0 -f infra/browser/Dockerfile .
+docker run --rm --init --network none --user "$(id -u):$(id -g)" --cap-drop ALL \
+  --security-opt no-new-privileges --shm-size 256m -e HOME=/tmp -v "$PWD:/source:ro" \
+  dev-agent-browser:1.56.0 /source/tests/e2e/delivery/test_world_bank_preview.py
+phase browser-pipeline-preview
 "${compose[@]}" exec -T backend python tests/probes/browser_http_probe.py http://frontend seed > "$scratch/browser.json"
 wait_probe "${compose[@]}" exec -T backend python tests/probes/browser_http_probe.py http://frontend read < "$scratch/browser.json"
 python3 tests/e2e/delivery/browser_delivery.py "$scratch/browser.json"
