@@ -373,3 +373,43 @@ def has_observation(obligation, procedures, references):
             continue
         return True
     return False
+
+
+def reversed_responses(step):
+    """Recognize an explicit reversal between two responses within one procedure."""
+    return bool(re.search(
+        r'(?:(?:두\s*번째|나중|최신)\s*(?:조회|요청)?(?:의\s*)?\s*응답.{0,12}먼저|'
+        r'(?:첫\s*번째|이전)\s*(?:조회|요청)?(?:의\s*)?\s*응답.{0,12}(?:나중|뒤늦)|'
+        r'out.of.order responses?|responses? out.of.order|'
+        r'(?:second|later|newer) response (?:arrives?|returns?|completes?) first)', step, re.I))
+
+
+def earlier_response_outcome(step):
+    """Read an explicit success/failure attached to the earlier response, within its clause."""
+    references=r'(?:첫\s*번째|최초|이전|앞선)\s*(?:요청|응답)|\b(?:first|earlier|older)\s+(?:request|response)\b'
+    boundary=r'[.,;!?。]|(?:두\s*번째|최신|다음)\s*(?:응답|요청)|\b(?:second|later|newer)\s+(?:response|request)\b'
+    outcomes=set()
+    for match in re.finditer(references,step,re.I):
+        clause=re.split(boundary,step[match.end():],maxsplit=1,flags=re.I)[0]
+        if re.search(r"\b(?:not|never|without|if|unless)\b|n't\b|않|아니|없이|거부하지|(?:하|되)면",clause,re.I):
+            continue
+        for kind,pattern in [('earlier_error',r'실패|오류|\b(?:fails?|failed|failure|error)\b'),
+                             ('earlier_success',r'성공|\b(?:succeeds?|succeeded|success|successfully)\b')]:
+            if re.search(pattern,clause,re.I):
+                outcomes.add(kind)
+    return outcomes.pop() if len(outcomes)==1 else None
+
+
+def approved_display_phrases(text):
+    """Candidate verbatim spans for a short visible label, retaining original spacing."""
+    words=list(re.finditer(r"[^\s,;.!?。！？“”\"()]+",text))
+    phrases={}
+    for i,first in enumerate(words):
+        for last in words[i:i+6]:
+            phrase=text[first.start():last.end()]
+            if len(phrase)>80 or re.search(r'[,;.!?。！？]',phrase):
+                break
+            phrases[phrase]=None
+            if len(phrases)>=256:
+                return list(phrases)
+    return list(phrases)

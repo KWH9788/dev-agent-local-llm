@@ -470,6 +470,40 @@ class BrowserPlanTests(unittest.TestCase):
             with self.subTest(texts=texts), self.assertRaisesRegex(ValueError,'distinct visible texts'):
                 browser_model.bind_required_public_data({**lookup,'required_public_data':{**fixture,'screen_text':texts}})
 
+    def test_overlapping_public_lookups_check_the_same_result_across_release(self):
+        self.assertTrue(browser_obligations.reversed_responses('두 번째 응답을 먼저 도착시킨다'))
+        self.assertTrue(browser_obligations.reversed_responses('The newer response arrives first'))
+        self.assertFalse(browser_obligations.reversed_responses('응답을 먼저 확인한 뒤 창을 닫는다'))
+        self.assertIn('Harbor Authority',browser_obligations.approved_display_phrases('Show Harbor Authority as the source.'))
+        for text,kind in [('The second response succeeds, the earlier request fails.','earlier_error'),
+                          ('최초 요청을 성공으로 완료한 뒤 다음 응답의 오류를 확인한다.','earlier_success'),
+                          ('이전 응답을 보류한다. 다음 응답은 실패한다.',None),
+                          ('The first response does not fail.',None)]:
+            self.assertEqual(browser_obligations.earlier_response_outcome(text),kind)
+        query={'country':'JPN','indicator':'SP.DYN.LE00.IN','year':'2015'}
+        latest={'query':query,'sample_value':79.25,'source_text':'World Bank'}
+        submit={'op':'click','target':{'by':'text','value':'Lookup'}}
+        latest.update(inputs=[],submit=submit)
+        block={'source_step':1,'rationale':'Overlap two requests','steps':[],'observation':None}
+        for response in ({'sample_value':80},{'error_status':502}):
+            earlier={'query':{**query,'year':'2014'},'inputs':[],'submit':submit,**response}
+            answer={'procedures':[block],'required_public_data':{'source_step':1,'earlier':earlier,'latest':latest}}
+            outcome='earlier_error' if 'error_status' in response else 'earlier_success'
+            self.assertEqual(browser_model.public_data_outcome(answer['required_public_data'],True),outcome)
+            with self.assertRaisesRegex(ValueError,'source name verbatim'):
+                browser_model.bind_required_public_data(answer,True,{1},description='A different source')
+            bound=browser_model.bind_required_public_data(answer,True,{1},description='Source: World Bank')
+            steps=browser_model.expand_observations(bound)['procedures'][0]['steps']
+            self.assertTrue(steps[0]['hold'])
+            self.assertEqual(steps[0]['status'],response.get('error_status',200))
+            self.assertEqual([step['op'] for step in steps],[
+                'public_data_fixture','click','public_data_observe','public_data_fixture','click',
+                'public_data_observe','expect','expect','public_data_release','expect','expect'])
+            self.assertEqual(steps[6:8],steps[9:])
+            self.assertEqual(steps[0]['fixture'],steps[8]['fixture'])
+            self.assertNotEqual(steps[0]['fixture'],steps[3]['fixture'])
+            self.assertEqual([step['target']['value'] for step in steps[9:]],['79.25','World Bank'])
+
     def test_observation_sample_is_the_value_asserted_on_screen(self):
         lookup=model_proposal(PLAN['cases'][0])
         query={'country':'JPN','indicator':'SP.DYN.LE00.IN','year':'2015'}

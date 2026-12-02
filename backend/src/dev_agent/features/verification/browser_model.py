@@ -194,6 +194,14 @@ observation 스키마가 null을 허용하면 null로 두고, 승인된 중간 �
 required_public_data가 null인 로컬 절차에는 실제 화면 observation을 작성한다. fixture 번호 20은 예약이다.
 """
 
+OVERLAP = """
+earlier/latest 형식이면 같은 source_step에 앞선 조회와 최신 조회를 순서대로 조작한다.
+해당 절차의 steps는 빈 배열, observation은 null이다. 각 응답의 inputs에 입력 조작을, submit에 제출 조작 하나를 작성한다.
+earlier에는 앞선 응답의 sample_value 또는 error_status, latest에는 최신 응답의 sample_value와 source_text를 지정한다.
+표시 형식이 지정되지 않은 경우 두 응답에 쉽게 구별할 수 있는 작은 정수를 사용한다.
+시스템이 첫 응답을 보류하고 최신 결과를 검사한 뒤 보류를 해제하여 같은 결과를 다시 검사한다.
+"""
+
 PUBLIC_DATA_REVIEW = """
 public_data_fixture.body는 독립 검사가 제공하는 응답이다. public_data_observe는 요청만 입증한다.
 그 다음의 expect 중 by=text_fragment, visible=true는 대상 문자열이 실제 화면에 포함되는지 확인한다.
@@ -211,11 +219,16 @@ observation/empty/http_error가 선택지에 없는 계약은 scripted를 사용
 """
 
 
+OVERLAP_REVIEW = """
+earlier_success와 earlier_error는 보류된 첫 요청이 승인 절차에서 성공해야 하는지 실패해야 하는지에 따라 고른다.
+두 번째 요청의 성공은 이 분류에 영향을 주지 않는다. 보류 해제 전후의 최신 값과 출처 검사를 검토한다.
+"""
+
 def generate(document,audit=None,ui_interface=None,allow_storage=False,public_data=None):
     proposal_prompt=PROMPT+STORAGE if allow_storage else PROMPT
     review_prompt=REVIEW+STORAGE if allow_storage else REVIEW
     protocol=verification_plan.digest([proposal_prompt,review_prompt,INTERFACE]+
-                                      ([PUBLIC_DATA,PUBLIC_DATA_REVIEW] if public_data else []))
+                                      ([PUBLIC_DATA,PUBLIC_DATA_REVIEW,OVERLAP,OVERLAP_REVIEW] if public_data else []))
     def request(stage,prompt,payload,schema):
         begin=time.monotonic()
         if ui_interface is not None:
@@ -224,6 +237,8 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
         if public_data and payload['scenario']['requirement_id'] in public_data['requirement_ids']:
             payload={**payload,'public_data_transport':public_data}
             prompt+=PUBLIC_DATA if stage=='proposal' else PUBLIC_DATA_REVIEW
+            if reversed_responses:
+                prompt+=OVERLAP if stage=='proposal' else OVERLAP_REVIEW
         answer=code_model.request_json(prompt,payload,schema=schema)
         if audit:audit({'stage':stage,'scenario_id':payload['scenario_id'],'protocol_sha256':protocol,
             'elapsed_seconds':round(time.monotonic()-begin,3),'payload':answer})
@@ -306,6 +321,8 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
         for identifier,scenario in approved_scenarios.items():
             linked_lookup=bool(public_data and scenario['requirement_id'] in public_data['requirement_ids'])
             sample_observation=(linked_lookup and public_data['path']==official_docs.OBSERVATIONS_PATH)
+            reversed_responses = sample_observation and any(
+                browser_obligations.reversed_responses(step) for step in scenario['steps'])
             approved_procedures=[{'source_step':i,'approved_text':text} for i,text in enumerate(scenario['steps'],1)]
             focused_document=copy.deepcopy(document)
             requirement=next(item for item in focused_document['content']['requirements'] if item['id']==scenario['requirement_id'])
@@ -378,6 +395,29 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                     }
                 else:
                     variants={'scripted':raw}
+                if reversed_responses:
+                    def response_object(fields):
+                        return {'type':'object','properties':fields,'required':list(fields),'additionalProperties':False}
+                    earlier=[response_object({'query':base_fields['query'],key:variants[kind][key]})
+                             for kind,key in [('observation','sample_value'),('http_error','error_status')]]
+                    controls={'inputs':{'type':'array','maxItems':12,'items':{'anyOf':[
+                        {'$ref':'#/$defs/Fill'},{'$ref':'#/$defs/Select'}]}},
+                              'submit':{'anyOf':[{'$ref':'#/$defs/Click'},{'$ref':'#/$defs/Press'}]}}
+                    for response in earlier:
+                        response['properties'].update(controls)
+                        response['required'].extend(controls)
+                    latest=response_object({key:variants['observation'][key]
+                                            for key in ('query','sample_value','source_text')})
+                    latest['properties'].update(controls)
+                    latest['required'].extend(controls)
+                    overlap_slots=[i for i,step in enumerate(scenario['steps'],1)
+                                   if browser_obligations.reversed_responses(step)]
+                    variants={}
+                    for kind,response in zip(('earlier_success','earlier_error'),earlier):
+                        slots=[i for i in overlap_slots if browser_obligations.earlier_response_outcome(
+                            scenario['steps'][i-1]) in (None,kind)]
+                        if slots:
+                            variants[kind]={'source_step':{'type':'integer','enum':slots},'earlier':response,'latest':latest}
                 local_only=copy.deepcopy(focused)
                 local_only['required'].append('required_public_data')
                 local_only['properties']['required_public_data']={'type':'null'}
@@ -410,7 +450,15 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                                  for kind,response in response_schemas.items()}
                 outcome_schemas['local']=local_only
                 outcome_schemas.setdefault('scripted',local_only)
-                if sample_observation and browser_obligations.explicitly_empty_lookup(scenario['steps']):
+                if reversed_responses:
+                    for entry,step in zip(entries,scenario['steps']):
+                        if not browser_obligations.reversed_responses(step):
+                            continue
+                        entry['properties']['steps']={'type':'array','maxItems':0,'items':False}
+                        entry['properties']['observation']={'type':'null'}
+                    outcome_schemas={kind:outcome_schemas[kind] for kind in variants}
+                    focus_variants=list(outcome_schemas.values())
+                elif sample_observation and browser_obligations.explicitly_empty_lookup(scenario['steps']):
                     outcome_schemas={'empty':outcome_schemas['empty']}
                     focus_variants=list(outcome_schemas.values())
             output={'$defs':definitions,'anyOf':[*focus_variants,error_schema]}
@@ -428,6 +476,10 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                     if linked_lookup:
                         if 'required_public_data' not in answer:
                             raise ValueError('Declare required_public_data for the approved browser lookup')
+                        if reversed_responses and not (
+                                isinstance(answer['required_public_data'],dict)
+                                and {'earlier','latest'} <= answer['required_public_data'].keys()):
+                            raise ValueError('Model both the earlier held response and the latest response')
                         bound=bind_required_public_data(answer,sample_observation,lookup_observation_slots,
                                                         approved_expected=scenario['expected'],description=description)
                     proposal=expand_observations(bound)
@@ -479,6 +531,12 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                 except ValueError as error:
                     if attempt==1:raise
                     feedback={'case':answer,'error':str(error)[:4000]}
+                    if reversed_responses and isinstance(error, UngroundedSource):
+                        phrases=dict.fromkeys(browser_obligations.approved_display_phrases(scenario['expected'])
+                                              +browser_obligations.approved_display_phrases(description))
+                        if phrases:
+                            for variant in variants.values():
+                                variant['latest']['properties']['source_text']={'enum':[None,*phrases]}
                     if isinstance(error, ReviewFindings):
                         feedback['findings']=error.findings
                         feedback['error']='Address each listed review finding against the approval.'
@@ -491,9 +549,15 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
         raise model.ModelError('invalid_browser_plan: '+str(error)[:2000]) from None
 
 
+class UngroundedSource(ValueError):
+    pass
+
+
 def public_data_outcome(fixture, observed_lookup):
     if not observed_lookup:
         return 'local'
+    if fixture and 'earlier' in fixture:
+        return 'earlier_error' if 'error_status' in fixture['earlier'] else 'earlier_success'
     if fixture and 'sample_value' in fixture:
         return 'empty' if fixture['sample_value'] is None else 'observation'
     if fixture and 'error_status' in fixture:
@@ -507,6 +571,40 @@ def bind_required_public_data(answer,sample_observation=False,lookup_observation
     if 'required_public_data' in answer and fixture is None:
         return {key:value for key,value in answer.items() if key!='required_public_data'}
     procedures=answer.get('procedures')
+    if sample_observation and isinstance(fixture,dict) and 'earlier' in fixture:
+        if (type(fixture.get('source_step')) is not int or not isinstance(procedures,list)
+                or not 1<=fixture['source_step']<=len(procedures)):
+            raise ValueError('Identify the procedure that submits both lookups')
+        index=fixture['source_step']-1
+        block=procedures[index]
+        earlier,latest=fixture['earlier'],fixture['latest']
+        if block['steps'] or block['observation'] is not None:
+            raise ValueError('Declare lookup actions in each response and use a null observation')
+        for response in (earlier,latest):
+            if (response['submit']['op'] not in ('click','press') or
+                    any(step['op'] not in ('fill','select') for step in response['inputs'])):
+                raise ValueError('Provide inputs and one submit action for each lookup')
+        source=latest['source_text']
+        if source is not None and not any(source in text for text in (description,approved_expected)):
+            raise UngroundedSource('Copy the displayed source name verbatim from the approved requirement or expected result')
+        if earlier['query']==latest['query'] or earlier.get('sample_value')==latest['sample_value']:
+            raise ValueError('Use distinguishable lookup inputs and response values')
+        held={'op':'public_data_fixture','fixture':19,'hold':True,'query':earlier['query']}
+        if 'error_status' in earlier:
+            status=earlier['error_status']
+            held.update(status=status,body=json.dumps({'error':official_docs.OBSERVATION_ERRORS[status]}))
+        else:
+            held.update(status=200,body=json.dumps(official_docs.observation_fixture(earlier['query'],earlier['sample_value'])))
+        blocks=list(procedures)
+        blocks[index]={**block,'steps':[*latest['inputs'],latest['submit']]}
+        bound=bind_required_public_data({**answer,'procedures':blocks,'required_public_data':{
+            **{key:latest[key] for key in ('query','sample_value','source_text')},'source_step':index+1}},True,lookup_observation_slots,
+            approved_expected=approved_expected,description=description)
+        result=bound['procedures'][index]
+        checks=[result['observation'],*result['after_observation']]
+        result['steps']=[held,*earlier['inputs'],earlier['submit'],{'op':'public_data_observe','fixture':19},
+                         *result['steps'],*checks,{'op':'public_data_release','fixture':19}]
+        return bound
     typed=sample_observation and isinstance(fixture,dict) and 'sample_value' in fixture
     typed_error=sample_observation and isinstance(fixture,dict) and 'error_status' in fixture
     has_sample=typed and fixture['sample_value'] is not None
