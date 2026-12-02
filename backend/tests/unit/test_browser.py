@@ -25,6 +25,34 @@ def observations(plan=PLAN):
 
 
 class BrowserPlanTests(unittest.TestCase):
+    def test_storage_readback_requires_an_approved_unique_query_control(self):
+        description = 'A search field labelled Search records. Searching returns only records that contain the query text.'
+        procedures = ['Enter Alpha in Search records. Verify that the matching record is visible.']
+        control = {'role': 'searchbox', 'label': 'Search records:'}
+        self.assertEqual(browser_obligations.storage_query_target(description, procedures, {'controls': [control]}),
+                         {'by': 'label', 'value': 'Search records:'})
+        self.assertIsNone(browser_obligations.storage_query_target(description, procedures, {'controls': [control, control]}))
+        self.assertIsNone(browser_obligations.storage_query_target(description, [], {'controls': [control]}))
+        self.assertIsNone(browser_obligations.storage_query_target('A search field labelled Search records.',
+                                                                  procedures, {'controls': [control]}))
+
+    def test_storage_readback_uses_scoped_approved_value_and_avoids_duplicate_probe(self):
+        query = {'by': 'label', 'value': 'Search records:'}
+        scope = {'by': 'role', 'value': 'table'}
+        check = {'op': 'expect', 'target': {'by': 'text', 'value': 'Draft note'},
+                 'property': 'count', 'value': 0, 'within': scope}
+        case = {'steps': [{'op': 'block_storage_writes'},
+                          {'op': 'fill', 'target': {'by': 'label', 'value': 'Note'}, 'value': 'Draft note'},
+                          {'op': 'click', 'target': {'by': 'role', 'value': 'button', 'name': 'Create'}},
+                          check],
+                'coverage': [{'source_step': 1, 'step_indices': [1, 2, 3, 4], 'rationale': 'Reject an unsaved note'}]}
+        conditions = [{'negative_observation': {'target_text': 'Draft note', 'property': 'count',
+                                                'value': 0, 'source_step': 1, 'observed_scope': scope}}]
+        for _ in range(2):
+            browser_obligations.storage_readback(case, conditions, query)
+        self.assertEqual(case['steps'][4:], [{'op': 'fill', 'target': query, 'value': 'Draft note'}, check])
+        self.assertEqual(case['coverage'][0]['step_indices'], list(range(1, 7)))
+
     def test_storage_operations_require_capability_and_bounded_actions(self):
         plan=browser_storage_fixture.plan()
         approved=browser_storage_fixture.document()

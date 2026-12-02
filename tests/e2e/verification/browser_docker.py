@@ -26,7 +26,9 @@ cases += [('python-3.12-stdlib','storage-fixed',set()),
           ('python-3.12-stdlib','storage-volatile',{'REQ-001:1','REQ-001:3','REQ-001:4'}),
           ('python-3.12-stdlib','storage-empty-editor',{'REQ-001:1'}),
           ('python-3.12-stdlib','storage-uncommitted',{'REQ-001:4'}),
+          ('python-3.12-stdlib','storage-stale-view',{'REQ-001:4'}),
           ('python-3.12-stdlib','editor-button-missing',{'REQ-001:1','REQ-001:4'})]
+cases.append(('python-3.12-stdlib','plain-row-text',set()))
 cases += [('python-3.12-stdlib','scoped-removed',set()),
           ('python-3.12-stdlib','scoped-hidden',{'REQ-001:1'}),
           ('python-3.12-stdlib','scoped-missing',{'REQ-001:1'})]
@@ -83,6 +85,12 @@ for index,(runtime,variant,expected_failures) in enumerate(cases):
     expected_incomplete=expected_failures if variant in ('missing-control','bound-replaced','bound-ambiguous',
         'unreadable-property','uneditable-control') else set()
     if variant=='storage-volatile':expected_incomplete={'REQ-001:3'}
+    if variant=='storage-stale-view':
+        failure=results[3]
+        assert failure['mismatch_steps'][:2]==[10,12],failure['mismatch_steps']
+        assert failure['responses'][7]['actual']=='Quartz'
+        assert failure['responses'][9]['actual']=='Ochre'
+        assert failure['responses'][-1]['actual']=='Quartz'
     if variant=='editor-button-missing':
         expected_incomplete={'REQ-001:1','REQ-001:4'}
         assert results[0]['mismatch_steps']==[11]

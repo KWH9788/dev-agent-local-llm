@@ -14,7 +14,8 @@ from tests.fixtures.verification_fixture import NODE_FIXED,NODE_IMPLEMENTATION
 
 
 def manifest(runtime,variant):
-    if variant in ('storage-fixed','storage-volatile','storage-empty-editor','storage-uncommitted','editor-button-missing'):
+    if variant in ('storage-fixed','storage-volatile','storage-empty-editor','storage-uncommitted',
+                   'storage-stale-view','editor-button-missing'):
         source=browser_storage_fixture.files()
         if variant=='editor-button-missing':
             source['static/index.html']=source['static/index.html'].replace('>Rename</button>', '>Apply</button>')
@@ -27,6 +28,10 @@ def manifest(runtime,variant):
             source['static/main.js']=source['static/main.js'].replace(
                 "error.textContent = 'Storage write failed'; return;",
                 "error.textContent = 'Storage write failed'; records = next; render(); return;")
+        if variant=='storage-stale-view':
+            source['static/main.js']=source['static/main.js'].replace(
+                '() => withName(name => [...records, name]);',
+                '() => withName(name => { records.push(name); return records; });')
         return bundle(browser_storage_fixture.document(),browser_storage_fixture.plan(),
                       source,browser_storage_fixture.STORAGE_IMPLEMENTATION)
     doc=document();plan=copy.deepcopy(PLAN)
@@ -105,6 +110,23 @@ def manifest(runtime,variant):
         plan={'schema_version':5,'cases':[case]}
         doc['content']['requirements'][0]['scenarios']=[{'kind':'normal','steps':['Open screen','Choose Beta','Reset'],
             'expected':'Initially none selected; Beta selection is exclusive; Reset clears every choice.'}]
+    elif variant=='plain-row-text':
+        source['static/index.html'] = '''<!doctype html><html><body>
+<ul><li id="record">Invoice 41 <button>Open</button></li></ul>
+<button id="archive">Archive</button><script src="/static/js/main.js"></script></body></html>'''
+        js = "document.querySelector('#archive').onclick=()=>document.querySelector('#record').remove();"
+        item = {'by':'text', 'value':'Invoice 41'}
+        steps = [
+            {'op':'expect','target':item,'property':'visible','value':True},
+            {'op':'click','target':{'by':'role','value':'button','name':'Archive'}},
+            {'op':'expect','target':item,'property':'count','value':0},
+        ]
+        plan = {'schema_version':6,'cases':[{'id':'REQ-001:1','steps':steps,'coverage':[
+            {'source_step':1,'step_indices':[1],'rationale':'Observe the record name beside its action'},
+            {'source_step':2,'step_indices':[2,3],'rationale':'Observe record removal after archiving'}]}]}
+        doc['content']['requirements'][0]['scenarios'] = [
+            {'kind':'normal','steps':['Open the inbox.','Click Archive.'],
+             'expected':'Invoice 41 is visible initially and is absent after archiving.'}]
     elif variant in ('scoped-removed', 'scoped-hidden', 'scoped-missing'):
         source['static/index.html'] = '''<!doctype html><html><body>
 <ul id="active" aria-label="Active badges"><li>Amber badge <button>Details</button></li></ul>
