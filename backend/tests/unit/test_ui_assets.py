@@ -7,10 +7,10 @@ import tempfile
 import urllib.request
 import urllib.error
 from pathlib import Path
-from http.server import ThreadingHTTPServer
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from dev_agent.shared import artifacts
 from dev_agent.features.generation import code_model
-from dev_agent.features.generation.static_host import Handler
+from dev_agent.features.generation.static_host import Handler, static_test_server
 from dev_agent.models import model
 
 
@@ -52,6 +52,16 @@ class AssetTests(unittest.TestCase):
         impl={**impl,'interface':'browser-static'}
         with patch.object(code_model,'request_json',return_value={'changes':{'app.py':['changed host']}}):
             with self.assertRaises(model.ModelError):code_model.repair_artifact({},files,impl,[])
+
+    def test_unchanged_model_files_do_not_update_an_existing_static_host(self):
+        files = self.files()
+        implementation = {'runtime': 'python-3.12-stdlib', 'reason': 'Browser UI',
+                          'interface': 'browser-static'}
+        path = 'static/styles/main.css'
+        with patch.object(code_model, 'request_json', return_value={'changes': {path: files[path]}}):
+            repaired, _ = code_model.repair_artifact({}, files, implementation, [])
+        self.assertEqual(repaired, files)
+
     def test_static_interface_injects_only_the_generic_host(self):
         files=self.files();files.pop('app.py')
         impl={'runtime':'python-3.12-stdlib','reason':'Browser-only state','interface':'browser-static'}
@@ -87,6 +97,35 @@ class AssetTests(unittest.TestCase):
                     self.assertEqual(caught.exception.code,404)
             finally:
                 server.shutdown();server.server_close();thread.join();os.chdir(previous)
+
+    def test_static_app_test_server_serves_the_entry_instead_of_the_work_directory(self):
+        previous = os.getcwd()
+        with tempfile.TemporaryDirectory() as folder:
+            os.chdir(folder)
+            try:
+                Path('static').mkdir()
+                entry = Path('static/index.html')
+                entry.write_text('<h1>Device settings</h1>')
+
+                def check_entry(base_url):
+                    with urllib.request.urlopen(base_url + '/', timeout=2) as response:
+                        self.assertEqual(response.headers.get_content_type(), 'text/html')
+                        self.assertEqual(response.read(), entry.read_bytes())
+
+                with static_test_server() as base_url:
+                    check_entry(base_url)
+                with ThreadingHTTPServer(('127.0.0.1', 0), SimpleHTTPRequestHandler) as wrong_server:
+                    thread = threading.Thread(target=wrong_server.serve_forever)
+                    thread.start()
+                    try:
+                        with self.assertRaises(AssertionError):
+                            check_entry(f'http://127.0.0.1:{wrong_server.server_port}')
+                    finally:
+                        wrong_server.shutdown()
+                        thread.join()
+            finally:
+                os.chdir(previous)
+
     def test_source_line_transport_preserves_whitespace_and_legacy_text(self):
         lines=['def value():','    return "한글"','','# end']
         self.assertEqual(code_model.source_text(lines),'def value():\n    return "한글"\n\n# end\n')

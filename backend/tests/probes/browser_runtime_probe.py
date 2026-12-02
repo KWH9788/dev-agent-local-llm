@@ -167,6 +167,11 @@ def manifest(runtime,variant):
         requirement=doc['content']['requirements'][0]
         requirement['description']='Each row has a button labelled Read.'
         requirement['scenarios']=[{'kind':'normal','steps':['Clear the active notices.'],'expected':'The list is empty.'}]
+    elif variant in ('exact-message-shown', 'exact-message-missing'):
+        plan['cases'][1]['steps'][3] = {'op': 'expect', 'target': {'by': 'text', 'value': 'Invalid amount'},
+                                      'property': 'visible', 'value': True}
+        if variant == 'exact-message-missing':
+            js = js.replace("error.textContent='Invalid amount';", "error.textContent='';")
     elif variant=='bad-validation':js=js.replace('if(!valid(amount.value))','if(false)')
     elif variant=='console':js+='\nsetTimeout(()=>{throw new Error("Synthetic app error")},0);'
     elif variant=='external':js+='\nfetch("http://198.51.100.9/should-not-leave").catch(()=>{});'

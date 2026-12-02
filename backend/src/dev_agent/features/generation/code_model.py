@@ -68,13 +68,17 @@ browser-static은 Python 3.12 표준 라이브러리의 공통 정적 호스트�
 README.md, static/index.html과 필요한 CSS/JS만 작성한다. 호스트는 GET/HEAD / 및 /static/...만
 제공하며 정적 폴더를 웹 루트로 사용해 상대 자산 URL도 지원한다. POST·업무 API·서버 상태는 없다.
 화면 기능·검증·상태는 직접 작성한 브라우저 JS로 구현한다.
-test_app.py는 별도 python app.py 프로세스를 시작해 실제 자산 응답을 확인하고 종료한다.
+test_app.py에서 from app import static_test_server를 사용하고, with static_test_server() as base_url:
+블록 안에서 urllib.request.urlopen(base_url + "/", timeout=2)로 앱의 실제 GET / 응답을 확인한다.
+같은 base_url에서 앱이 참조하는 자산도 요청하고 Content-Type과 내용을 검사한다.
+별도의 파일 서버를 만들거나 파일 존재 검사만으로 HTTP 응답 검사를 대체하지 않는다.
+HTML 구조를 검사할 때 HTMLParser로 요소와 속성을 확인한다. 따옴표나 속성 순서에 의존하지 않는다.
 정적 자산 테스트가 UI 기능을 실행한 것은 아니므로 README에서 구분한다.
 생성 테스트는 표준 라이브러리로 서버·자산·업무 로직을 검사한다. 브라우저 패키지를 import하거나
 브라우저 조작을 검사했다고 주장하지 않는다. 실제 UI 독립 검사는 별도 단계다.
 Python의 서버 시작은 if __name__ == "__main__" 조건 안에 둔다.
 Node.js도 모듈 import 시 서버를 시작하지 않는다.
-테스트는 HTTP 서버가 필요하면 별도 프로세스로 시작하고 준비를 기다린 뒤 종료한다.
+browser-static 외 테스트는 HTTP 서버가 필요하면 별도 프로세스로 시작하고 준비를 기다린 뒤 종료한다.
 모든 HTTP 요청과 프로세스 대기에는 시간 제한을 둔다.
 예외·권한 거부의 상태 코드뿐 아니라 승인된 응답 본문과 Content-Type도 정확히 구현한다.
 README에 기술 선택 이유, 실행·검증 방법, 제한 사항을 적는다. Markdown 코드 블록 없이 유효한 JSON만 출력한다.
@@ -194,6 +198,10 @@ REPAIR_PROMPT = PROMPT + """
 결함의 expected와 승인 기준을 변경하지 않는다. 재현 절차와 실제 응답을 근거로 앱을 수정한다.
 저장 실패 뒤 다른 조작에서 미저장 상태가 보이면 저장 시도 전에 변경된 원본 상태를 찾아 수정한다.
 실패 순간의 화면만 숨겨도 이후 조회는 같은 상태를 다시 읽을 수 있다.
+승인된 입력 오류 문구가 보이지 않으면 제출 조작부터 문구 표시까지 이벤트 경로를 확인한다.
+required나 pattern 같은 기본 제약이 위반되면 submit 전에 invalid 이벤트가 발생한다. 문구를
+submit 안에서만 표시하는 코드를 그대로 반환하지 않는다. invalid를 처리하거나 폼의 기본 검사를 끄고
+submit 처리에서 승인된 유효성 검사를 수행한다. 잘못된 입력은 여전히 거부하고 정상 제출은 유지한다.
 기존 runtime, 저장 방식과 승인 기준을 유지한다. 정상 파일을 불필요하게 다시 작성하지 않는다.
 수정 응답 형식은 위 생성 형식과 다르게 {"changes":{"수정한 파일 경로":["소스의 줄"]}}다.
 바꿀 필요가 있는 파일만 전체 내용으로 반환한다. 바꾸지 않은 파일은 시스템이 그대로 유지한다.
@@ -224,7 +232,7 @@ def repair_artifact(document, files, implementation, defects):
         if (implementation or {}).get('interface')=='browser-static' and 'app.py' in changes:
             raise ValueError('The static host is fixed by the runtime')
         result={**original,**changes}
-        if (implementation or {}).get('interface')=='browser-static':
+        if (implementation or {}).get('interface')=='browser-static' and result != original:
             result['app.py']=Path(__file__).with_name('static_host.py').read_text(encoding='utf-8')
         artifacts.validate(result,implementation)
         return result,implementation

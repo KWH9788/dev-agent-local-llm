@@ -80,6 +80,38 @@ class BrowserPlanTests(unittest.TestCase):
                 self.assertFalse(result['passed'])
                 self.assertEqual(result['incomplete_steps'],[])
 
+    def test_absent_exact_text_is_a_mismatch_only_after_a_readable_observation(self):
+        plan = copy.deepcopy(PLAN)
+        plan['cases'][0]['steps'] = [
+            {'op': 'click', 'target': {'by': 'role', 'value': 'button', 'name': 'Apply'}},
+            {'op': 'expect', 'target': {'by': 'text', 'value': 'Changes required'},
+             'property': 'visible', 'value': True},
+        ]
+        for context in ('missing', 'present', 'failed_action', 'missing_scope', 'ambiguous', 'wrong_target_type',
+                        'navigation_error'):
+            with self.subTest(context=context):
+                candidate = copy.deepcopy(plan)
+                proof = observations(candidate)
+                case = proof['cases'][0]
+                action, result = case['responses']
+                if context != 'present':
+                    result.update(actual=False, count=0, box=None, error='Observation timeout: visible')
+                if context == 'failed_action':
+                    action.update(count=0, box=None, error='Action failed')
+                elif context == 'missing_scope':
+                    result.update(actual=None, error='Observation scope must resolve to exactly one region')
+                elif context == 'ambiguous':
+                    result.update(actual=None, count=2)
+                elif context == 'wrong_target_type':
+                    candidate['cases'][0]['steps'][1]['target'] = {'by': 'label', 'value': 'Unknown label'}
+                elif context == 'navigation_error':
+                    case['console_errors'] = ['Application page did not load']
+                finding = verification_plan.evaluate(candidate, proof)[0]
+                self.assertEqual(finding['passed'], context == 'present')
+                self.assertEqual(finding['mismatch_steps'], [2] if context == 'missing' else [])
+                if context not in ('missing', 'present'):
+                    self.assertIn(2, finding['incomplete_steps'])
+
     def test_explicit_storage_preparation_cannot_be_replaced_with_a_request_or_shifted(self):
         plan = browser_storage_fixture.plan()
         approved = browser_storage_fixture.document()

@@ -1,6 +1,8 @@
 """Standard-library host for generated browser-only assets; no application business logic."""
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import Thread
 from urllib.parse import unquote, urlsplit
 
 
@@ -35,6 +37,19 @@ class Handler(BaseHTTPRequestHandler):
 def run_server():
     with ThreadingHTTPServer(('127.0.0.1',8080),Handler) as server:
         server.serve_forever()
+
+
+@contextmanager
+def static_test_server():
+    """Serve the same routes as the application on an available loopback port."""
+    with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
+        thread = Thread(target=server.serve_forever, kwargs={'poll_interval': 0.05}, daemon=True)
+        thread.start()
+        try:
+            yield f'http://127.0.0.1:{server.server_port}'
+        finally:
+            server.shutdown()
+            thread.join()
 
 
 if __name__=='__main__':run_server()

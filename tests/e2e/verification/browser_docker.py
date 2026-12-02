@@ -35,6 +35,8 @@ cases += [('python-3.12-stdlib','scoped-removed',set()),
 cases += [('python-3.12-stdlib','empty-collection',set()),
           ('python-3.12-stdlib','retained-collection',{'REQ-001:1'}),
           ('python-3.12-stdlib','missing-collection',{'REQ-001:1'})]
+cases += [('python-3.12-stdlib', 'exact-message-shown', set()),
+          ('python-3.12-stdlib', 'exact-message-missing', {'REQ-001:2'})]
 if os.environ.get('BROWSER_TEST_VARIANT'):
     cases=[c for c in cases if c[1]==os.environ['BROWSER_TEST_VARIANT']]
     assert cases,'Unknown internal browser test variant'
@@ -99,6 +101,8 @@ for index,(runtime,variant,expected_failures) in enumerate(cases):
     if variant=='bad-event-missing-control':
         expected_incomplete={'REQ-001:1','REQ-001:2'}
         assert [r['mismatch_steps'] for r in results]==[[5,7],[],[2]]
+    if variant=='exact-message-missing':
+        assert results[1]['mismatch_steps'] == [4]
     assert incomplete==expected_incomplete,(variant,incomplete,expected_incomplete)
     assert all(r['screenshot']['sha256'] for r in results)
     assert any(s['box'] for r in results for s in r['responses'])
