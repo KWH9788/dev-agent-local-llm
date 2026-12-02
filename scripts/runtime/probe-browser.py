@@ -85,7 +85,10 @@ def main():
         page.on('pageerror',lambda error:errors.append(str(error)[:1000]))
         page.on('console',lambda message:errors.append(message.text[:1000]) if message.type=='error' else None)
         try:
-            try:page.goto('http://127.0.0.1:8080',timeout=20000)
+            try:
+                response=page.goto('http://127.0.0.1:8080',timeout=20000)
+                if response is None or not response.ok or urlsplit(response.url).netloc!='127.0.0.1:8080':
+                    errors.append('Initial navigation did not reach a successful isolated app response')
             except Error as error:errors.append(str(error)[:1000])
             initial_specs={}
             for step in case['steps']:

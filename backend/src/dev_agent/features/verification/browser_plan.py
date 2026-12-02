@@ -324,8 +324,12 @@ def evaluate(plan,evidence):
                 if prop=='count':readable=readable and observed==actual['count']
                 elif prop=='present':
                     readable = readable and actual['count'] is not None and observed == (actual['count'] > 0)
-                else:readable=readable and (actual['count']==1 or
-                    (prop=='visible' and actual['count']==0 and observed is False and step['value'] is False))
+                else:
+                    absent = prop=='visible' and actual['count']==0 and observed is False and box is None
+                    exact_text_absent = (absent and step['target']['by']=='text' and not errors
+                                         and actual['error']=='Observation timeout: visible')
+                    readable = readable and (actual['count']==1 or exact_text_absent
+                                             or (absent and step['value'] is False))
                 if prop in ('value','enabled','checked') or (prop=='text' and observed) or (prop=='visible' and observed is True):
                     readable=readable and visible_box
                 error=actual['error']
