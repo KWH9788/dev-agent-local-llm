@@ -25,6 +25,34 @@ def observations(plan=PLAN):
 
 
 class BrowserPlanTests(unittest.TestCase):
+    def test_public_data_case_requires_bound_transport_and_counts_missing_request_as_defect(self):
+        plan=copy.deepcopy(PLAN)
+        transport={'method':'GET','path':'/public/status','query':{'location':'ID'},'requirement_ids':['REQ-001']}
+        with self.assertRaisesRegex(ValueError,'observed browser request'):
+            verification_plan.validate(plan,document(),IMPLEMENTATION,public_data=transport,require_public_data=True)
+        case=plan['cases'][0]
+        fixture={'op':'public_data_fixture','fixture':1,'query':{'location':'harbor'},
+                 'status':200,'body':'{"ready":true}','hold':True}
+        case['steps'].extend([fixture,{'op':'public_data_observe','fixture':1},
+                              {'op':'public_data_release','fixture':1}])
+        with self.assertRaisesRegex(ValueError,'fixed GET transport'):
+            verification_plan.validate(plan,document(),IMPLEMENTATION)
+        self.assertEqual(verification_plan.validate(plan,document(),IMPLEMENTATION,public_data=transport,
+                                                   require_public_data=True),plan)
+        proof=observations(plan)
+        rows=proof['cases'][0]['responses']
+        for row in rows[-3:]:
+            row.update(count=None,box=None)
+        rows[-2]['actual']={'matched':False,'requests':['http://127.0.0.1:8080/public/statu']}
+        rows[-1]['error']='Held public data request was not observed'
+        result=verification_plan.evaluate(plan,proof)[0]
+        self.assertFalse(result['passed'])
+        self.assertEqual(result['mismatch_steps'],[len(rows)-1])
+        missing_release=copy.deepcopy(plan)
+        missing_release['cases'][0]['steps'].pop()
+        with self.assertRaisesRegex(ValueError,'held response released'):
+            verification_plan.validate(missing_release,document(),IMPLEMENTATION,public_data=transport)
+
     def test_storage_readback_requires_an_approved_unique_query_control(self):
         description = 'A search field labelled Search records. Searching returns only records that contain the query text.'
         procedures = ['Enter Alpha in Search records. Verify that the matching record is visible.']
@@ -407,6 +435,22 @@ class BrowserPlanTests(unittest.TestCase):
                 browser_model.generate(document())
         self.assertEqual(client.call_count, 2)
         self.assertEqual(client.call_args.args[1]['previous_proposal']['case'], missing)
+
+    def test_public_data_plan_retries_a_proposal_without_request_observation(self):
+        proposal=model_proposal(PLAN['cases'][0])
+        transport={'method':'GET','path':'/public/tides','query':{'port':'code'},'requirement_ids':['REQ-001']}
+        with patch.object(code_model,'request_json',side_effect=[proposal,proposal]) as client:
+            with self.assertRaisesRegex(model.ModelError,'required_public_data'):
+                browser_model.generate(document(),public_data=transport)
+        self.assertEqual(client.call_count,2)
+        payload=client.call_args.args[1]
+        self.assertEqual(payload['public_data_transport'],transport)
+        self.assertIn('required_public_data',payload['previous_proposal']['error'])
+        fixture={'source_step':2,'query':{'port':'west'},'status':200,'body':'{}'}
+        bound=browser_model.bind_required_public_data({**proposal,'required_public_data':fixture})
+        operations=bound['procedures'][1]['steps']
+        self.assertEqual(operations[0]['op'],'public_data_fixture')
+        self.assertEqual(operations[-1],{'op':'public_data_observe','fixture':20})
 
     def test_review_without_references_returns_the_missing_condition_to_the_planner(self):
         first = PLAN['cases'][0]

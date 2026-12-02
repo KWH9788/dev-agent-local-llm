@@ -4,7 +4,7 @@ import hashlib
 import json
 import sys
 import time
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 from playwright.sync_api import sync_playwright, Error
 from http_probe import observe
@@ -72,18 +72,58 @@ def read(page,locator,spec,prop):
 def main():
     case=json.load(sys.stdin)
     errors=[];responses=[]
+    public_path=case.get('public_data_path')
+    fixtures={}
+    seen=set()
+    held={}
+    local_requests=[]
+    expected_http_errors=set()
     with sync_playwright() as p:
         browser=p.chromium.launch()
         context=browser.new_context(viewport={'width':960,'height':640},service_workers='block',accept_downloads=False)
         def guard(route):
             url=urlsplit(route.request.url)
-            if url.scheme=='http' and url.netloc=='127.0.0.1:8080':route.continue_()
-            else:
+            if url.scheme!='http' or url.netloc!='127.0.0.1:8080':
                 errors.append('Blocked destination: '+route.request.url[:500]);route.abort()
+                return
+            if public_path and len(local_requests)<30 and route.request.resource_type in ('xhr','fetch'):
+                local_requests.append(route.request.url[:300])
+            if url.path!=public_path:
+                route.continue_()
+                return
+            try:
+                query=sorted(parse_qsl(url.query,keep_blank_values=True,strict_parsing=True,max_num_fields=12))
+            except ValueError:
+                query=[]
+            for identifier,fixture in fixtures.items():
+                if (identifier not in seen and route.request.method=='GET'
+                        and query==sorted(fixture['query'].items())):
+                    seen.add(identifier)
+                    if fixture['hold']:
+                        held[identifier]=route
+                    else:
+                        fulfill(route,fixture)
+                    return
+            errors.append('Unexpected public data request: '+route.request.url[:500])
+            route.abort()
+
+        def fulfill(route,fixture):
+            if fixture['status']>=400:
+                expected_http_errors.add(route.request.url)
+            route.fulfill(status=fixture['status'],content_type='application/json',body=fixture['body'])
+
+        def console(message):
+            if message.type!='error':
+                return
+            if (message.location.get('url') in expected_http_errors
+                    and message.text.startswith('Failed to load resource: the server responded with a status of ')):
+                return
+            errors.append(message.text[:1000])
+
         context.route('**/*',guard)
         page=context.new_page();page.set_default_timeout(3000)
         page.on('pageerror',lambda error:errors.append(str(error)[:1000]))
-        page.on('console',lambda message:errors.append(message.text[:1000]) if message.type=='error' else None)
+        page.on('console',console)
         try:
             try:
                 response=page.goto('http://127.0.0.1:8080',timeout=20000)
@@ -121,6 +161,19 @@ def main():
                     elif op=='block_storage_writes':
                         page.add_init_script(BLOCK_STORAGE_WRITES)
                         page.evaluate(BLOCK_STORAGE_WRITES)
+                    elif op=='public_data_fixture':
+                        fixtures[step['fixture']]=step
+                    elif op=='public_data_observe':
+                        deadline=time.monotonic()+3
+                        while step['fixture'] not in seen and time.monotonic()<deadline:
+                            page.wait_for_timeout(50)
+                        row['actual']={'matched':step['fixture'] in seen,'requests':list(local_requests)}
+                    elif op=='public_data_release':
+                        route=held.pop(step['fixture'],None)
+                        if route is None:
+                            raise ValueError('Held public data request was not observed')
+                        fulfill(route,fixtures[step['fixture']])
+                        page.wait_for_load_state('networkidle',timeout=3000)
                     else:
                         spec=step['target']
                         within=step.get('within')

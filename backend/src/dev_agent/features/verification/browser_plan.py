@@ -145,9 +145,25 @@ class StorageAction(Strict):
     op: Literal['corrupt_storage','block_storage_writes']
 
 
+class PublicDataFixture(Strict):
+    op: Literal['public_data_fixture']
+    fixture: int = Field(ge=1,le=20)
+    query: dict[str,Annotated[str,Field(max_length=256)]] = Field(min_length=1,max_length=12)
+    status: Literal[200,400,502,504]
+    body: str = Field(max_length=8192)
+    hold: bool
+
+
+class PublicDataAction(Strict):
+    op: Literal['public_data_observe','public_data_release']
+    fixture: int = Field(ge=1,le=20)
+
+
 STORAGE_ACTIONS=frozenset(('corrupt_storage','block_storage_writes'))
-PAGE_ACTIONS=STORAGE_ACTIONS|{'reload'}
-Operation=Annotated[Click | Fill | Select | Press | Expect | Http | Reload | StorageAction,Field(discriminator='op')]
+PUBLIC_DATA_ACTIONS=frozenset(('public_data_fixture','public_data_observe','public_data_release'))
+PAGE_ACTIONS=STORAGE_ACTIONS|PUBLIC_DATA_ACTIONS|{'reload'}
+Operation=Annotated[Click | Fill | Select | Press | Expect | Http | Reload | StorageAction |
+                    PublicDataFixture | PublicDataAction,Field(discriminator='op')]
 
 
 class Coverage(Strict):
@@ -190,7 +206,35 @@ def concrete(case):
     return value
 
 
-def validate(payload,document,allow_storage=False):
+def validate_public_data(steps, transport):
+    fixtures, observed, released = {}, set(), set()
+    for step in steps:
+        op = step['op']
+        if op not in PUBLIC_DATA_ACTIONS:
+            continue
+        if not transport or transport.get('method') != 'GET':
+            raise ValueError('Public data browser checks require a fixed GET transport')
+        identifier = step['fixture']
+        if op == 'public_data_fixture':
+            if identifier in fixtures or set(step['query']) != set(transport['query']):
+                raise ValueError('Public data fixtures require unique IDs and the transport query fields')
+            if step['hold'] and any(f['hold'] and i not in released for i,f in fixtures.items()):
+                raise ValueError('Public data scenarios support one outstanding held response')
+            fixtures[identifier] = step
+        elif op == 'public_data_observe':
+            if identifier not in fixtures or identifier in observed:
+                raise ValueError('Observe a registered public data fixture once')
+            observed.add(identifier)
+        else:
+            if identifier not in observed or not fixtures[identifier]['hold'] or identifier in released:
+                raise ValueError('Release an observed held public data fixture once')
+            released.add(identifier)
+    if set(fixtures) != observed or {i for i,step in fixtures.items() if step['hold']} != released:
+        raise ValueError('Every fixture must be observed and every held response released')
+    return bool(fixtures)
+
+
+def validate(payload,document,allow_storage=False,public_data=None,require_public_data=False):
     plan=Plan.model_validate(payload).model_dump(by_alias=True)
     plan['cases']=[case_dict(case) for case in plan['cases']]
     source=scenarios(document)
@@ -199,7 +243,12 @@ def validate(payload,document,allow_storage=False):
         raise ValueError('Every approved scenario must appear exactly once')
     if sum(len(c['steps']) for c in plan['cases'])>300 or len(json.dumps(plan))>200000:
         raise ValueError('Browser plan exceeds the execution limit')
+    checked_public = set()
     for case in plan['cases']:
+        requirement_id = source[case['id']]['requirement_id']
+        transport = public_data if public_data and requirement_id in public_data['requirement_ids'] else None
+        if validate_public_data(case['steps'], transport):
+            checked_public.add(requirement_id)
         if plan['schema_version']==5 and any(s.get('target',{}).get('bind') for s in case['steps']):
             raise ValueError('Initial button binding requires browser plan version 6')
         if plan['schema_version']==5 and any(s['op'] in PAGE_ACTIONS or 'within' in s for s in case['steps']):
@@ -248,6 +297,8 @@ def validate(payload,document,allow_storage=False):
                 raise ValueError('Public access must be exercised without credentials or approved denial')
         elif 'access' in case:
             raise ValueError('Access classification belongs to permission cases only')
+    if require_public_data and public_data and not set(public_data['requirement_ids']) <= checked_public:
+        raise ValueError('Every public data requirement needs an observed browser request')
     return plan
 
 
@@ -295,6 +346,16 @@ def evaluate(plan,evidence):
                     match=match and type(observed) is int and 200<=observed<300
                 elif step['op']=='corrupt_storage':
                     match=match and type(observed) is int and 1<=observed<=1000
+                elif step['op']=='public_data_observe':
+                    if actual['error'] and observed is None:
+                        match=False
+                    elif (not isinstance(observed,dict) or set(observed)!={'matched','requests'}
+                            or type(observed['matched']) is not bool or not isinstance(observed['requests'],list)
+                            or len(observed['requests'])>30
+                            or any(not isinstance(url,str) or len(url)>300 for url in observed['requests'])):
+                        raise ValueError('Invalid observed public data requests')
+                    else:
+                        match=match and observed['matched']
                 else:
                     match=match and observed is None
             elif step['op']=='http':
@@ -335,12 +396,15 @@ def evaluate(plan,evidence):
                 error=actual['error']
                 mismatch_timeout=error=='Observation timeout: '+prop and observed!=step['value']
                 incomplete=incomplete or not readable or bool(error and not mismatch_timeout)
+            elif step['op']=='public_data_observe':
+                incomplete=incomplete or bool(actual['error'])
             elif step['op']!='http' or actual['error']:
                 action_incomplete=action_incomplete or not match
                 incomplete=incomplete or action_incomplete
             if incomplete:
                 incomplete_steps.append(index)
-            elif not match and (step['op']=='expect' or (step['op']=='http' and not actual['error'])):
+            elif not match and (step['op'] in ('expect','public_data_observe')
+                                or (step['op']=='http' and not actual['error'])):
                 mismatch_steps.append(index)
             match=match and not incomplete
             matches.append(match)
