@@ -91,15 +91,22 @@ class PublicDataBrowserTests(unittest.TestCase):
     def test_holds_old_success_or_error_until_new_result(self):
         for status in (200,504):
             with self.subTest(status=status):
-                steps=[fixture(1,'east','{"height":12}',status=status,hold=True),*click('east'),operation('observe',1),
-                       fixture(2,'west','{"height":8}'),*click('west'),operation('observe',2),expect('8'),
-                       operation('release',1),expect('8')]
+                latest='Tide: 8 m. Source: West station'
+                steps=[fixture(1,'east','{"height":12,"source":"East station"}',status=status,hold=True),
+                       *click('east'),operation('observe',1),
+                       fixture(2,'west','{"height":8,"source":"West station"}'),
+                       *click('west'),operation('observe',2),expect(latest),
+                       operation('release',1),expect(latest)]
                 healthy=self.run_probe(steps)
-                self.assertEqual(healthy['responses'][-1]['actual'],'8')
+                self.assertEqual(healthy['responses'][-1]['actual'],latest)
                 self.assertFalse(any(result['error'] for result in healthy['responses']))
                 self.assertEqual(healthy['console_errors'],[])
                 stale=self.run_probe(steps,guard='false')
-                self.assertEqual(stale['responses'][-1]['actual'],'12' if status==200 else 'Read failed')
+                self.assertTrue(stale['responses'][-4]['actual']['matched'])
+                self.assertEqual(stale['responses'][-3]['actual'],latest)
+                self.assertEqual(stale['responses'][-1]['error'],'Observation timeout: text')
+                self.assertEqual(stale['responses'][-1]['actual'],
+                                 'Tide: 12 m. Source: East station' if status==200 else 'Read failed')
 
     def test_distinguishes_displayed_value_and_source_from_matching_request(self):
         steps=[fixture(1,'east','{"height":731,"source":"Harbor Authority"}'),*click('east'),
