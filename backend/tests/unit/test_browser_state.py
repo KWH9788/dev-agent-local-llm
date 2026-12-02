@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import patch
 from uuid import UUID,uuid4
 from fastapi import BackgroundTasks
+from psycopg.types.json import Jsonb
 
 from dev_agent.features.generation import code_model
 from dev_agent.features.delivery import service as delivery
@@ -241,6 +242,34 @@ class BrowserStateTests(unittest.TestCase):
         self.assertTrue(detail['attempts'][1]['results'][0]['screenshot']['png_base64'])
         self.assertEqual(detail['repairs'][0]['issue_counts'],{'REQ-001:1':1})
         self.assertNotIn(str(token),json.dumps(detail,default=str))
+
+    def test_public_data_request_mismatch_reaches_repair_and_keeps_transport(self):
+        transport={'method':'GET','path':'/public/tides','query':{'port':'name'},'requirement_ids':['REQ-001']}
+        context={'public_data_transport':transport}
+        with connect() as db:
+            db.execute('UPDATE code_generation SET official_api_context=%s WHERE id=%s',(Jsonb(context),self.generation))
+        plan=copy.deepcopy(PLAN)
+        steps=plan['cases'][0]['steps']
+        steps.extend([{'op':'public_data_fixture','fixture':1,'query':{'port':'west'},
+                       'status':200,'body':'{}','hold':False},{'op':'public_data_observe','fixture':1}])
+        token=UUID(verification.claim(self.session)['token'])
+        with patch.object(verification.verification_model,'generate',return_value=plan) as planner:
+            manifest=verification.prepare(self.session,token)
+        self.assertEqual(planner.call_args.kwargs['public_data'],transport)
+        evidence=self.evidence(manifest)
+        evidence['observations']=observations(plan)
+        setup,observed=evidence['observations']['cases'][0]['responses'][-2:]
+        setup.update(count=None,box=None)
+        observed.update(count=None,box=None,actual={'matched':False,'requests':['http://127.0.0.1:8080/public/tide']})
+        outcome=verification.finish(self.session,token,evidence)
+        self.assertEqual(outcome['status'],'repair_queued')
+        self.assertEqual(outcome['results'][0]['defect']['public_data_transport'],transport)
+        repair_token=UUID(verification.claim(self.session)['token'])
+        with patch.object(code_model,'repair_artifact',return_value=(files(),IMPLEMENTATION)):
+            verification.repair(self.session,repair_token)
+        _,new=self.prepare()
+        self.assertEqual(new['plan_sha256'],manifest['plan_sha256'])
+        self.assertEqual(new['generation']['official_api_context'],context)
 
     def test_ui_third_failure_stays_held_across_new_session(self):
         for attempt in range(4):

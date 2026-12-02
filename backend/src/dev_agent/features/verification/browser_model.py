@@ -161,15 +161,32 @@ STORAGE='''
 '''
 
 
-def generate(document,audit=None,ui_interface=None,allow_storage=False):
+PUBLIC_DATA = """
+public_data_transport가 있는 요구사항의 승인 조회 조작에는 public_data_fixture로 응답을 등록하고
+버튼을 조작한 뒤 같은 fixture 번호를 public_data_observe로 확인한다. query의 키와 값은 실제 조회를
+기대하는 파라미터이며 값은 문자열이다. 지표 조회에는 해당 요구사항의 indicator_codes_by_requirement
+코드를 사용한다. body는 응답 본문의 문자열이다. 정상 응답의 관측값은
+검증용 입력으로 직접 정한다. 오류에는 승인된 상황에 맞는 상태나 잘못된 JSON 본문을 사용한다.
+승인된 연속 조회는 첫 응답에 hold=true를 사용하고 실제 요청을 관측한다. 두 번째 조회와 화면 결과를
+관측한 다음 public_data_release로 첫 응답을 보내고 최신 화면 결과가 유지되는지 관측한다.
+이 동작은 현재 앱의 고정 공개 API 규격만 모형으로 실행한다. 외부 주소를 호출하지 않는다.
+required_public_data가 출력 형식에 있으면 실제 조회를 조작하는 source_step과 쿼리·응답을 지정한다.
+검사기가 등록과 관측을 그 절차에 배치한다. fixture 번호 20은 예약이다.
+"""
+
+
+def generate(document,audit=None,ui_interface=None,allow_storage=False,public_data=None):
     proposal_prompt=PROMPT+STORAGE if allow_storage else PROMPT
     review_prompt=REVIEW+STORAGE if allow_storage else REVIEW
-    protocol=verification_plan.digest([proposal_prompt,review_prompt,INTERFACE])
+    protocol=verification_plan.digest([proposal_prompt,review_prompt,INTERFACE]+([PUBLIC_DATA] if public_data else []))
     def request(stage,prompt,payload,schema):
         begin=time.monotonic()
         if ui_interface is not None:
             payload={**payload,'ui_interface':ui_interface}
             prompt+=INTERFACE
+        if public_data and payload['scenario']['requirement_id'] in public_data['requirement_ids']:
+            payload={**payload,'public_data_transport':public_data}
+            prompt+=PUBLIC_DATA
         answer=code_model.request_json(prompt,payload,schema=schema)
         if audit:audit({'stage':stage,'scenario_id':payload['scenario_id'],'protocol_sha256':protocol,
             'elapsed_seconds':round(time.monotonic()-begin,3),'payload':answer})
@@ -177,6 +194,13 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False):
     cases=[]
     schema=browser_plan.Case.model_json_schema()
     definitions=schema.pop('$defs')
+    if not public_data:
+        items=schema['properties']['steps']['items']
+        for name in ('PublicDataFixture','PublicDataAction'):
+            items['oneOf'].remove({'$ref':'#/$defs/'+name})
+            del definitions[name]
+        for action in browser_plan.PUBLIC_DATA_ACTIONS:
+            del items['discriminator']['mapping'][action]
     if not allow_storage:
         items=schema['properties']['steps']['items']
         storage_reference='#/$defs/StorageAction'
@@ -238,8 +262,17 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False):
     definitions['Expect']={'anyOf':variants}
     error_schema={'type':'object','properties':{'error':{'type':'string','minLength':1}},
            'required':['error'],'additionalProperties':False}
+    approved_scenarios=verification_plan.scenarios(document)
+    required_cases={}
+    for identifier,scenario in approved_scenarios.items():
+        requirement_id=scenario['requirement_id']
+        if public_data and requirement_id in public_data['requirement_ids']:
+            preferred=required_cases.get(requirement_id)
+            if preferred is None or (approved_scenarios[preferred]['kind']!='normal' and scenario['kind']=='normal'):
+                required_cases[requirement_id]=identifier
     try:
-        for identifier,scenario in verification_plan.scenarios(document).items():
+        for identifier,scenario in approved_scenarios.items():
+            require_request=identifier in required_cases.values()
             approved_procedures=[{'source_step':i,'approved_text':text} for i,text in enumerate(scenario['steps'],1)]
             focused_document=copy.deepcopy(document)
             requirement=next(item for item in focused_document['content']['requirements'] if item['id']==scenario['requirement_id'])
@@ -289,6 +322,14 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False):
             if scenario['kind']=='permission':
                 focused['required'].append('access')
                 focused['properties']['access']={'type':'string','enum':['public','restricted']}
+            if require_request:
+                fixture_fields=definitions['PublicDataFixture']['properties']
+                focused['required'].append('required_public_data')
+                focused['properties']['required_public_data']={
+                    'type':'object','additionalProperties':False,
+                    'required':['source_step','query','status','body'],
+                    'properties':{'source_step':{'type':'integer','enum':list(range(1,len(entries)+1))},
+                                  **{name:fixture_fields[name] for name in ('query','status','body')}}}
             output={'$defs':definitions,'anyOf':[focused,error_schema]}
             feedback=None
             for attempt in range(2):
@@ -300,7 +341,7 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False):
                 if set(answer)=={'error'} and isinstance(answer['error'],str):
                     raise model.ModelError('unsupported_browser_verification: '+answer['error'][:2000])
                 try:
-                    proposal=expand_observations(answer)
+                    proposal=expand_observations(bind_required_public_data(answer) if require_request else answer)
                     for prefill in prefills:
                         index = prefill['source_step'] - 1
                         steps = proposal['procedures'][index]['steps']
@@ -313,7 +354,8 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False):
                             if target.get('bind')=='initial' and target['name'] not in initial_names:
                                 raise ValueError('Initial button name is not in the executed initial interface; use an observed initial name or a current lookup')
                     partial={'content':{'requirements':[{'id':scenario['requirement_id'],'scenarios':[scenario]}]}}
-                    browser_plan.validate({'schema_version':6,'cases':[{**case,'id':scenario['requirement_id']+':1'}]},partial,allow_storage=allow_storage)
+                    browser_plan.validate({'schema_version':6,'cases':[{**case,'id':scenario['requirement_id']+':1'}]},
+                                          partial,allow_storage=allow_storage,public_data=public_data)
                     missing = set(observation_findings(approved_conditions,proposal))
                     findings=[{'condition_index':row['condition_index'],'status':'missing',
                             'reason':('Observe the scoped row count after the approved action without asserting that the collection itself is absent.'
@@ -332,7 +374,7 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False):
                     if setups and query:
                         browser_obligations.storage_readback(case, approved_conditions, query)
                         browser_plan.validate({'schema_version':6,'cases':[{**case,'id':scenario['requirement_id']+':1'}]},
-                                              partial, allow_storage=allow_storage)
+                                              partial, allow_storage=allow_storage,public_data=public_data)
                 except ValueError as error:
                     if attempt==1:raise
                     feedback={'case':answer,'error':str(error)[:4000]}
@@ -342,9 +384,30 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False):
                     continue
                 cases.append(case)
                 break
-        return browser_plan.validate({'schema_version':6,'cases':cases},document,allow_storage=allow_storage)
+        return browser_plan.validate({'schema_version':6,'cases':cases},document,allow_storage=allow_storage,
+                                     public_data=public_data,require_public_data=True)
     except ValueError as error:
         raise model.ModelError('invalid_browser_plan: '+str(error)[:2000]) from None
+
+
+def bind_required_public_data(answer):
+    fixture=answer.get('required_public_data')
+    procedures=answer.get('procedures')
+    if (not isinstance(fixture,dict) or set(fixture)!={'source_step','query','status','body'}
+            or not isinstance(procedures,list) or type(fixture['source_step']) is not int
+            or not 1<=fixture['source_step']<=len(procedures)):
+        raise ValueError('Identify the approved lookup procedure and its required_public_data fixture')
+    index=fixture['source_step']-1
+    block=procedures[index]
+    if (not isinstance(block,dict) or not isinstance(block.get('steps'),list)
+            or not any(isinstance(step,dict) and step.get('op') in ('click','press') for step in block['steps'])):
+        raise ValueError('The required_public_data procedure must perform the lookup')
+    setup={'op':'public_data_fixture','fixture':20,'hold':False,
+           **{name:fixture[name] for name in ('query','status','body')}}
+    observe={'op':'public_data_observe','fixture':20}
+    procedures=[*procedures]
+    procedures[index]={**block,'steps':[setup,*block['steps'],observe]}
+    return {**{key:value for key,value in answer.items() if key!='required_public_data'},'procedures':procedures}
 
 
 def expand_observations(answer):

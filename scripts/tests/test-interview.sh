@@ -93,6 +93,9 @@ docker build -t dev-agent-browser:1.56.0 -f infra/browser/Dockerfile .
 docker run --rm --init --network none --user "$(id -u):$(id -g)" --cap-drop ALL \
   --security-opt no-new-privileges --shm-size 256m -e HOME=/tmp -v "$PWD:/source:ro" \
   dev-agent-browser:1.56.0 /source/tests/e2e/delivery/test_world_bank_preview.py
+docker run --rm --init --network none --user "$(id -u):$(id -g)" --cap-drop ALL \
+  --security-opt no-new-privileges --shm-size 256m -e HOME=/tmp -v "$PWD:/source:ro" \
+  dev-agent-browser:1.56.0 /source/tests/e2e/verification/test_public_data_browser.py
 phase browser-pipeline-preview
 "${compose[@]}" exec -T backend python tests/probes/browser_http_probe.py http://frontend seed > "$scratch/browser.json"
 wait_probe "${compose[@]}" exec -T backend python tests/probes/browser_http_probe.py http://frontend read < "$scratch/browser.json"

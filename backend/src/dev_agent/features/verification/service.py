@@ -102,7 +102,8 @@ def previous_plan(db, source):
         ORDER BY s.created_at""", (source['document_id'],)).fetchall()
     for candidate in candidates:
         try:
-            verification_plan.validate(candidate['plan'], source['document'], source['implementation'])
+            verification_plan.validate(candidate['plan'], source['document'], source['implementation'],
+                                       public_data=public_data_transport(source))
         except ValueError:
             continue
         return candidate
@@ -164,7 +165,8 @@ def register_operator_revision(session_id, generation_id, data):
                     raise ValueError("실행 실패와 고정 계획이 있는 일반 보류 검증이 필요합니다.")
                 source = current(db, held["project_id"], generation_id)
                 implementation = source["implementation"]
-                plan = verification_plan.validate(held["plan"], source["document"], implementation)
+                plan = verification_plan.validate(held["plan"], source["document"], implementation,
+                                                  public_data=public_data_transport(source))
                 if verification_plan.digest(plan) != held["plan_sha256"]:
                     raise ValueError("기존 검증 계획의 해시가 일치하지 않습니다.")
                 files = {**source["files"], **data.changes}
@@ -180,10 +182,11 @@ def register_operator_revision(session_id, generation_id, data):
                     raise ValueError("이미 사용된 생성 요청 ID입니다.")
                 db.execute("""INSERT INTO code_generation
                     (id,project_id,document_id,document_version,document,model,status,parent_generation_id,
-                     files,files_sha256,implementation,finished_at)
-                    VALUES (%s,%s,%s,%s,%s,'operator','completed',%s,%s,%s,%s,now())""",
+                     files,files_sha256,implementation,official_api_context,finished_at)
+                    VALUES (%s,%s,%s,%s,%s,'operator','completed',%s,%s,%s,%s,%s,now())""",
                     (data.request_id, source["project_id"], source["document_id"], source["document_version"],
-                     Jsonb(source["document"]), generation_id, Jsonb(files), Jsonb(digests), Jsonb(implementation)))
+                     Jsonb(source["document"]), generation_id, Jsonb(files), Jsonb(digests), Jsonb(implementation),
+                     Jsonb(source["official_api_context"])))
                 row = db.execute("""INSERT INTO verification_session
                     (id,root_generation_id,current_generation_id,status,plan,plan_sha256,operator_revision)
                     VALUES (%s,%s,%s,'queued',%s,%s,%s) RETURNING *""",
@@ -219,7 +222,8 @@ def detail(project_id: int, generation_id: UUID, session_id: UUID):
         try:
             source = current(db, project_id, row["current_generation_id"])
             if row["plan"] is not None:
-                verification_plan.validate(row["plan"], source["document"], source['implementation'])
+                verification_plan.validate(row["plan"], source["document"], source['implementation'],
+                                           public_data=public_data_transport(source))
             result["current"] = True
         except (HTTPException, ValueError):
             result["current"] = False
@@ -299,9 +303,10 @@ def claim(session_id):
                     db.execute("""UPDATE verification_issue SET attempts=attempts+1
                         WHERE document_id=%s AND scenario_id=ANY(%s)""", (source["document_id"], list(counts)))
                     db.execute("""INSERT INTO code_generation
-                        (id,project_id,document_id,document_version,document,model,status,parent_generation_id)
-                        VALUES (%s,%s,%s,%s,%s,%s,'pending',%s)""", (child_id, source["project_id"], source["document_id"],
-                        source["document_version"], Jsonb(source["document"]), code_model.MODEL, source["id"]))
+                        (id,project_id,document_id,document_version,document,model,status,parent_generation_id,official_api_context)
+                        VALUES (%s,%s,%s,%s,%s,%s,'pending',%s,%s)""", (child_id, source["project_id"], source["document_id"],
+                        source["document_version"], Jsonb(source["document"]), code_model.MODEL, source["id"],
+                        Jsonb(source["official_api_context"])))
                     db.execute("""INSERT INTO verification_repair
                         (id,session_id,source_generation_id,generation_id,issue_counts) VALUES (%s,%s,%s,%s,%s)""",
                         (work_id, session_id, source["id"], child_id, Jsonb(counts)))
@@ -322,11 +327,23 @@ def interface_source(session_id,token):
         return source
 
 
+def public_data_transport(source):
+    context = source.get("official_api_context") or {}
+    transport = context.get("public_data_transport")
+    references = context.get("official_documents",{}).get("references",[])
+    if not transport or not references:
+        return transport
+    codes = {ref["requirement_id"]: [doc["indicator"] for doc in ref["documents"]]
+             for ref in references if ref["documents"] and ref["requirement_id"] in transport["requirement_ids"]}
+    return {**transport,"indicator_codes_by_requirement":codes}
+
+
 def prepare(session_id, token, ui_snapshot=None):
     with interview.connection() as db, db.transaction():
         row, source = claimed(db, session_id, token, "running")
         plan = row["plan"]
         feedback = preview_feedback.for_session(db, session_id)
+    public_data = public_data_transport(source)
     snapshot=None
     if ui_snapshot is not None:
         from dev_agent.features.verification import browser_interface
@@ -351,8 +368,11 @@ def prepare(session_id, token, ui_snapshot=None):
         options={'ui_interface':browser_interface.model_context(snapshot)} if snapshot is not None else {}
         if (source['implementation'] or {}).get('storage')=='localStorage':
             options['allow_storage']=True
+        if public_data:
+            options['public_data']=public_data
         plan = verification_model.generate(source["document"],interface=interface,audit=audit,**options) if interface in ('browser-ui','browser-static') else verification_model.generate(source['document'])
-    plan = verification_plan.validate(plan, source["document"],source['implementation'])
+    plan = verification_plan.validate(plan, source["document"],source['implementation'],public_data=public_data,
+                                      require_public_data=row["plan"] is None)
     assessment = (preview_feedback.assess(feedback, source["document"], plan)
                   if feedback and feedback["assessment"] is None else None)
     with interview.connection() as db, db.transaction():
@@ -395,7 +415,8 @@ def finish_in_database(db, session_id, token, evidence, *, execution_defect=None
             or not row["plan"] or type(evidence["exit_code"]) is not int or not 0 <= evidence["exit_code"] <= 255
             or not isinstance(evidence["log"], str) or len(evidence["log"].encode()) > 1048576):
         raise ValueError("Execution evidence does not match the claimed code and test versions")
-    verification_plan.validate(row["plan"], source["document"],source['implementation'])
+    public_data = public_data_transport(source)
+    verification_plan.validate(row["plan"], source["document"],source['implementation'],public_data=public_data)
     results = verification_plan.evaluate(row["plan"], evidence["observations"])
     incomplete = any(result.get('incomplete_steps') for result in results)
     passed = evidence["exit_code"] == 0 and all(item["passed"] for item in results)
@@ -443,6 +464,8 @@ def finish_in_database(db, session_id, token, evidence, *, execution_defect=None
                                     for index in confirmed]
                 report.pop('console_errors')
                 report.pop('screenshot_sha256')
+            if public_data and report['requirement_id'] in public_data['requirement_ids']:
+                report['public_data_transport']=public_data
         if feedback:
             report["preview_request_id"] = str(feedback["id"])
             report["preview_observation_step"] = feedback["assessment"]["step"]

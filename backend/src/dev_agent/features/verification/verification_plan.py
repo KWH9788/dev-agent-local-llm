@@ -113,7 +113,7 @@ def body_lengths(value):
     return set()
 
 
-def validate(payload, document, implementation=None):
+def validate(payload, document, implementation=None, *, public_data=None, require_public_data=False):
     browser=isinstance(payload,dict) and payload.get('schema_version') in (5,6)
     if implementation is not None:
         ui=implementation.get('interface') in ('browser-ui','browser-static')
@@ -121,7 +121,8 @@ def validate(payload, document, implementation=None):
             raise ValueError('Verification interface does not match the generated application')
     if browser:
         from dev_agent.features.verification import browser_plan
-        return browser_plan.validate(payload,document,allow_storage=(implementation or {}).get('storage')=='localStorage')
+        return browser_plan.validate(payload,document,allow_storage=(implementation or {}).get('storage')=='localStorage',
+                                     public_data=public_data,require_public_data=require_public_data)
     plan = Plan.model_validate(payload).model_dump()
     if plan["contract_sha256"] is None:
         plan.pop("contract_sha256")
