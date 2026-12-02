@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException
 from psycopg.types.json import Jsonb
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from dev_agent.shared import artifacts
 from dev_agent.features.generation import code_model
@@ -33,6 +33,7 @@ def initialize(db):
         error text, help text, created_at timestamptz NOT NULL DEFAULT now(), finished_at timestamptz)""")
     db.execute("ALTER TABLE verification_session DROP CONSTRAINT IF EXISTS verification_session_root_generation_id_key")
     db.execute("ALTER TABLE verification_session ADD COLUMN IF NOT EXISTS work_id uuid")
+    db.execute("ALTER TABLE verification_session ADD COLUMN IF NOT EXISTS operator_revision jsonb")
     db.execute("""CREATE UNIQUE INDEX IF NOT EXISTS verification_active ON verification_session ((1))
         WHERE status IN ('queued','running','repair_queued','repairing')""")
     db.execute("""CREATE TABLE IF NOT EXISTS verification_attempt (
@@ -73,6 +74,11 @@ def recover(db):
 class ReserveInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     request_id: UUID
+
+
+class OperatorRevisionInput(ReserveInput):
+    note: str = Field(min_length=1, max_length=4000)
+    changes: dict[str, str] = Field(min_length=1, max_length=23)
 
 
 def current(db, project_id, generation_id):
@@ -123,6 +129,67 @@ def reserve(project_id: int, generation_id: UUID, data: ReserveInput):
                 VALUES (%s,%s,%s,'queued',%s,%s) RETURNING *""",
                 (data.request_id, generation_id, generation_id, Jsonb(previous["plan"]) if previous else None,
                  previous["plan_sha256"] if previous else None)).fetchone())
+        finally:
+            db.execute("SELECT pg_advisory_unlock(%s)", (interview.LOCK,))
+
+
+def register_operator_revision(session_id, generation_id, data):
+    """Register a reviewed file delta through the trusted host command."""
+    note = data.note.strip()
+    if not note or '\x00' in note or any('\x00' in text for text in data.changes.values()):
+        raise ValueError("운영자 수정 사유와 유효한 텍스트 파일이 필요합니다.")
+    request_hash = hashlib.sha256(json.dumps({
+        'session_id': str(session_id), 'generation_id': str(generation_id),
+        'note': note, 'changes': data.changes,
+    }, sort_keys=True).encode()).hexdigest()
+    revision = {'source_session_id': str(session_id), 'note': note, 'request_sha256': request_hash}
+    with interview.connection() as db:
+        interview.acquire(db, allow_verification=True)
+        try:
+            with db.transaction():
+                old = db.execute("SELECT * FROM verification_session WHERE id=%s", (data.request_id,)).fetchone()
+                if old:
+                    if old["operator_revision"] != revision:
+                        raise ValueError("같은 요청 ID에 다른 수정 내용을 사용할 수 없습니다.")
+                    return public(old)
+                if db.execute("SELECT 1 FROM verification_session WHERE status=ANY(%s)", (list(ACTIVE),)).fetchone():
+                    raise ValueError("다른 독립 검증·수정이 진행 중입니다.")
+                held = db.execute("""SELECT s.*, g.project_id FROM verification_session s
+                    JOIN code_generation g ON g.id=s.current_generation_id
+                    WHERE s.id=%s AND s.current_generation_id=%s AND s.status='held'
+                    AND EXISTS (SELECT 1 FROM verification_attempt a WHERE a.session_id=s.id
+                        AND a.generation_id=g.id AND a.status='failed' AND a.exit_code IS NOT NULL)""",
+                    (session_id, generation_id)).fetchone()
+                if not held or held["plan"] is None or preview_feedback.for_session(db, session_id):
+                    raise ValueError("실행 실패와 고정 계획이 있는 일반 보류 검증이 필요합니다.")
+                source = current(db, held["project_id"], generation_id)
+                implementation = source["implementation"]
+                plan = verification_plan.validate(held["plan"], source["document"], implementation)
+                if verification_plan.digest(plan) != held["plan_sha256"]:
+                    raise ValueError("기존 검증 계획의 해시가 일치하지 않습니다.")
+                files = {**source["files"], **data.changes}
+                if files == source["files"]:
+                    raise ValueError("원본과 다른 수정 파일이 필요합니다.")
+                if (implementation or {}).get("interface") == "browser-static":
+                    if "app.py" in data.changes:
+                        raise ValueError("공통 정적 호스트는 시스템에서 제공합니다.")
+                    files["app.py"] = code_model.static_host_source()
+                artifacts.validate(files, implementation)
+                digests = {name: hashlib.sha256(text.encode()).hexdigest() for name, text in files.items()}
+                if db.execute("SELECT 1 FROM code_generation WHERE id=%s", (data.request_id,)).fetchone():
+                    raise ValueError("이미 사용된 생성 요청 ID입니다.")
+                db.execute("""INSERT INTO code_generation
+                    (id,project_id,document_id,document_version,document,model,status,parent_generation_id,
+                     files,files_sha256,implementation,finished_at)
+                    VALUES (%s,%s,%s,%s,%s,'operator','completed',%s,%s,%s,%s,now())""",
+                    (data.request_id, source["project_id"], source["document_id"], source["document_version"],
+                     Jsonb(source["document"]), generation_id, Jsonb(files), Jsonb(digests), Jsonb(implementation)))
+                row = db.execute("""INSERT INTO verification_session
+                    (id,root_generation_id,current_generation_id,status,plan,plan_sha256,operator_revision)
+                    VALUES (%s,%s,%s,'queued',%s,%s,%s) RETURNING *""",
+                    (data.request_id, data.request_id, data.request_id, Jsonb(plan),
+                     held["plan_sha256"], Jsonb(revision))).fetchone()
+                return public(row)
         finally:
             db.execute("SELECT pg_advisory_unlock(%s)", (interview.LOCK,))
 
@@ -456,11 +523,23 @@ def main():
         print(poll(find, idle_seconds=9, wait=sys.argv[2:]==['--wait']))
         return
     session_id = UUID(sys.argv[2])
+    if action == "operator-revision":
+        raw = sys.stdin.buffer.read(3_100_001)
+        if len(raw) > 3_100_000:
+            raise ValueError("Operator revision is too large")
+        result = register_operator_revision(session_id, UUID(sys.argv[3]), OperatorRevisionInput.model_validate_json(raw))
+        print(json.dumps(result, default=str, ensure_ascii=False))
+        return
     if action in ("prepare-model", "hold-queued"):
         if action == "prepare-model":
             with interview.connection() as db:
-                if not db.execute("SELECT 1 FROM verification_session WHERE id=%s AND status IN ('queued','repair_queued')", (session_id,)).fetchone():
+                row = db.execute("""SELECT status,operator_revision FROM verification_session
+                    WHERE id=%s AND status IN ('queued','repair_queued')""", (session_id,)).fetchone()
+                if not row:
                     raise ValueError("Verification is no longer queued")
+                if row["status"] == "queued" and row["operator_revision"] is not None:
+                    print(json.dumps({"status": "fixed_plan"}))
+                    return
             try:
                 from dev_agent.models import model_runtime
                 model_runtime.prepare("code")

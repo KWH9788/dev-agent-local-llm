@@ -71,6 +71,8 @@ README.md, static/index.html과 필요한 CSS/JS만 작성한다. 호스트는 G
 test_app.py에서 from app import static_test_server를 사용하고, with static_test_server() as base_url:
 블록 안에서 urllib.request.urlopen(base_url + "/", timeout=2)로 앱의 실제 GET / 응답을 확인한다.
 같은 base_url에서 앱이 참조하는 자산도 요청하고 Content-Type과 내용을 검사한다.
+공통 호스트의 Content-Type은 HTML이 text/html, CSS가 text/css, JS가 text/javascript이며
+charset=utf-8을 붙인다. 미디어 유형은 response.headers.get_content_type()으로 비교한다.
 별도의 파일 서버를 만들거나 파일 존재 검사만으로 HTTP 응답 검사를 대체하지 않는다.
 HTML 구조를 검사할 때 HTMLParser로 요소와 속성을 확인한다. 따옴표나 속성 순서에 의존하지 않는다.
 정적 자산 테스트가 UI 기능을 실행한 것은 아니므로 README에서 구분한다.
@@ -121,6 +123,10 @@ def request_json(prompt, payload, *, schema=None):
         raise model.ModelError("unavailable_or_invalid_response") from None
 
 
+def static_host_source():
+    return Path(__file__).with_name('static_host.py').read_text(encoding='utf-8')
+
+
 def validate_artifact(payload):
     try:
         if set(payload) == {"error"} and isinstance(payload["error"], str):
@@ -134,7 +140,7 @@ def validate_artifact(payload):
         if isinstance(implementation,dict) and implementation.get('interface')=='browser-static':
             if not isinstance(files,dict) or 'app.py' in files:
                 raise ValueError('The static host is provided by the runtime, not generated')
-            files={**files,'app.py':Path(__file__).with_name('static_host.py').read_text(encoding='utf-8')}
+            files={**files,'app.py':static_host_source()}
         artifacts.validate(files, implementation)
         return files, implementation
     except (ValueError, KeyError, TypeError):
@@ -233,7 +239,7 @@ def repair_artifact(document, files, implementation, defects):
             raise ValueError('The static host is fixed by the runtime')
         result={**original,**changes}
         if (implementation or {}).get('interface')=='browser-static' and result != original:
-            result['app.py']=Path(__file__).with_name('static_host.py').read_text(encoding='utf-8')
+            result['app.py']=static_host_source()
         artifacts.validate(result,implementation)
         return result,implementation
     except (ValueError,TypeError,KeyError):
