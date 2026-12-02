@@ -25,7 +25,8 @@ document.querySelector('button').onclick = async () => {
         if (!response.ok) throw new Error('HTTP failure');
         const data = await response.json();
         if (@@GUARD@@) return;
-        document.querySelector('p').textContent = data.height ?? 'No observation';
+        document.querySelector('p').textContent = data.height === undefined ? 'No observation' :
+            data.source === undefined ? data.height : `Tide: @@HEIGHT@@ m. Source: @@SOURCE@@`;
     } catch {
         if (@@GUARD@@) return;
         document.querySelector('p').textContent = 'Read failed';
@@ -52,11 +53,16 @@ def expect(value):
     return {'op':'expect','target':{'by':'role','value':'paragraph'},'property':'text','value':value}
 
 
+def visible_text(value):
+    return {'op':'expect','target':{'by':'text_fragment','value':value},'property':'visible','value':True}
+
+
 class PublicDataBrowserTests(unittest.TestCase):
-    def run_probe(self, steps, *, path=PATH, guard='id !== latest'):
+    def run_probe(self, steps, *, path=PATH, guard='id !== latest', height='${data.height}', source='${data.source}'):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
-            (root/'index.html').write_text(APP.replace('@@PATH@@',path).replace('@@GUARD@@',guard),encoding='utf-8')
+            app_html=APP.replace('@@PATH@@',path).replace('@@GUARD@@',guard)
+            (root/'index.html').write_text(app_html.replace('@@HEIGHT@@',height).replace('@@SOURCE@@',source),encoding='utf-8')
             shutil.copy(RUNTIME/'probe-browser.py',root/'probe.py')
             shutil.copy(RUNTIME/'probe-verification.py',root/'http_probe.py')
             handler=functools.partial(SimpleHTTPRequestHandler,directory=root)
@@ -92,6 +98,21 @@ class PublicDataBrowserTests(unittest.TestCase):
                 self.assertEqual(healthy['console_errors'],[])
                 stale=self.run_probe(steps,guard='false')
                 self.assertEqual(stale['responses'][-1]['actual'],'12' if status==200 else 'Read failed')
+
+    def test_distinguishes_displayed_value_and_source_from_matching_request(self):
+        steps=[fixture(1,'east','{"height":731,"source":"Harbor Authority"}'),*click('east'),
+               operation('observe',1),visible_text('731'),visible_text('Harbor Authority')]
+        for defect, expected in (({}, [True,True]), ({'height':'731.5'}, [False,True]),
+                                 ({'height':'1,731'}, [False,True]), ({'source':'Local estimate'}, [True,False])):
+            with self.subTest(defect=defect):
+                result=self.run_probe(steps,**defect)
+                self.assertTrue(result['responses'][3]['actual']['matched'])
+                self.assertEqual([row['actual'] for row in result['responses'][4:]],expected)
+                self.assertEqual([row['error'] for row in result['responses'][4:]],
+                                 ['' if visible else 'Observation timeout: visible' for visible in expected])
+        steps[-2]=visible_text('1731')
+        result=self.run_probe(steps,height='1,731')
+        self.assertTrue(result['responses'][-2]['actual'])
 
     def test_empty_malformed_and_timeout_responses(self):
         steps=[]

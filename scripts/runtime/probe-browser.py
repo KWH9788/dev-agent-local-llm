@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import json
+import re
 import sys
 import time
 from urllib.parse import parse_qsl, urlsplit
@@ -26,6 +27,20 @@ def target(page,spec):
         if 'checked' in spec:args['checked']=spec['checked']
         return page.get_by_role(spec['value'],**args)
     if spec['by']=='label':return page.get_by_label(spec['value'],exact=True)
+    if spec['by']=='text_fragment':
+        value=' '.join(spec['value'].split())
+        pattern=r'\s+'.join(re.escape(word) for word in value.split())
+        # A displayed number must match as a whole, including grouped digits and decimals.
+        if re.fullmatch(r'[+-]?\d+(?:[.,]\d+)*',value):
+            if re.fullmatch(r'[+-]?\d{4,}(?:\.\d+)?',value):
+                integer, dot, fraction=value.partition('.')
+                grouped=format(int(integer),',')
+                if value.startswith('+'):grouped='+'+grouped
+                pattern=f'(?:{pattern}|{re.escape(grouped+dot+fraction)})'
+            pattern=r'(?<!\d)(?<!\d[.,])'+pattern+r'(?!\d|[.,]\d)'
+            if value[0].isdigit():
+                pattern=r'(?<![+\-−])'+pattern
+        return page.get_by_text(re.compile(pattern)).filter(visible=True)
     return page.get_by_text(spec['value'],exact=True)
 
 

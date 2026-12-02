@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import math
 import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -13,7 +14,20 @@ BASE = "https://api.worldbank.org/v2/ko"
 GUIDE = "https://datahelpdesk.worldbank.org/knowledgebase/articles/898581-api-basic-call-structures"
 TERMS = "https://data.worldbank.org/summary-terms-of-use"
 INDICATORS = ("SP.POP.TOTL", "SP.DYN.LE00.IN")
+OBSERVATIONS_PATH = "/_dev_agent/public-data/world-bank/observations"
+OBSERVATION_FIELDS = ("country", "indicator", "year")
 GENERATION_CACHE_LIMIT = 256 * 1024
+
+
+def observation_fixture(query, value):
+    """Encode a synthetic result with the public preview adapter's response shape."""
+    if not isinstance(query, dict) or set(query) != set(OBSERVATION_FIELDS):
+        raise ValueError("Provide the observation query fields")
+    if value is None:
+        return {"observations": []}
+    if type(value) not in (int, float) or abs(value) > 10**15 or not math.isfinite(value):
+        raise ValueError("Provide a finite observation value")
+    return {"observations": [{**query, "value": value}]}
 
 
 def read_rows(url):
@@ -118,7 +132,7 @@ def generation_context(path, document):
         context["public_data_transport"] = {
             "requirement_ids": matched,
             "method": "GET",
-            "path": "/_dev_agent/public-data/world-bank/observations",
+            "path": OBSERVATIONS_PATH,
             "query": {"country": "uppercase three-letter country code",
                       "indicator": "World Bank indicator code from the reference",
                       "year": "four-digit year"},
