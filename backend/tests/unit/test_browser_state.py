@@ -269,6 +269,49 @@ class BrowserStateTests(unittest.TestCase):
         detail=verification.detail(self.project,self.generation,self.session)
         self.assertEqual({r['id'] for r in detail['attempts'][0]['results'] if not r['passed']},{'REQ-001:1','execution'})
 
+    def test_exhausted_execution_issue_leaves_browser_issue_eligible(self):
+        token, manifest = self.prepare()
+        # Seed prior attempts for the same approval using a genuine earlier browser observation.
+        verification.finish(self.session, token, self.evidence(manifest, True))
+        verification.cancel(self.project, self.generation, self.session)
+        self.session = uuid4()
+        verification.reserve(self.project, self.generation, verification.ReserveInput(request_id=self.session))
+        token, manifest = self.prepare()
+        with interview.connection() as db:
+            db.execute("UPDATE verification_issue SET attempts=1 WHERE scenario_id='REQ-001:1'")
+            db.execute("""INSERT INTO verification_issue(document_id,scenario_id,attempts,report)
+                SELECT document_id,'execution',3,'{}'::jsonb FROM code_generation WHERE id=%s""",
+                (self.generation,))
+
+        def fail_execution(token, manifest, browser_failed):
+            run = execution_feedback.begin(self.session, token)
+            return execution_feedback.finish(self.session, token, {
+                'run_id': run['execution']['id'], 'stage': 'tests', 'exit_code': 1,
+                'log': 'Generated test assertion failed', 'observations': self.evidence(manifest, browser_failed),
+            })
+
+        self.assertEqual(fail_execution(token, manifest, True)['status'], 'repair_queued')
+        repair_token = UUID(verification.claim(self.session)['token'])
+        with patch.object(code_model, 'repair_artifact', return_value=(files(), IMPLEMENTATION)) as repair:
+            verification.repair(self.session, repair_token)
+        self.assertEqual([defect['scenario_id'] for defect in repair.call_args.args[3]], ['REQ-001:1'])
+
+        token, repaired = self.prepare()
+        self.assertEqual(repaired['plan_sha256'], manifest['plan_sha256'])
+        self.assertEqual(fail_execution(token, repaired, False)['status'], 'held')
+        detail = verification.detail(self.project, self.generation, self.session)
+        self.assertEqual(detail['error'], 'repair_limit')
+        self.assertEqual([r['issue_counts'] for r in detail['repairs']], [{'REQ-001:1': 2}])
+        self.assertEqual(detail['attempts'][-1]['results'][-1]['defect']['scenario_id'], 'execution')
+        with interview.connection() as db:
+            issues = db.execute('SELECT scenario_id,attempts,resolved FROM verification_issue').fetchall()
+        self.assertCountEqual(issues, [
+            {'scenario_id': 'REQ-001:1', 'attempts': 2, 'resolved': True},
+            {'scenario_id': 'execution', 'attempts': 3, 'resolved': False},
+        ])
+        with self.assertRaises(ValueError):
+            verification.claim(self.session)
+
     def test_wrong_hash_missing_observations_and_interface_replacement_cannot_pass(self):
         token,manifest=self.prepare()
         for field,value in (('plan_sha256','old'),('files_sha256',{}),('observations',{'cases':[]})):
