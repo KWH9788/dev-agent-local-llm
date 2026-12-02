@@ -85,6 +85,7 @@ def initialize(connect):
             finished_at timestamptz)""")
         db.execute("ALTER TABLE code_generation ADD COLUMN IF NOT EXISTS files_sha256 jsonb")
         db.execute("ALTER TABLE code_generation ADD COLUMN IF NOT EXISTS implementation jsonb")
+        db.execute("ALTER TABLE code_generation ADD COLUMN IF NOT EXISTS official_api_context jsonb")
         db.execute("""CREATE TABLE IF NOT EXISTS generated_check (
             id uuid PRIMARY KEY, generation_id uuid NOT NULL REFERENCES code_generation(id) ON DELETE CASCADE,
             exit_code integer NOT NULL CHECK (exit_code BETWEEN 0 AND 255),

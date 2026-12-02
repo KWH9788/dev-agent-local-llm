@@ -41,6 +41,16 @@ UI는 `static/index.html`을 포함하며 `static/` 아래 HTML·CSS·JS 자산�
 현재 실행은 표준 라이브러리와 메모리 내 상태를 지원한다. 브라우저 앱은 현재 미리보기에서 새로고침해도 유지되는 `localStorage`를 사용할 수 있다. 서버의 `/tmp`는 일시 저장이다.
 이 범위로 구현할 수 없는 요구사항은 모델에 실패 응답을 요청한다. 모델의 준수 여부는 별도 확인이 필요하며, 앱 실행·테스트 결과와 생성 성공을 구분한다.
 
+## 공개 API 공식 문서 인계
+
+세계은행 조회를 개발 미리보기에서 생성하려면 공식 문서 도구로 `workspace/official-docs/world-bank.json`을 준비한다. Compose가 이 디렉터리를 백엔드의 `/official-docs`에 읽기 전용으로 연결한다. 캐시 파일은 백엔드 계정이 읽을 수 있어야 한다. `.env`에 `WORLD_BANK_DOCS_CACHE=/official-docs/world-bank.json`을 설정해 개발 세션을 시작한다.
+
+```sh
+PYTHONPATH=backend/src python3 -m dev_agent.features.official_docs --cache workspace/official-docs/world-bank.json refresh
+```
+
+설정 시 생성기가 승인된 요구사항별로 같은 캐시를 검색한다. 모델 입력은 승인 문서 `document`, 출처와 수집 버전이 있는 `official_documents`, 일치 항목이 있는 경우 `public_data_transport`를 담는다. 생성 상세 조회의 `official_api_context`에는 모델에 보낸 참고 자료와 미리보기 규격이 저장된다. 명시적으로 지정한 캐시가 깨졌거나 읽을 수 없으면 `official_documents_unavailable`로 실패를 기록한다. 캐시 수집과 갱신은 공식 문서 도구로 실행한다. 생성 앱의 실제 호출은 [미리보기 설정](delivery.md#임시-미리보기)을 따른다.
+
 ## 생성 코드 검사
 
 Linux Docker 환경에서 Docker를 사용할 수 있는 비관리자 사용자로 아래 명령을 실행한다. 출력 폴더는 존재하지 않는 새 경로여야 한다.

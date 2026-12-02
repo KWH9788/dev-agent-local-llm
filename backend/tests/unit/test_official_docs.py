@@ -73,6 +73,15 @@ class OfficialDocumentsTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     official_docs.verify_handoff(self.snapshot, document, altered)
 
+    def test_generation_context_keeps_unmatched_requirement_without_transport(self):
+        self.path.write_text(json.dumps(self.snapshot), encoding="utf-8")
+        document = {"document_id": "doc", "version": 1, "content": {"requirements": [
+            {"id": "r1", "title": "메모", "description": "저장"},
+        ]}}
+        context = official_docs.generation_context(self.path, document)
+        self.assertEqual(set(context), {"official_documents"})
+        self.assertEqual(context["official_documents"]["references"][0]["documents"], [])
+
     def test_example_for_wrong_indicator_is_rejected(self):
         metadata = {"id": "A.B", "source": {"id": "2"}, "name": "전력 소비량"}
         example = {"indicator": {"id": "C.D"}}

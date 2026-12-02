@@ -20,6 +20,7 @@ const failureMessages = {
   invalid_json_response: '코드 모델이 올바른 JSON 객체를 반환하지 않았습니다.',
   invalid_generated_files: '코드 모델이 파일 형식이나 실행 환경 규격을 지키지 않았습니다.',
   invalid_browser_storage_declaration: '코드 모델이 브라우저 저장 방식을 올바르게 선언하지 않았습니다.',
+  official_documents_unavailable: '설정한 공식 API 문서 스냅샷을 읽을 수 없습니다.',
   unsupported_requirements: '현재 지원하는 환경으로 요구사항을 구현할 수 없다는 응답을 받았습니다.',
   stale_approval: '생성 시작 전 승인 문서가 변경됐습니다. 최신 승인본을 확인하세요.',
   document_unavailable_or_busy: '문서를 사용할 수 없거나 다른 작업이 진행 중입니다.',

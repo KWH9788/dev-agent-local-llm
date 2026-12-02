@@ -2,6 +2,10 @@
 import json
 import threading
 import unittest
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -10,6 +14,7 @@ from fastapi import BackgroundTasks, HTTPException
 from dev_agent.shared import artifacts
 from dev_agent.features.generation import code_model
 from dev_agent.features.generation import service as generation
+from dev_agent.features import official_docs
 from dev_agent.features.conversation import service as interview
 from dev_agent.models import model
 from dev_agent.features.requirements import service as requirements
@@ -68,6 +73,74 @@ class CodeGenerationTests(unittest.TestCase):
         self.assertEqual(stored["document"]["content"]["requirements"][0]["id"], "REQ-001")
         self.assertEqual(stored["document_version"], self.document["version"])
         client.assert_called_once_with(stored["document"])
+
+    def test_official_handoff_reaches_model_http_with_approval_and_empty_result(self):
+        content = ready_content()
+        content["requirements"][0]["title"] = "세계은행 SP.POP.TOTL 조회"
+        content["requirements"].append({**content["requirements"][0], "title": "메모", "description": "메모를 표시한다"})
+        with patch.object(model, "generate", return_value=json.dumps(content)):
+            draft = requirements.generate_draft(self.project, requirements.GenerateInput(request_id=uuid4()))
+        requirements.approve_draft(self.project, draft["id"],
+                                   requirements.ApprovalInput(version=draft["version"], confirmed=True))
+        data = generation.GenerateInput(request_id=self.request_id, document_id=draft["id"], version=draft["version"])
+        row = generation.start(self.project, data, BackgroundTasks())
+        snapshot = {
+            "api_version": "v2", "retrieved_at": datetime.now(timezone.utc).isoformat(),
+            "documents": [{"indicator": "SP.POP.TOTL", "title": "인구",
+                           "sources": {"metadata": official_docs.BASE + "/indicator/SP.POP.TOTL"}}],
+        }
+        received = []
+        files = {"app.py": "pass", "test_app.py": "pass", "README.md": "검사"}
+
+        class Receiver(BaseHTTPRequestHandler):
+            def do_POST(self):
+                received.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+                body = {"model": code_model.MODEL, "choices": [{"finish_reason": "stop",
+                        "message": {"content": json.dumps({"files": files})}}]}
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(json.dumps(body).encode())
+
+        with TemporaryDirectory() as directory, ThreadingHTTPServer(("127.0.0.1", 0), Receiver) as receiver:
+            cache = Path(directory) / "world-bank.json"
+            cache.write_text(json.dumps(snapshot), encoding="utf-8")
+            server = threading.Thread(target=receiver.serve_forever, daemon=True)
+            server.start()
+            try:
+                with patch.dict("os.environ", {"WORLD_BANK_DOCS_CACHE": str(cache),
+                                                "CODE_MODEL_URL": f"http://127.0.0.1:{receiver.server_port}/v1",
+                                                "CODE_MODEL_ALLOWED_IP": "127.0.0.1"}):
+                    generation.generate_in_background(self.request_id)
+            finally:
+                receiver.shutdown()
+                server.join(3)
+
+        stored = generation.get_generation(self.project, self.request_id)
+        self.assertEqual(stored["status"], "completed", stored.get("error"))
+        request, = received
+        self.assertIn("public_data_transport", request["messages"][0]["content"])
+        payload = json.loads(request["messages"][1]["content"])
+        self.assertEqual(payload.pop("document"), row["document"])
+        self.assertEqual(stored["document"], row["document"])
+        self.assertEqual(payload, stored["official_api_context"])
+        report = official_docs.verify_handoff(snapshot, row["document"], payload["official_documents"])
+        self.assertEqual(report["verified_requirements"], 2)
+        match, empty = payload["official_documents"]["references"]
+        self.assertEqual(match["documents"], snapshot["documents"])
+        self.assertEqual(empty["documents"], [])
+        self.assertEqual(payload["public_data_transport"]["requirement_ids"], [match["requirement_id"]])
+        self.assertEqual(payload["public_data_transport"]["path"], "/_dev_agent/public-data/world-bank/observations")
+
+    def test_missing_configured_official_snapshot_stops_before_model_call(self):
+        self.approve()
+        generation.start(self.project, self.data, BackgroundTasks())
+        with TemporaryDirectory() as directory:
+            with (patch.dict("os.environ", {"WORLD_BANK_DOCS_CACHE": str(Path(directory) / "missing.json")}),
+                  patch.object(code_model, "generate_artifact") as client):
+                generation.generate_in_background(self.request_id)
+                client.assert_not_called()
+        row = generation.get_generation(self.project, self.request_id)
+        self.assertEqual((row["status"], row["error"]), ("failed", "official_documents_unavailable"))
 
     def test_ui_assets_are_stored_and_hashed_with_the_generation(self):
         import hashlib

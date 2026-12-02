@@ -1,6 +1,8 @@
 """Reserve the current approval and record the code model's output."""
 
 import hashlib
+import os
+from pathlib import Path
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException
@@ -8,6 +10,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field
 
 from dev_agent.features.generation import code_model
+from dev_agent.features import official_docs
 from dev_agent.features.conversation import service as interview
 from dev_agent.models import model
 from dev_agent.features.requirements import service as requirements
@@ -35,7 +38,17 @@ def generate_in_background(generation_id):
             if (document["schema_version"] != row["document"]["schema_version"]
                     or document["content"] != row["document"]["content"]):
                 raise model.ModelError("stale_approval")
-            files, implementation = code_model.generate_artifact(row["document"])
+            cache_path = os.environ.get("WORLD_BANK_DOCS_CACHE")
+            if cache_path:
+                try:
+                    context = official_docs.generation_context(Path(cache_path), row["document"])
+                except (OSError, ValueError, KeyError, TypeError, RecursionError):
+                    raise model.ModelError("official_documents_unavailable") from None
+                db.execute("UPDATE code_generation SET official_api_context=%s WHERE id=%s",
+                           (Jsonb(context), generation_id))
+                files, implementation = code_model.generate_artifact(row["document"], official_api_context=context)
+            else:
+                files, implementation = code_model.generate_artifact(row["document"])
             digests = {name: hashlib.sha256(content.encode('utf-8')).hexdigest() for name, content in files.items()}
             db.execute("""UPDATE code_generation SET files=%s, files_sha256=%s, implementation=%s,
                 status='completed', finished_at=now() WHERE id=%s AND status='pending'""",

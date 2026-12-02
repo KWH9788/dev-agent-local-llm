@@ -40,9 +40,12 @@ services:
       DOCUMENT_MODEL_ALLOWED_IP: ${DOCUMENT_MODEL_ALLOWED_IP:-}
       CODE_MODEL_URL: ${CODE_MODEL_URL:-}
       CODE_MODEL_ALLOWED_IP: ${CODE_MODEL_ALLOWED_IP:-}
+      WORLD_BANK_DOCS_CACHE: ${WORLD_BANK_DOCS_CACHE:-}
       MODEL_MANAGER_URL: ${MODEL_MANAGER_URL:-}
       MODEL_MANAGER_ALLOWED_IP: ${MODEL_MANAGER_ALLOWED_IP:-}
       MODEL_MANAGER_TOKEN: ${MODEL_MANAGER_TOKEN:-}
+    volumes:
+      - ../../workspace/official-docs:/official-docs:ro
     depends_on:
       db:
         condition: service_healthy
