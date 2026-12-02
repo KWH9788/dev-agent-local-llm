@@ -189,9 +189,12 @@ class CodeModelPolicyTests(unittest.TestCase):
         class Response:
             answer = '{"ok":true}'
             finish = 'stop'
+            raw = None
             def __enter__(self): return self
             def __exit__(self, *args): pass
             def read(self, size):
+                if self.raw is not None:
+                    return self.raw
                 return json.dumps({'model': code_model.MODEL, 'choices': [
                     {'finish_reason': self.finish, 'message': {'content': self.answer}}]}).encode()
         response = Response()
@@ -211,8 +214,14 @@ class CodeModelPolicyTests(unittest.TestCase):
             with self.assertRaisesRegex(model.ModelError, 'invalid_json_response'):
                 code_model.request_json('독립 검사', {})
             response.answer, response.finish = '{"ok":true}', 'length'
-            with self.assertRaises(model.ModelError):
+            with self.assertRaisesRegex(model.ModelError, '^response_truncated$'):
                 code_model.request_json('독립 검사', {})
+            response.raw = b'{"choices":[]}'
+            with self.assertRaisesRegex(model.ModelError, '^invalid_model_response$'):
+                code_model.request_json('독립 검사', {})
+            with patch.object(Opener, 'open', side_effect=TimeoutError('private endpoint')):
+                with self.assertRaisesRegex(model.ModelError, '^timeout$'):
+                    code_model.request_json('독립 검사', {})
 
     def test_runtime_selection_and_legacy_files_are_validated(self):
         python_files = {"app.py": "pass", "test_app.py": "pass", "README.md": "read"}
@@ -247,9 +256,12 @@ class CodeModelPolicyTests(unittest.TestCase):
         response = Response()
         valid = {"app.py": "a", "test_app.py": "b", "README.md": "c"}
         with patch.dict("os.environ", {"CODE_MODEL_URL": "http://127.0.0.1:8000/v1", "CODE_MODEL_ALLOWED_IP": "127.0.0.1"}), patch.object(code_model.urllib.request, "build_opener", return_value=Opener()):
-            for name, files in (("other-model", valid), (code_model.MODEL, dict(valid, **{"../outside": "bad"}))):
+            for name, files, error in (
+                ("other-model", valid, "invalid_model_response"),
+                (code_model.MODEL, dict(valid, **{"../outside": "bad"}), "invalid_generated_files"),
+            ):
                 response.data = {"model": name, "choices": [{"finish_reason": "stop", "message": {"content": json.dumps({"files": files})}}]}
-                with self.assertRaises(model.ModelError):
+                with self.assertRaisesRegex(model.ModelError, f'^{error}$'):
                     code_model.generate({})
             response.data = {"model": code_model.MODEL, "choices": [{"finish_reason": "stop", "message": {"content": json.dumps({"files": valid})}}]}
             self.assertEqual(code_model.generate({}), valid)

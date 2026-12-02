@@ -22,6 +22,9 @@
 
 프로젝트의 요구사항 문서에서 승인 후 `승인 문서로 코드 생성`을 선택한다.
 진행 및 실패는 DB에 기록하며 컨테이너 재시작으로 중단된 요청은 실패로 표시한다.
+실패 원인은 생성 조회의 `error`에 기록한다. 호출 실패·시간 초과는 `unavailable`·`timeout`, 토큰 한도 중단은
+`response_truncated`다. 모델 서버 응답 규격, 응답 본문의 JSON 객체, 생성 파일·실행 환경 규격은 각각
+`invalid_model_response`, `invalid_json_response`, `invalid_generated_files`로 표시한다.
 결과가 준비되면 JSON을 내려받는다. 입력과 출력은 고객 데이터일 수 있으므로 신뢰하는 위치에 보관한다.
 모델은 승인 문서에 맞춰 `python-3.12-stdlib` 또는 `node-22-stdlib`을 선택하고 `implementation.reason`에 이유를 기록한다.
 Python은 `app.py`, `test_app.py`, `README.md`, Node는 `app.mjs`, `test_app.mjs`, `README.md`를 생성한다.
