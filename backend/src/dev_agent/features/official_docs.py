@@ -16,6 +16,7 @@ TERMS = "https://data.worldbank.org/summary-terms-of-use"
 INDICATORS = ("SP.POP.TOTL", "SP.DYN.LE00.IN")
 OBSERVATIONS_PATH = "/_dev_agent/public-data/world-bank/observations"
 OBSERVATION_FIELDS = ("country", "indicator", "year")
+OBSERVATION_ERRORS = {400: "invalid_observation_query", 502: "invalid_or_unavailable_upstream", 504: "upstream_timeout"}
 GENERATION_CACHE_LIMIT = 256 * 1024
 
 

@@ -251,14 +251,15 @@ class BrowserStateTests(unittest.TestCase):
         plan=copy.deepcopy(PLAN)
         steps=plan['cases'][0]['steps']
         steps.extend([{'op':'public_data_fixture','fixture':1,'query':{'port':'west'},
-                       'status':200,'body':'{}','hold':False},{'op':'public_data_observe','fixture':1}])
+                       'status':200,'body':'{}','hold':False},steps[3],
+                      {'op':'public_data_observe','fixture':1},steps[-1]])
         token=UUID(verification.claim(self.session)['token'])
         with patch.object(verification.verification_model,'generate',return_value=plan) as planner:
             manifest=verification.prepare(self.session,token)
         self.assertEqual(planner.call_args.kwargs['public_data'],transport)
         evidence=self.evidence(manifest)
         evidence['observations']=observations(plan)
-        setup,observed=evidence['observations']['cases'][0]['responses'][-2:]
+        setup,_,observed,_=evidence['observations']['cases'][0]['responses'][-4:]
         setup.update(count=None,box=None)
         observed.update(count=None,box=None,actual={'matched':False,'requests':['http://127.0.0.1:8080/public/tide']})
         outcome=verification.finish(self.session,token,evidence)
