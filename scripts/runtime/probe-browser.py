@@ -125,9 +125,8 @@ def main():
                         if within is not None and scope.count()!=1:
                             raise ValueError('Observation scope must resolve to exactly one region')
                         locator=bound[json.dumps(spec,sort_keys=True)] if spec.get('bind')=='initial' else target(scope,spec)
-                        if (within is not None and op=='expect' and spec['by']=='text'
-                                and step['property'] in ('visible','count')):
-                            # A row may render its value directly beside child action buttons.
+                        if op=='expect' and spec['by']=='text' and step['property'] in ('visible','count'):
+                            # Match exact text nodes as well as exact whole-element text.
                             literal=json.dumps(spec['value'],ensure_ascii=False)
                             locator=locator.or_(scope.locator(f':text-is({literal})'))
                         if step.get('has') is not None:

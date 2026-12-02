@@ -35,6 +35,8 @@ expect property는 text/value/visible/enabled/checked/count다. text/value의 �
 by=text로 text를 검사할 때는 target.value에 기대 문자열을 한 번만 쓰고 step의 value는 생략한다.
 시스템이 같은 문자열을 명시적 text 기대값으로 펼친다. 이름이 바뀐 대상을 과거 text로
 찾지 않는다. 상태가 바뀌는 요소의 정체성은 role/label 또는 초기 버튼 연결로 보존한다.
+문구가 화면에 나타나는지만 승인된 경우에는 visible을 사용한다. 업무 행에 조작 버튼이 함께 있어도
+행 전체의 text가 항목명과 같아야 한다는 조건을 추가하지 않는다.
 visible/enabled/checked는 불리언, count는 정수다. text는 표시 텍스트 전체를 공백 정규화해 비교한다.
 비표시는 visible=false, 특정 표시 문구의 DOM 부재는 by=text와 count=0으로 확인한다.
 expect에 within={"by":"role","value":"list"}처럼 단일 영역을 지정할 수 있다. 이름이 있는 영역은 name을 포함한다.
@@ -149,6 +151,13 @@ STORAGE='''
 두 동작은 준비 단계다. 승인된 예외 표시와 기존 데이터 상태는 실제 화면으로 확인한다.
 승인 절차가 저장 준비로 시작하면 지정된 준비 동작부터 실행한다. 준비 동작을 앱의 HTTP 요청으로 대체하지 않는다.
 새로고침 뒤 유지·복구가 승인됐으면 reload와 그 뒤의 관측이 모두 있어야 한다.
+쓰기 실패 후 마지막 저장 상태 유지가 승인된 경우 오류를 관측한 직후 그 상태를 확인한다.
+같은 승인 요구사항에 필터·검색·정렬처럼 저장 상태를 다시 보여주는 조작이 있으면 같은 페이지에서
+그 조작을 통해서도 마지막 저장 상태가 유지되는지 확인한다. 실패한 입력을 찾을 수 있는 조건으로
+조회하고, 조회 조건을 해제하거나 기존 항목을 찾는 조건으로 바꿔 저장된 항목이 유지되는지 확인한다.
+새로고침 전에 이 관측을 완료한다. 새로고침은 현재 페이지의 상태를 초기화하므로 대신할 수 없다.
+조회 조작의 입력·대상·기대 결과는 승인된 동작과 현재 사례의 데이터에서 도출한다. 해당 조회 동작이
+승인되지 않은 경우 추가하지 않는다. 이 관측을 관련 상태 유지 조건의 근거로 연결한다.
 '''
 
 
@@ -237,6 +246,10 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False):
             description=requirement.get('description','')
             approved_conditions=expected_conditions(scenario,description,ui_interface)
             prefills=browser_obligations.approved_prefills(description,scenario['steps'])
+            query = browser_obligations.storage_query_target(description, [
+                step for related in requirement['scenarios'] if related['kind'] == 'normal'
+                for step in related['steps']
+            ], ui_interface) if allow_storage and scenario['kind'] == 'exception' else None
             requirement['scenarios']=[{key:value for key,value in scenario.items() if key!='requirement_id'}]
             focused_document['content']['requirements']=[requirement]
             entries=[]
@@ -316,6 +329,10 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False):
                         'scenario':scenario,'approved_procedures':approved_procedures,
                         'approved_expected_conditions':approved_conditions,'case':review_case(proposal)},review_schema(proposal,scenario))
                     validate_review(review,proposal,scenario,approved_conditions)
+                    if setups and query:
+                        browser_obligations.storage_readback(case, approved_conditions, query)
+                        browser_plan.validate({'schema_version':6,'cases':[{**case,'id':scenario['requirement_id']+':1'}]},
+                                              partial, allow_storage=allow_storage)
                 except ValueError as error:
                     if attempt==1:raise
                     feedback={'case':answer,'error':str(error)[:4000]}

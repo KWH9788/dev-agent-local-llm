@@ -30,6 +30,10 @@ _ROW_ACTION = re.compile(r'\bclick (?:the )?(?P<button>[^,.]+?) in (?:the )?(?P<
 _EDITOR_BUTTON = re.compile(r'\s+and (?:an? |the )?([^.!?,;]+?) button\b', re.I)
 _BLOCK_STORAGE = re.compile(r'^block (?:browser storage|localStorage) writes\b', re.I)
 _CORRUPT_STORAGE = re.compile(r'^corrupt [^.!?;]+\b(?:browser storage|localStorage)\b', re.I)
+_SUBSTRING_QUERY = re.compile(
+    r'\b(?P<action>filter|search)(?:ing)?\s+(?:shows|displays|returns)\s+only\s+'
+    r'[^.!?;]+?\b(?:containing|that contain)\s+(?:the\s+)?(?:entered|query)\s+text\b', re.I,
+)
 
 
 def storage_setup(text):
@@ -38,6 +42,62 @@ def storage_setup(text):
     if _CORRUPT_STORAGE.search(text):
         return 'corrupt_storage'
     return None
+
+
+def storage_query_target(description, procedures, interface):
+    """Identify a unique, explicitly approved substring-query input."""
+    rule = _SUBSTRING_QUERY.search(description)
+    if not rule or not interface or interface.get('truncated') or interface.get('discovery_errors_present'):
+        return None
+    labels = []
+    for control in interface['controls']:
+        label = control['label']
+        approved = label.rstrip(': ').strip()
+        if control['role'] not in ('textbox', 'searchbox') or not re.match(
+            rf'{rule["action"]}\b', approved, re.I
+        ):
+            continue
+        name = re.escape(approved)
+        use = rf'^\s*(?:enter|type)\s+[^.!?;]+?\s+(?:in|into)\s+["“\']?{name}["”\']?\s*\.\s*(?:verify|confirm|check)\b'
+        if (re.search(rf'\b(?:input|field)\s+labell?ed\s+["“\']?{name}(?!\w)', description, re.I)
+                and any(re.search(use, procedure, re.I) for procedure in procedures)):
+            labels.append(label)
+    if len(labels) == 1:
+        return {'by': 'label', 'value': labels[0]}
+    return None
+
+
+def storage_readback(case, conditions, query):
+    """Recheck approved nonmembership after querying the rejected input."""
+    steps = case['steps']
+    last_procedure = case['coverage'][-1]
+    start = last_procedure['step_indices'][0] - 1
+    tail = steps[start:]
+    if tail[0]['op'] != 'block_storage_writes' or any(s['op'] == 'reload' for s in tail):
+        return
+    for condition in conditions:
+        absent = condition.get('negative_observation')
+        if (absent is None or absent['source_step'] != last_procedure['source_step']
+                or absent['property'] != 'count' or 'observed_scope' not in absent):
+            continue
+        value = absent['target_text']
+        target = {'by': 'text', 'value': value}
+        check = {'op': 'expect', 'target': target, 'property': 'count', 'value': 0,
+                 'within': absent['observed_scope']}
+        fills = [i for i, s in enumerate(tail)
+                 if s['op'] == 'fill' and s['target'] != query and s['value'] == value]
+        if not fills:
+            continue
+        after_input = tail[fills[-1] + 1:]
+        submission = next((i for i, s in enumerate(after_input) if s['op'] in ('click', 'press')), None)
+        if submission is None:
+            continue
+        after_submit = after_input[submission + 1:]
+        query_step = {'op': 'fill', 'target': query, 'value': value}
+        if check in after_submit and not any(s == query_step and check in after_submit[i + 1:]
+                                             for i, s in enumerate(after_submit)):
+            steps.extend((query_step, check))
+            last_procedure['step_indices'].extend((len(steps) - 1, len(steps)))
 
 
 def approved_prefills(description, procedures):
