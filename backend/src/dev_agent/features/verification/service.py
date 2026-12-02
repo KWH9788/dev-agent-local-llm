@@ -219,10 +219,10 @@ def claim(session_id):
                     results = attempt["results"] if attempt else None
                     # Standalone execution failures can queue a repair without browser or HTTP results.
                     issue_ids = repair_issue_ids(results) if results is not None else ["execution"]
-                    issues = db.execute("""SELECT * FROM verification_issue WHERE document_id=%s AND NOT resolved
+                    issues = db.execute("""SELECT * FROM verification_issue WHERE document_id=%s AND NOT resolved AND attempts<3
                         AND scenario_id=ANY(%s) AND report->>'generation_id'=%s FOR UPDATE""",
                         (source["document_id"], issue_ids, str(source["id"]))).fetchall()
-                    if not issues or any(issue["attempts"] >= 3 for issue in issues):
+                    if not issues:
                         db.execute("""UPDATE verification_session SET status='held',error='repair_limit',
                             help='동일 문제의 자동 수정 3회를 소진했습니다. 결함·시도한 수정 검토와 운영자 도움이 필요합니다.',
                             finished_at=now() WHERE id=%s""", (session_id,))
@@ -320,7 +320,7 @@ def repair_issue_ids(results):
             and (not incomplete or result.get("mismatch_steps"))]
 
 
-def finish_in_database(db, session_id, token, evidence, *, execution_defect=None, execution_exhausted=False):
+def finish_in_database(db, session_id, token, evidence, *, execution_defect=None):
     row, source = claimed(db, session_id, token, "running")
     if (set(evidence) != {"attempt_id", "generation_id", "files_sha256", "plan_sha256", "exit_code", "log", "observations"}
             or evidence["attempt_id"] != str(row["work_id"]) or evidence["generation_id"] != str(source["id"])
@@ -387,13 +387,14 @@ def finish_in_database(db, session_id, token, evidence, *, execution_defect=None
         results.append({'id':'execution','passed':False,'responses':[], 'defect':execution_defect})
         passed = False
     failed_ids = repair_issue_ids(results)
-    exhausted = db.execute("""SELECT 1 FROM verification_issue WHERE document_id=%s AND scenario_id=ANY(%s)
-        AND attempts>=3""", (source["document_id"], failed_ids)).fetchone()
-    exhausted = exhausted or (execution_exhausted and 'execution' in failed_ids)
-    status = "passed" if passed else "held" if preview_hold or exhausted or not failed_ids else "repair_queued"
+    issues = db.execute("""SELECT attempts FROM verification_issue WHERE document_id=%s AND scenario_id=ANY(%s)
+        AND NOT resolved AND report->>'generation_id'=%s""",
+        (source["document_id"], failed_ids, str(source["id"]))).fetchall()
+    can_repair = any(issue["attempts"] < 3 for issue in issues)
+    status = "passed" if passed else "held" if preview_hold or not can_repair else "repair_queued"
     error = None
     if status == "held":
-        error = preview_hold or ("repair_limit" if exhausted else "observation_incomplete" if incomplete else "runner_failed")
+        error = preview_hold or ("repair_limit" if issues else "observation_incomplete" if incomplete else "runner_failed")
     help_text = None if status != "held" else "결함과 수정 기록을 검토하세요. 동일 문제의 추가 자동 수정은 차단되며 운영자 도움이 필요합니다."
     if error == "observation_incomplete":
         help_text = '일부 화면 관측 또는 조작을 완료하지 못했습니다. 수정에 사용할 수 있는 실제 불일치가 확인되지 않아 검증을 보류했습니다.'

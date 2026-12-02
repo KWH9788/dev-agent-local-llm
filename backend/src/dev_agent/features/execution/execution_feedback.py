@@ -94,7 +94,7 @@ def finish(session_id, token, data):
         # Preserve independently observed app defects before scheduling repair.
         observed=data.get('observations')
         if observed is not None:
-            result = verification.finish_in_database(db,session_id,token,observed,execution_defect=defect,execution_exhausted=exhausted)
+            result = verification.finish_in_database(db,session_id,token,observed,execution_defect=defect)
             return {'status':result['status']}
         else:
             db.execute("UPDATE verification_attempt SET status='failed',log=%s,exit_code=%s,finished_at=now() WHERE id=%s",
