@@ -71,8 +71,9 @@ README.md, static/index.html과 필요한 CSS/JS만 작성한다. 호스트는 G
 test_app.py에서 from app import static_test_server를 사용하고, with static_test_server() as base_url:
 블록 안에서 urllib.request.urlopen(base_url + "/", timeout=2)로 앱의 실제 GET / 응답을 확인한다.
 같은 base_url에서 앱이 참조하는 자산도 요청하고 Content-Type과 내용을 검사한다.
-공통 호스트의 Content-Type은 HTML이 text/html, CSS가 text/css, JS가 text/javascript이며
-charset=utf-8을 붙인다. 미디어 유형은 response.headers.get_content_type()으로 비교한다.
+response.headers.get_content_type()은 매개변수를 제외한 미디어 유형만 반환한다.
+이 메서드의 결과는 HTML에 "text/html", CSS에 "text/css", JS에 "text/javascript"로 검사한다.
+문자 인코딩을 검사할 때는 response.headers.get_content_charset()을 "utf-8"과 비교한다.
 별도의 파일 서버를 만들거나 파일 존재 검사만으로 HTTP 응답 검사를 대체하지 않는다.
 HTML 구조를 검사할 때 HTMLParser로 요소와 속성을 확인한다. 따옴표나 속성 순서에 의존하지 않는다.
 정적 자산 테스트가 UI 기능을 실행한 것은 아니므로 README에서 구분한다.
@@ -104,23 +105,33 @@ def request_json(prompt, payload, *, schema=None):
     try:
         with opener.open(request, timeout=600) as response:
             raw = response.read(1_000_001)
+    except TimeoutError:
+        raise model.ModelError("timeout") from None
+    except urllib.error.URLError as error:
+        raise model.ModelError("timeout" if isinstance(error.reason, TimeoutError) else "unavailable") from None
+    except (OSError, http.client.HTTPException):
+        raise model.ModelError("unavailable") from None
+    try:
         if len(raw) > 1_000_000:
             raise ValueError()
         result = json.loads(raw)
         choice = result["choices"][0]
+        if result["model"] != MODEL:
+            raise ValueError()
+        if choice["finish_reason"] == "length":
+            raise model.ModelError("response_truncated")
         answer = choice["message"]["content"]
-        if result["model"] != MODEL or choice["finish_reason"] != "stop" or not isinstance(answer, str):
+        if choice["finish_reason"] != "stop" or not isinstance(answer, str):
             raise ValueError()
-        try:
-            payload = json.loads(answer)
-        except json.JSONDecodeError:
-            raise model.ModelError("invalid_json_response") from None
-        if not isinstance(payload, dict):
-            raise ValueError()
-        return payload
-    except (OSError, urllib.error.URLError, http.client.HTTPException, ValueError,
-            KeyError, IndexError, TypeError):
-        raise model.ModelError("unavailable_or_invalid_response") from None
+    except (ValueError, KeyError, IndexError, TypeError):
+        raise model.ModelError("invalid_model_response") from None
+    try:
+        payload = json.loads(answer)
+    except json.JSONDecodeError:
+        raise model.ModelError("invalid_json_response") from None
+    if not isinstance(payload, dict):
+        raise model.ModelError("invalid_json_response")
+    return payload
 
 
 def static_host_source():
@@ -144,7 +155,7 @@ def validate_artifact(payload):
         artifacts.validate(files, implementation)
         return files, implementation
     except (ValueError, KeyError, TypeError):
-        raise model.ModelError("unavailable_or_invalid_response") from None
+        raise model.ModelError("invalid_generated_files") from None
 
 
 def source_text(value):
@@ -243,7 +254,7 @@ def repair_artifact(document, files, implementation, defects):
         artifacts.validate(result,implementation)
         return result,implementation
     except (ValueError,TypeError,KeyError):
-        raise model.ModelError('unavailable_or_invalid_response') from None
+        raise model.ModelError('invalid_generated_files') from None
 
 
 def generate(document):
