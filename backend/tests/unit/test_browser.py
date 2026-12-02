@@ -34,25 +34,31 @@ class BrowserPlanTests(unittest.TestCase):
         case=plan['cases'][0]
         fixture={'op':'public_data_fixture','fixture':1,'query':{'location':'harbor'},
                  'status':200,'body':'{"ready":true}','hold':True}
-        case['steps'].extend([fixture,{'op':'public_data_observe','fixture':1},
-                              {'op':'public_data_release','fixture':1}])
+        lookup=[fixture,case['steps'][3],{'op':'public_data_observe','fixture':1},
+                {'op':'public_data_release','fixture':1}]
+        case['steps'].extend([*lookup,case['steps'][-1]])
         with self.assertRaisesRegex(ValueError,'fixed GET transport'):
             verification_plan.validate(plan,document(),IMPLEMENTATION)
         self.assertEqual(verification_plan.validate(plan,document(),IMPLEMENTATION,public_data=transport,
                                                    require_public_data=True),plan)
         proof=observations(plan)
         rows=proof['cases'][0]['responses']
-        for row in rows[-3:]:
-            row.update(count=None,box=None)
-        rows[-2]['actual']={'matched':False,'requests':['http://127.0.0.1:8080/public/statu']}
-        rows[-1]['error']='Held public data request was not observed'
+        for index in (-5,-3,-2):
+            rows[index].update(count=None,box=None)
+        rows[-3]['actual']={'matched':False,'requests':['http://127.0.0.1:8080/public/statu']}
+        rows[-2]['error']='Held public data request was not observed'
         result=verification_plan.evaluate(plan,proof)[0]
         self.assertFalse(result['passed'])
-        self.assertEqual(result['mismatch_steps'],[len(rows)-1])
+        self.assertEqual(result['mismatch_steps'],[len(rows)-2])
         missing_release=copy.deepcopy(plan)
-        missing_release['cases'][0]['steps'].pop()
+        missing_release['cases'][0]['steps'].pop(-2)
         with self.assertRaisesRegex(ValueError,'held response released'):
             verification_plan.validate(missing_release,document(),IMPLEMENTATION,public_data=transport)
+        with self.assertRaisesRegex(ValueError,'screen after observing'):
+            browser_plan.validate_public_data(lookup,transport,require_screen=True)
+        self.assertTrue(browser_plan.validate_public_data(lookup,transport))
+        with self.assertRaisesRegex(ValueError,'after registering'):
+            browser_plan.validate_public_data([lookup[0],*lookup[2:],case['steps'][-1]],transport,require_screen=True)
 
     def test_storage_readback_requires_an_approved_unique_query_control(self):
         description = 'A search field labelled Search records. Searching returns only records that contain the query text.'
@@ -486,6 +492,76 @@ class BrowserPlanTests(unittest.TestCase):
         self.assertFalse(result['passed'])
         self.assertEqual(result['mismatch_steps'],[1])
         self.assertEqual(result['incomplete_steps'],[])
+
+    def test_observation_fixtures_encode_empty_and_documented_error_responses(self):
+        lookup=model_proposal(PLAN['cases'][0])
+        lookup['procedures'][1]['observation']=None
+        query={'country':'JPN','indicator':'SP.DYN.LE00.IN','year':'2015'}
+        for outcome,status,body,label in (({'sample_value':None},200,{'observations':[]},'No observations'),
+                                          ({'error_status':502},502,{'error':'invalid_or_unavailable_upstream'},'Unavailable')):
+            fixture={'source_step':2,'query':query,'screen_text':[label],**outcome}
+            bound=browser_model.bind_required_public_data({**lookup,'required_public_data':fixture},True,{2})
+            steps=browser_model.expand_observations(bound)['procedures'][1]['steps']
+            self.assertEqual(steps[0]['status'],status)
+            self.assertEqual(json.loads(steps[0]['body']),body)
+            self.assertEqual(steps[-2]['op'],'public_data_observe')
+            self.assertEqual(steps[-1]['target']['value'],label)
+        lookup['procedures'][1]['steps'].append({'op':'reload'})
+        with self.assertRaisesRegex(ValueError,'before reloading'):
+            browser_model.bind_required_public_data({**lookup,'required_public_data':fixture},True,{2})
+        self.assertTrue(browser_obligations.explicitly_empty_lookup(['Submit a query that returns no records']))
+        self.assertFalse(browser_obligations.explicitly_empty_lookup(['Reject an empty search field']))
+        self.assertFalse(browser_obligations.explicitly_empty_lookup(['Query returns zero as the recorded value']))
+        description='항만청 데이터를 조회한다. 오류에는 읽기 실패를 표시한다.'
+        self.assertEqual(browser_obligations.public_result_literal('항만청 (Port Authority)','출처가 표시된다',description),'항만청')
+        self.assertEqual(browser_obligations.public_result_literal('읽기 실패가 표시된다','읽기 실패가 표시된다',description),'읽기 실패')
+        self.assertEqual(browser_obligations.public_result_literal('다시 시도','읽기 실패가 표시된다',description),'다시 시도')
+        lookup=model_proposal(PLAN['cases'][0])
+        lookup['procedures'][1]['observation']=None
+        sentence='읽기 실패가 표시된다'
+        lookup['procedures'][1]['steps'].append({'op':'expect','property':'visible','value':True,
+                                                'target':{'by':'text','value':sentence}})
+        proposal={**lookup,'required_public_data':{**fixture,'screen_text':[sentence]}}
+        bound=browser_model.bind_required_public_data(proposal,True,{2},approved_expected=sentence,description=description)
+        steps=browser_model.expand_observations(bound)['procedures'][1]['steps']
+        self.assertEqual([step['target']['value'] for step in steps[-3::2]],['읽기 실패','읽기 실패'])
+
+    def test_secondary_lookup_is_required_when_review_finds_response_dependency(self):
+        transport={'method':'GET','path':'/public/tides','query':{'port':'name'},'requirement_ids':['REQ-001']}
+        proposed={case['id']:model_proposal(case) for case in PLAN['cases']}
+        attempted=[]
+
+        def respond(prompt,payload,*,schema):
+            case_id=payload['scenario_id']
+            if 'case' in payload:
+                result=review(next(case for case in PLAN['cases'] if case['id']==case_id))
+                for row,block in zip(result['procedures'],payload['case']['procedures']):
+                    row['checked_steps']=[step['step_index'] for step in block['steps'] if step['op']=='expect']
+                for condition in result['expected_conditions']:
+                    condition['observations']=[{'source_step':row['source_step'],'step_index':i}
+                                               for row in result['procedures'] for i in row['checked_steps']]
+                return {**result,'public_data_outcome':'local' if case_id=='REQ-001:3' else 'scripted'}
+            answer=copy.deepcopy(proposed[case_id])
+            if case_id=='REQ-001:3' or (case_id=='REQ-001:2' and not payload['previous_proposal']):
+                return {**answer,'required_public_data':None}
+            source_step,status,body,text=(2,200,'{"height":11}','11') if case_id=='REQ-001:1' else (1,502,'{}','Read failed')
+            if payload['previous_proposal']:
+                attempted.append(payload['previous_proposal']['error'])
+                self.assertEqual(len(schema['anyOf']),2)
+                self.assertEqual(schema['anyOf'][0]['properties']['required_public_data']['type'],'object')
+            block=answer['procedures'][source_step-1]
+            block['observation']=None
+            answer['required_public_data']={'source_step':source_step,'query':{'port':'west'},'status':status,
+                                            'body':body,'screen_text':[text]}
+            return answer
+
+        with patch.object(code_model,'request_json',side_effect=respond):
+            plan=browser_model.generate(document(),public_data=transport)
+        self.assertEqual(len(attempted),1)
+        self.assertIn('approved scenario',attempted[0])
+        self.assertEqual([step['status'] for step in plan['cases'][1]['steps']
+                          if step['op']=='public_data_fixture'],[502])
+        self.assertFalse(any(step['op'].startswith('public_data_') for step in plan['cases'][2]['steps']))
 
     def test_review_without_references_returns_the_missing_condition_to_the_planner(self):
         first = PLAN['cases'][0]

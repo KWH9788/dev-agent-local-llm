@@ -220,10 +220,13 @@ def concrete(case):
     return value
 
 
-def validate_public_data(steps, transport):
+def validate_public_data(steps, transport, *, require_screen=False):
     fixtures, observed, released = {}, set(), set()
-    for step in steps:
+    last_browser_action = last_response = -1
+    for index,step in enumerate(steps):
         op = step['op']
+        if op in ('click','check','uncheck','fill','select','press','reload'):
+            last_browser_action = index
         if op not in PUBLIC_DATA_ACTIONS:
             continue
         if not transport or transport.get('method') != 'GET':
@@ -234,17 +237,23 @@ def validate_public_data(steps, transport):
                 raise ValueError('Public data fixtures require unique IDs and the transport query fields')
             if step['hold'] and any(f['hold'] and i not in released for i,f in fixtures.items()):
                 raise ValueError('Public data scenarios support one outstanding held response')
-            fixtures[identifier] = step
+            fixtures[identifier] = {**step,'index':index}
         elif op == 'public_data_observe':
             if identifier not in fixtures or identifier in observed:
                 raise ValueError('Observe a registered public data fixture once')
+            if require_screen and last_browser_action <= fixtures[identifier]['index']:
+                raise ValueError('Exercise the browser lookup after registering its fixture')
             observed.add(identifier)
+            last_response = index
         else:
             if identifier not in observed or not fixtures[identifier]['hold'] or identifier in released:
                 raise ValueError('Release an observed held public data fixture once')
             released.add(identifier)
+            last_response = index
     if set(fixtures) != observed or {i for i,step in fixtures.items() if step['hold']} != released:
         raise ValueError('Every fixture must be observed and every held response released')
+    if require_screen and fixtures and not any(step['op']=='expect' for step in steps[last_response+1:]):
+        raise ValueError('Check the browser screen after observing the public data response')
     return bool(fixtures)
 
 
@@ -261,8 +270,12 @@ def validate(payload,document,allow_storage=False,public_data=None,require_publi
     for case in plan['cases']:
         requirement_id = source[case['id']]['requirement_id']
         transport = public_data if public_data and requirement_id in public_data['requirement_ids'] else None
-        if validate_public_data(case['steps'], transport):
+        if validate_public_data(case['steps'], transport, require_screen=require_public_data):
             checked_public.add(requirement_id)
+            if require_public_data and not source[case['id']].get('http_checks') and any(
+                    step['op']=='http' and step['request']['path'].split('?',1)[0]==transport['path']
+                    for step in case['steps']):
+                raise ValueError('Use the browser fixture to exercise public data instead of a separate HTTP check')
         if plan['schema_version']==5 and any(s.get('target',{}).get('bind') for s in case['steps']):
             raise ValueError('Initial button binding requires browser plan version 6')
         if plan['schema_version']==5 and any(s['op'] in PAGE_ACTIONS or 'within' in s

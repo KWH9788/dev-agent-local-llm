@@ -34,6 +34,33 @@ _SUBSTRING_QUERY = re.compile(
     r'\b(?P<action>filter|search)(?:ing)?\s+(?:shows|displays|returns)\s+only\s+'
     r'[^.!?;]+?\b(?:containing|that contain)\s+(?:the\s+)?(?:entered|query)\s+text\b', re.I,
 )
+_EXPLICIT_EMPTY_LOOKUP = re.compile(
+    r'\b(?:lookup|search|query|request)\b[^.!?\n]*\b(?:returns?|yields?)\s+(?:an?\s+empty\s+result|no\s+(?:results|records|observations))\b'
+    r'|결과가\s*없는[^.!?\n]*조회', re.IGNORECASE,
+)
+
+
+def explicitly_empty_lookup(approved_steps):
+    return len(approved_steps)==1 and bool(_EXPLICIT_EMPTY_LOOKUP.search(approved_steps[0]))
+
+
+def public_result_literal(candidate, approved_expected, requirement_description):
+    """Resolve display prose and appended aliases using literal wording in the approval."""
+    if not isinstance(candidate,str) or candidate in requirement_description:
+        return candidate
+    alias=re.fullmatch(r'([^()]+?)\s+\([^()]+\)',candidate)
+    if alias and alias[1] in requirement_description:
+        return alias[1]
+    sentence=candidate.rstrip('.。')
+    if sentence != approved_expected.strip().rstrip('.。'):
+        return candidate
+    for pattern in (r'(.+?)(?:이|가)\s+표시된다', r'(.+?)\s+is\s+(?:shown|displayed)'):
+        display=re.fullmatch(pattern,sentence,re.IGNORECASE)
+        if display:
+            literal=display[1].strip(' "“”')
+            if literal in requirement_description:
+                return literal
+    return candidate
 
 
 def storage_setup(text):

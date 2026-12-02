@@ -25,11 +25,11 @@ document.querySelector('button').onclick = async () => {
         if (!response.ok) throw new Error('HTTP failure');
         const data = await response.json();
         if (@@GUARD@@) return;
-        document.querySelector('p').textContent = data.height === undefined ? 'No observation' :
+        document.querySelector('p').textContent = data.height === undefined ? '@@EMPTY@@' :
             data.source === undefined ? data.height : `Tide: @@HEIGHT@@ m. Source: @@SOURCE@@`;
     } catch {
         if (@@GUARD@@) return;
-        document.querySelector('p').textContent = 'Read failed';
+        document.querySelector('p').textContent = '@@ERROR@@';
     }
 };
 </script>
@@ -58,11 +58,13 @@ def visible_text(value):
 
 
 class PublicDataBrowserTests(unittest.TestCase):
-    def run_probe(self, steps, *, path=PATH, guard='id !== latest', height='${data.height}', source='${data.source}'):
+    def run_probe(self, steps, *, path=PATH, guard='id !== latest', height='${data.height}', source='${data.source}',
+                  empty='No observation', error='Read failed'):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
             app_html=APP.replace('@@PATH@@',path).replace('@@GUARD@@',guard)
-            (root/'index.html').write_text(app_html.replace('@@HEIGHT@@',height).replace('@@SOURCE@@',source),encoding='utf-8')
+            app_html=app_html.replace('@@HEIGHT@@',height).replace('@@SOURCE@@',source)
+            (root/'index.html').write_text(app_html.replace('@@EMPTY@@',empty).replace('@@ERROR@@',error),encoding='utf-8')
             shutil.copy(RUNTIME/'probe-browser.py',root/'probe.py')
             shutil.copy(RUNTIME/'probe-verification.py',root/'http_probe.py')
             handler=functools.partial(SimpleHTTPRequestHandler,directory=root)
@@ -122,6 +124,19 @@ class PublicDataBrowserTests(unittest.TestCase):
         result=self.run_probe(steps)
         self.assertFalse(any(row['error'] for row in result['responses']))
         self.assertEqual(result['console_errors'],[])
+
+    def test_distinguishes_empty_and_failed_lookups_with_the_same_query(self):
+        for status, expected, incorrect in ((200,'No observation','Read failed'), (502,'Read failed','No observation')):
+            with self.subTest(status=status):
+                steps=[fixture(1,'east','{}',status=status),*click('east'),operation('observe',1),visible_text(expected)]
+                normal=self.run_probe(steps)
+                swapped=self.run_probe(steps,empty='Read failed',error='No observation')
+                self.assertTrue(normal['responses'][-2]['actual']['matched'])
+                self.assertTrue(normal['responses'][-1]['actual'])
+                self.assertTrue(swapped['responses'][-2]['actual']['matched'])
+                self.assertFalse(swapped['responses'][-1]['actual'],incorrect)
+                self.assertEqual(swapped['responses'][-1]['error'],'Observation timeout: visible')
+                self.assertEqual(swapped['console_errors'],[])
 
 
 if __name__ == '__main__':
