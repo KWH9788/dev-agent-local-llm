@@ -7,6 +7,7 @@ from unittest.mock import patch
 from uuid import UUID, uuid4
 
 from fastapi import BackgroundTasks, HTTPException
+from psycopg.types.json import Jsonb
 from pydantic import ValidationError
 
 from dev_agent.features.generation import code_model
@@ -76,6 +77,53 @@ class VerificationTests(unittest.TestCase):
     def denied(self, operation):
         with self.assertRaises((HTTPException, ValueError)):
             operation()
+
+    def test_operator_revision_rechecks_the_fixed_plan_and_preserves_exhausted_history(self):
+        self.reserve()
+        token, manifest = self.prepare()
+        failing = self.evidence(token, manifest, True)
+        with interview.connection() as db:
+            db.execute("""INSERT INTO verification_issue (document_id,scenario_id,attempts,report)
+                VALUES (%s,%s,3,%s)""", (self.document["id"], PLAN["cases"][1]["id"], Jsonb({})))
+        self.assertEqual(verification.finish(self.session_id, token, failing)["status"], "held")
+        prior = verification.detail(self.project, self.generation, self.session_id)
+        source = generation.get_generation(self.project, self.generation)
+
+        request = verification.OperatorRevisionInput(request_id=uuid4(), note="Reviewed the handler response",
+                                                     changes={"app.py": FIXED_FILES["app.py"]})
+        register = verification.register_operator_revision
+        self.denied(lambda: register(self.session_id, uuid4(), request))
+        self.denied(lambda: register(self.session_id, self.generation,
+                                     request.model_copy(update={"changes": {"app.py": FILES["app.py"]}})))
+        self.denied(lambda: register(self.session_id, self.generation,
+                                     request.model_copy(update={"changes": {"../extra.py": "pass"}})))
+        queued = register(self.session_id, self.generation, request)
+        self.assertEqual(queued["status"], "queued")
+        self.assertEqual(queued["plan_sha256"], manifest["plan_sha256"])
+        self.assertEqual(queued["operator_revision"]["source_session_id"], str(self.session_id))
+        self.assertEqual(register(self.session_id, self.generation, request), queued)
+        self.denied(lambda: register(self.session_id, self.generation,
+                                     request.model_copy(update={"note": "Conflicting request"})))
+
+        new_id = request.request_id
+        new_token = UUID(verification.claim(new_id)["token"])
+        with patch.object(verification_model, "generate", side_effect=AssertionError("Fixed plan already exists")):
+            candidate = verification.prepare(new_id, new_token)
+        self.assertEqual(candidate["generation"]["parent_generation_id"], self.generation)
+        self.assertEqual(candidate["generation"]["document"], source["document"])
+        self.assertEqual(candidate["generation"]["model"], "operator")
+        self.assertEqual(candidate["plan"], manifest["plan"])
+        self.denied(lambda: verification.finish(new_id, new_token, failing))
+        self.assertEqual(verification.finish(new_id, new_token, self.evidence(new_token, candidate))["status"], "passed")
+        self.assertEqual(generation.get_generation(self.project, self.generation), source)
+        old = verification.detail(self.project, self.generation, self.session_id)
+        for key in ("status", "error", "attempts", "repairs"):
+            self.assertEqual(old[key], prior[key])
+        with interview.connection() as db:
+            issue = db.execute("SELECT attempts,resolved FROM verification_issue WHERE document_id=%s",
+                               (self.document["id"],)).fetchone()
+            self.assertEqual(issue, {"attempts": 3, "resolved": True})
+        self.denied(lambda: register(self.session_id, self.generation, request.model_copy(update={"request_id": uuid4()})))
 
     def test_real_failure_report_repair_new_version_and_unchanged_test_reverification(self):
         self.reserve()

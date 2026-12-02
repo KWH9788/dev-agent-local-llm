@@ -15,6 +15,20 @@ bash scripts/runtime/verification-worker.sh "$PWD/workspace/verification"
 bash scripts/runtime/run-queued-verification.sh SESSION_UUID /absolute/path/new-verification-directory
 ```
 
+## 보류된 생성본에 운영자 수정 등록
+
+신뢰된 Compose 운영 환경에서 수정한 파일 전체 내용과 변경 근거를 JSON으로 준비한다. `request_id`는 새 UUID, `note`는 검토 근거, `changes`는 파일 경로와 내용의 매핑이다. 정적 앱의 공통 호스트는 제품이 제공한다.
+
+```bash
+docker compose --env-file .env -f infra/compose/compose.yaml exec -T backend \
+  python -m dev_agent.features.verification.service operator-revision HELD_SESSION_UUID CURRENT_GENERATION_UUID \
+  < /absolute/path/reviewed-changes.json
+```
+
+일반 독립 검증이 실제 실행 실패와 고정 계획을 남기고 보류된 경우에 등록할 수 있다. 현재 승인본의 최신 생성본을 지정한다. 명령은 원본에 연결된 새 코드 버전과 같은 계획의 검증 예약을 함께 저장한다. 같은 요청 ID와 내용으로 재조회할 수 있다. 실패 기록, 자동 수정 횟수와 기존 계획 해시는 보존한다.
+
+기존 작업자가 새 버전의 생성 테스트와 독립 검사를 실행한다. 새 검증 기록에서 원본 검증과 검토 근거를 조회할 수 있다. 제품의 직접 확인과 납품 승인 절차는 새 버전에 적용한다.
+
 ## 입력과 HTTP 판정
 
 UI 생성본은 검사 계획 전에 같은 코드·전체 파일 해시의 격리 앱에서 역할·컨트롤 라벨·버튼 표시명·이름 있는 영역 표지와 초기 화면의 목록·선택 목록·표·그리드·대화상자 개수를 수집한다. 이 기술 인터페이스를 검사 작성·내용 검토에 제공하며 입력값·출력 본문·소스·생성 테스트는 제공하지 않는다. 기대값과 업무 규칙은 승인본만 기준으로 한다. 수집에서 빠진 요소 때문에 승인 조건을 생략할 수 없다. 계획 제안·검토·인터페이스 출처는 실행 기록의 계획 추적에서 확인한다. 실패한 계획은 보류하며 앱 수정 횟수에 섞지 않는다.
@@ -35,7 +49,7 @@ HTTP 대상은 127.0.0.1:8080으로 고정하며 리다이렉트를 따르지 �
 
 implementation.interface가 browser-static/browser-ui인 생성본은 승인 문서에서 별도의 UI 계획을 만든다. 기존 HTTP 형식1~4·해시는 보존하며 HTTP 앱에 UI 계획을 재사용하거나 UI 앱을 HTTP 통과만으로 이행 처리하지 않는다. 구현자의 소스·생성 테스트·정답 fixture는 검사 모델과 내용 검토자에게 전달하지 않는다.
 
-새 browser-static 생성 테스트는 공통 호스트의 `static_test_server()`로 진입 문서와 참조 자산의 실제 HTTP 응답을 검사한다. 이 서버는 앱과 동일한 요청 처리기를 사용한다. 기존 생성본의 테스트 파일과 해시는 그대로 실행한다.
+새 browser-static 생성 테스트는 공통 호스트의 `static_test_server()`로 진입 문서와 참조 자산의 실제 HTTP 응답을 검사한다. 이 서버는 앱과 동일한 요청 처리기를 사용한다. HTML·CSS·JavaScript 응답 유형은 각각 `text/html`, `text/css`, `text/javascript`이며 UTF-8을 사용한다. 기존 생성본의 테스트 파일과 해시는 그대로 실행한다.
 
 시나리오별 별도 모델 호출은 역할·라벨·표시 텍스트의 exact 대상, 클릭·입력·선택·키 입력, text/value/visible/enabled/checked/count 관측을 작성한다. 각 승인 절차는 실제 expect 또는 http 관측에 연결한다. 별도의 승인본·계획 내용 검토가 복합 조건·잘못된 기대값·누락을 확인하고 한 번 보완 후에도 부적절하면 보류한다. 기술적 계획 작성은 시스템의 책임이며 사용자에게 선택자·검사 JSON을 요구하지 않는다. 모호하거나 지원 외인 시나리오를 추측해 통과시키지 않는다.
 
