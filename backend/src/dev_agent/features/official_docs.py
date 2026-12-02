@@ -13,6 +13,7 @@ BASE = "https://api.worldbank.org/v2/ko"
 GUIDE = "https://datahelpdesk.worldbank.org/knowledgebase/articles/898581-api-basic-call-structures"
 TERMS = "https://data.worldbank.org/summary-terms-of-use"
 INDICATORS = ("SP.POP.TOTL", "SP.DYN.LE00.IN")
+GENERATION_CACHE_LIMIT = 256 * 1024
 
 
 def read_rows(url):
@@ -96,6 +97,35 @@ def verify_handoff(snapshot, document, received):
         raise ValueError("Received references differ from the approved snapshot and source cache")
     return {"document_id": expected["document_id"], "version": expected["version"],
             "verified_requirements": len(expected["references"])}
+
+
+def generation_context(path, document):
+    """Build generation input from the local, operator-selected source snapshot."""
+    with path.open("rb") as stream:
+        raw = stream.read(GENERATION_CACHE_LIMIT + 1)
+    if len(raw) > GENERATION_CACHE_LIMIT:
+        raise ValueError("Official document snapshot is too large")
+    snapshot = json.loads(raw)
+    if (snapshot["api_version"] != "v2" or not isinstance(snapshot["documents"], list)
+            or not snapshot["documents"]):
+        raise ValueError("Unsupported official document snapshot")
+    if datetime.fromisoformat(snapshot["retrieved_at"]).utcoffset() is None:
+        raise ValueError("Official document retrieval time needs a timezone")
+    references = handoff(snapshot, document)
+    context = {"official_documents": references}
+    matched = [item["requirement_id"] for item in references["references"] if item["documents"]]
+    if matched:
+        context["public_data_transport"] = {
+            "requirement_ids": matched,
+            "method": "GET",
+            "path": "/_dev_agent/public-data/world-bank/observations",
+            "query": {"country": "uppercase three-letter country code",
+                      "indicator": "World Bank indicator code from the reference",
+                      "year": "four-digit year"},
+            "response": {"observations": "empty array or one object with country, indicator, year and numeric value"},
+            "errors": {"400": "invalid query", "502": "invalid or unavailable upstream", "504": "upstream timeout"},
+        }
+    return context
 
 
 def main():
