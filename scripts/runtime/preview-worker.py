@@ -12,6 +12,7 @@ import sys
 import threading
 import time
 from uuid import UUID, uuid4
+from world_bank_preview import PATH as WORLD_BANK_PATH
 
 ROOT=Path(__file__).resolve().parents[2]
 PYTHON='python:3.12-slim-bookworm@sha256:34386ef0cb081344d7ec1c103ba398e6e9f64e9ab3a1509accc92a4e24a07258'
@@ -38,24 +39,30 @@ def settings():
     if path.exists():
         for line in path.read_text().splitlines():
             key,sep,value=line.partition('=')
-            if sep and key in ('BIND_ADDRESS','PREVIEW_PORT'):
+            if sep and key in ('BIND_ADDRESS','PREVIEW_PORT','PREVIEW_WORLD_BANK_GENERATION'):
                 values[key]=value.strip().strip('\"\'')
     bind=os.environ.get('BIND_ADDRESS',values.get('BIND_ADDRESS','127.0.0.1'))
     ipaddress.ip_address(bind)
     port=int(os.environ.get('PREVIEW_PORT',values.get('PREVIEW_PORT','8089')))
     if not 1024<=port<=65535:
         raise ValueError('Invalid PREVIEW_PORT')
-    return bind,port
+    world_bank=os.environ.get('PREVIEW_WORLD_BANK_GENERATION',values.get('PREVIEW_WORLD_BANK_GENERATION',''))
+    return bind,port,str(UUID(world_bank)) if world_bank else None
 
 
-def serve(identifier, output, bind, port):
+def serve(identifier, output, bind, port, world_bank_generation=None):
     artifact=cli('claim',identifier)
     if not artifact:
         return
     token=artifact['preview']['token']
     storage=(artifact.get('implementation') or {}).get('storage')=='localStorage'
+    world_bank=world_bank_generation is not None and str(artifact['id'])==world_bank_generation
     hostname=f'preview-{uuid4().hex}.localhost' if storage else None
-    expected_host=f'{hostname}:{port}' if hostname else None
+    expected_hosts=()
+    if hostname:
+        expected_hosts=(f'{hostname}:{port}',)
+    elif world_bank:
+        expected_hosts=(f'127.0.0.1:{port}',f'localhost:{port}')
     app=observer=None
     server=None
     active=threading.Event()
@@ -104,7 +111,7 @@ def serve(identifier, output, bind, port):
             def do_request(self):
                 nonlocal pending_observations
                 host=self.headers.get('Host','').lower()
-                if (expected_host and host!=expected_host) or (not expected_host and re.fullmatch(
+                if (expected_hosts and host not in expected_hosts) or (not expected_hosts and re.fullmatch(
                         r'preview-[0-9a-f]{32}\.localhost',host.split(':',1)[0].rstrip('.'))):
                     self.send_error(421)
                     return
@@ -125,8 +132,25 @@ def serve(identifier, output, bind, port):
                             or not 0<=length<=65536 or self.headers.get('Transfer-Encoding')):
                         self.send_error(400)
                         return
-                    value=request(self.command,path,self.rfile.read(length),dict(self.headers))
-                    raw=base64.b64decode(value['body'])
+                    route, _, query=path.partition('?')
+                    observation=route==WORLD_BANK_PATH
+                    if observation:
+                        if not world_bank:
+                            self.send_error(404)
+                            return
+                        if self.command!='GET' or length:
+                            self.send_error(405)
+                            return
+                        try:
+                            status, payload=json.loads(run(
+                                [sys.executable, str(ROOT/'scripts/runtime/world_bank_preview.py')], query, timeout=8))
+                        except subprocess.TimeoutExpired:
+                            status, payload=504, {'error':'upstream_timeout'}
+                        value={'status':status,'content_type':'application/json'}
+                        raw=json.dumps(payload).encode()
+                    else:
+                        value=request(self.command,path,self.rfile.read(length),dict(self.headers))
+                        raw=base64.b64decode(value['body'])
                     if any(c in value['content_type'] for c in ('\r','\n')):
                         raise ValueError('Invalid content type')
                     self.send_response(value['status'])
@@ -144,8 +168,9 @@ def serve(identifier, output, bind, port):
                     self.end_headers()
                     if self.command!='HEAD':
                         self.wfile.write(raw)
-                    with observation_lock:
-                        pending_observations += 1
+                    if not observation:
+                        with observation_lock:
+                            pending_observations += 1
                 except (OSError,ValueError,subprocess.SubprocessError):
                     self.send_error(502,'Preview request failed')
                 finally:
@@ -154,7 +179,7 @@ def serve(identifier, output, bind, port):
             def log_message(self,*args):
                 pass
 
-        server=ThreadingHTTPServer(('127.0.0.1' if storage else bind,port),Handler)
+        server=ThreadingHTTPServer(('127.0.0.1' if storage or world_bank else bind,port),Handler)
         server.daemon_threads=True
         active.set()
         thread=threading.Thread(target=server.serve_forever,daemon=True)
@@ -183,7 +208,7 @@ def serve(identifier, output, bind, port):
 def main():
     os.chdir(ROOT)
     os.umask(0o077)
-    bind,port=settings()
+    bind,port,world_bank_generation=settings()
     output=Path(sys.argv[1]).resolve()
     output.mkdir(parents=True,exist_ok=True)
     signal.signal(signal.SIGTERM,lambda *_:stop.set())
@@ -192,17 +217,17 @@ def main():
     os.environ['DEV_AGENT_COMMAND_CHANNEL']=channel
     try:
         run(COMMAND+['--start',channel])
-        work(output,bind,port)
+        work(output,bind,port,world_bank_generation)
     finally:
         subprocess.run(COMMAND+['--stop',channel],input=b'',stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=5)
 
 
-def work(output,bind,port):
+def work(output,bind,port,world_bank_generation):
     while not stop.is_set():
         identifier=cli('next')
         if identifier:
             UUID(identifier)
-            serve(identifier,output/identifier,bind,port)
+            serve(identifier,output/identifier,bind,port,world_bank_generation)
 
 
 if __name__=='__main__':

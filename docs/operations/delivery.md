@@ -23,7 +23,13 @@ Linux Docker 호스트에서 `bash scripts/runtime/start-development.sh`를 시�
 
 저장 미리보기는 개발 호스트의 `127.0.0.1:PREVIEW_PORT`에서만 연다. 원격 DGX 사용 시 브라우저를 여는 PC에서 같은 포트를 SSH로 전달한다. 기본 포트의 예는 `ssh -N -L 8089:127.0.0.1:8089 <개발호스트>`다. 제품의 새 탭 링크를 열면 Chromium이 `.localhost` 주소를 전달한 로컬 포트로 연결한다. [RFC 6761의 localhost 동작](https://www.rfc-editor.org/rfc/rfc6761.html#section-6.3)
 
-외부 API·WebSocket은 미지원이다. 자산의 동시 전달은 4개이며 슬롯을 최대 8초 기다린다. 요청 수나 페이지 표시만으로 직접 확인 완료를 자동 생성하지 않는다.
+자산의 동시 전달은 4개이며 슬롯을 최대 8초 기다린다. 요청 수나 페이지 표시만으로 직접 확인 완료를 자동 생성하지 않는다.
+
+외부 공개 데이터 통신은 세계은행 Indicators API v2 WDI 관측값 조회를 지원한다. 개발자는 `.env`의 `PREVIEW_WORLD_BANK_GENERATION`에 현재 승인본의 생성 UUID를 지정하고 개발 세션을 시작한다. 해당 생성본의 미리보기는 개발 호스트의 loopback에서 열린다. 원격 브라우저를 쓰면 개발 화면 포트와 미리보기 포트를 함께 전달하고 개발 화면을 로컬 주소로 연다.
+
+미리보기 브라우저는 `GET /_dev_agent/public-data/world-bank/observations`에 대문자 세 글자 국가 코드 `country`, 지표 코드 `indicator`, 네 자리 연도 `year`를 전달한다. HTTP 200 응답의 `observations`에는 `country`, `indicator`, `year`, `value`를 가진 관측값 하나 또는 빈 배열이 들어간다. 입력 오류는 400, 공급자 응답 오류는 502, 시간 초과는 504다. 게이트웨이는 고정 HTTPS 목적지에 이 세 값만 보내며 전체 호출을 8초, 상류 본문을 128 KiB로 제한한다. 화면에 데이터를 표시할 때 [세계은행 이용 조건](https://data.worldbank.org/summary-terms-of-use)에 맞게 출처를 표시한다.
+
+이 통신 경로의 사용 범위는 개발 미리보기다. 생성 파일 실행기와 독립 브라우저 검사에 외부 API를 연결하는 작업은 대기 중이다.
 
 UI를 열 수 있다는 사실과 요구사항별 독립 UI 자동 검사 통과는 다르다. 새 UI 생성본은 승인본 기반 형식6의 브라우저 계획으로 검사하며 기존 형식5도 읽는다. 수정본은 같은 검사 기준으로 재검증한다. 관측 화면·콘솔 오류·실제 상태와 코드·검사 해시를 기록하며 ZIP에도 포함한다. 미지원 시나리오를 HTTP 검사로 통과 처리하지 않는다. 독립 검사·사용자 확인이 빠진 UI 앱은 납품 ZIP 완료 조건을 충족하지 못한다.
 
