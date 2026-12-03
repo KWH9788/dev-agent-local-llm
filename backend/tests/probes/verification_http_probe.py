@@ -77,6 +77,12 @@ if phase == "serve":
                 if payload['implementation'].get('interface')=='browser-static':
                     from tests.fixtures.browser_fixture import files as ui_files
                     files={name:text for name,text in ui_files().items() if name!='app.py'}
+                    script = 'static/js/main.js'
+                    if script not in payload['files']:
+                        defect, = payload['defects']
+                        assert defect['kind']=='execution' and defect['stage']=='build'
+                        assert f"missing local script '/{script}'" in defect['actual']
+                        files = {script: files[script]}
                     result={'changes':{name:text.splitlines() for name,text in files.items()}}
                     data=json.dumps({'model':code_model.MODEL,'choices':[{'finish_reason':'stop','message':{'content':json.dumps(result)}}]}).encode()
                     self.send_response(200);self.send_header('Content-Type','application/json');self.end_headers();self.wfile.write(data)

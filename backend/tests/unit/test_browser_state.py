@@ -20,7 +20,7 @@ from tests.fixtures.browser_fixture import PLAN,IMPLEMENTATION,content,files,mod
 from tests.unit.test_browser import observations
 
 
-def seed(broken=True, title='Synthetic UI verifier state'):
+def seed(broken=True, title='Synthetic UI verifier state', *, missing_script=False):
     project=interview.create_project(interview.ProjectInput(request_id=uuid4(),title=title))['id']
     with patch.object(model,'generate',return_value='Synthetic approval interview'):
         interview.send_turn(project,interview.TurnInput(request_id=uuid4(),content='UI fixture requirements'))
@@ -29,7 +29,10 @@ def seed(broken=True, title='Synthetic UI verifier state'):
     requirements.approve_draft(project,doc['id'],requirements.ApprovalInput(version=1,confirmed=True))
     identifier=uuid4()
     generation.start(project,generation.GenerateInput(request_id=identifier,document_id=doc['id'],version=1),BackgroundTasks())
-    with patch.object(code_model,'generate_artifact',return_value=(files(broken),IMPLEMENTATION)):
+    assets = files(broken)
+    if missing_script:
+        del assets['static/js/main.js']
+    with patch.object(code_model,'generate_artifact',return_value=(assets,IMPLEMENTATION)):
         generation.generate_in_background(identifier)
     return project,identifier,doc
 

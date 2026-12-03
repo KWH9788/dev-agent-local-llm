@@ -97,6 +97,9 @@ docker run --rm --init --network none --user "$(id -u):$(id -g)" --cap-drop ALL 
   --security-opt no-new-privileges --shm-size 256m -e HOME=/tmp -v "$PWD:/source:ro" \
   dev-agent-browser:1.56.0 /source/tests/e2e/verification/test_public_data_browser.py
 phase browser-pipeline-preview
+"${compose[@]}" exec -T backend python tests/probes/browser_http_probe.py http://frontend seed-missing-script > "$scratch/browser-missing-script.json"
+wait_probe "${compose[@]}" exec -T backend python tests/probes/browser_http_probe.py http://frontend missing-script < "$scratch/browser-missing-script.json"
+cat "$scratch/probe.log"
 "${compose[@]}" exec -T backend python tests/probes/browser_http_probe.py http://frontend seed > "$scratch/browser.json"
 wait_probe "${compose[@]}" exec -T backend python tests/probes/browser_http_probe.py http://frontend read < "$scratch/browser.json"
 python3 tests/e2e/delivery/browser_delivery.py "$scratch/browser.json"

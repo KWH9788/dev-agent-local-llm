@@ -1,4 +1,5 @@
 """Compile, start and test generated Python code inside its restricted container."""
+import json
 import os
 import signal
 import socket
@@ -7,10 +8,21 @@ import sys
 import time
 from pathlib import Path
 
+from artifacts import missing_local_scripts
+
 if os.geteuid() == 0:
     raise SystemExit("Generated code must run as a non-root user")
 phase = sys.argv[1]
 if phase == "build":
+    metadata = json.loads(Path("metadata.json").read_text(encoding="utf-8"))
+    if (metadata["implementation"] or {}).get("interface") == "browser-static":
+        files = {name: Path(name).read_text(encoding="utf-8") if name.endswith(".html") else ""
+                 for name in metadata["sha256"]}
+        missing = missing_local_scripts(files)
+        for name, line, src, asset in missing:
+            print(f"{name}:{line}: missing local script {src[:200]!r} (expected {asset[:210]!r})", file=sys.stderr)
+        if missing:
+            sys.exit(1)
     for name in ("app.py", "test_app.py"):
         compile(Path(name).read_text(encoding="utf-8"), name, "exec")
     try:
