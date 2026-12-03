@@ -24,8 +24,11 @@ class AssetTests(unittest.TestCase):
                 'test_app.py': ['from app import static_test_server'],
                 'README.md': ['Browser temperature converter'],
                 'static/index.html': ['<input type="number" aria-label="Celsius">'],
-                'static/convert.js': ['const fahrenheit = celsius => celsius * 1.8 + 32;'],
             },
+            'static_assets': [
+                {'path': 'static/scripts/convert.js', 'lines': ['const fahrenheit = celsius => celsius * 1.8 + 32;']},
+                {'path': 'static/styles/main.css', 'lines': ['input { max-width: 10em; }']},
+            ],
         }
         duplicate = {**response, 'files': {**response['files'], 'app.py': ['raise RuntimeError()']}}
         for context in (None, {'official_documents': []}):
@@ -36,9 +39,36 @@ class AssetTests(unittest.TestCase):
                 self.assertIn('browser-static | python-3.12-stdlib | test_app.py, README.md, static/index.html | app.py', prompt)
                 self.assertIn('http-api | python-3.12-stdlib | app.py, test_app.py, README.md | 없음', prompt)
                 self.assertEqual(files['app.py'], code_model.static_host_source())
-                self.assertEqual(set(files), set(response['files']) | {'app.py'})
+                schema = client.call_args.kwargs['schema']
+                by_interface = {
+                    (props['interface']['const'], props['runtime']['const']): variant['properties']
+                    for variant in schema['anyOf'] if 'implementation' in variant['properties']
+                    for props in [variant['properties']['implementation']['properties']]
+                }
+                static = by_interface['browser-static', 'python-3.12-stdlib']
+                self.assertFalse(static['files']['additionalProperties'])
+                self.assertNotIn('app.py', static['files']['properties'])
+                for interface in ('browser-ui', 'http-api'):
+                    self.assertIn('app.py', by_interface[interface, 'python-3.12-stdlib']['files']['required'])
+                self.assertEqual(files['static/scripts/convert.js'], response['static_assets'][0]['lines'][0] + '\n')
+                self.assertEqual(set(files), set(response['files']) | {'app.py', 'static/scripts/convert.js',
+                                                                      'static/styles/main.css'})
                 with self.assertRaisesRegex(model.ModelError, 'invalid_generated_files'):
                     code_model.generate_artifact(document, official_api_context=context)
+
+    def test_generation_rejects_assets_that_are_invalid_or_collide_with_files(self):
+        response = {
+            'implementation': {'runtime': 'python-3.12-stdlib', 'interface': 'browser-static',
+                               'reason': 'Browser-only calculation'},
+            'files': {'test_app.py': ['import unittest'], 'README.md': ['Run the application'],
+                      'static/index.html': ['<h1>Calculator</h1>']},
+        }
+        for paths in (['app.py'], ['static/index.html'], ['static/../main.js'],
+                      ['static/main.js', 'static/main.js']):
+            with self.subTest(paths=paths), self.assertRaisesRegex(model.ModelError, 'invalid_generated_files'):
+                code_model.validate_artifact({
+                    **response, 'static_assets': [{'path': path, 'lines': ['source']} for path in paths],
+                })
 
     def test_new_browser_generation_requires_explicit_storage_choice(self):
         files = self.files()
