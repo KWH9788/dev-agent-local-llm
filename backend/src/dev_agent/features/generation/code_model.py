@@ -36,12 +36,12 @@ files의 값은 소스의 줄 배열이다. 각 배열 항목은 한 줄이며 �
 요구사항과 정상·예외·권한 시나리오를 변경하거나 생략하지 않는다. 실현할 수 없으면
 {"error":"이유"}만 출력한다. 확정하지 않은 업무 규칙을 만들어 내지 않는다.
 JSON 객체 하나만 출력한다. implementation에는 선택한 runtime, interface, reason을 기록하고,
-브라우저 앱은 아래 규칙에 따라 storage도 기록한다. files에는 모델이 작성할 파일의 경로와 줄 배열을 넣는다.
+브라우저 앱은 아래 규칙에 따라 storage도 기록한다. 생성 응답의 files에는 표의 필수 파일만 넣는다.
 앱은 python app.py 또는 node app.mjs, 테스트는 python -m unittest test_app 또는
 node --test test_app.mjs로 실행된다.
-UI가 승인 범위에 있으면 static/index.html과 필요한 static/ 아래의 HTML·CSS·JS 자산을 작성한다.
-이 경우 files 객체에 "static/index.html":["HTML 줄"], "static/main.css":["CSS 줄"],
-"static/main.js":["JS 줄"]처럼 각 경로를 키로 추가한다. 참조한 파일을 빠뜨리지 않는다.
+UI가 승인 범위에 있으면 files에 "static/index.html":["HTML 줄"]을 작성한다.
+추가 HTML·CSS·JS 자산은 최상위 static_assets 배열에 {"path":"static/main.js","lines":["JS 줄"]}처럼 넣는다.
+추가 자산이 없으면 static_assets는 생략할 수 있다. 참조한 파일을 빠뜨리지 않는다.
 화면은 실제 승인 기능·이벤트·상태·초기화·입력 예외를 구현하며 정적인 모양만 만들지 않는다.
 승인 문서가 명시한 화면 언어·표시명·버튼 이름을 임의로 번역하거나 바꾸지 않는다.
 입력·출력에는 승인된 의미의 접근 가능한 이름을 제공하고 입력 label을 실제 컨트롤에 연결한다.
@@ -146,11 +146,20 @@ def validate_artifact(payload):
     try:
         if set(payload) == {"error"} and isinstance(payload["error"], str):
             raise model.ModelError("unsupported_requirements")
-        if set(payload) not in ({"files"}, {"files", "implementation"}):
+        if "files" not in payload or set(payload) - {"files", "implementation", "static_assets"}:
             raise ValueError()
         files = payload["files"]
-        if isinstance(files,dict):
-            files={name:source_text(value) for name,value in files.items()}
+        assets = payload.get("static_assets", [])
+        if not isinstance(files, dict) or not isinstance(assets, list) or len(assets) > 20:
+            raise ValueError()
+        files = {name: source_text(value) for name, value in files.items()}
+        for asset in assets:
+            if not isinstance(asset, dict) or set(asset) != {"path", "lines"}:
+                raise ValueError()
+            path = asset["path"]
+            if not artifacts.static_path(path) or path in files or not isinstance(asset["lines"], list):
+                raise ValueError()
+            files[path] = source_text(asset["lines"])
         implementation = payload.get("implementation")
         if isinstance(implementation,dict) and implementation.get('interface')=='browser-static':
             if not isinstance(files,dict) or 'app.py' in files:
@@ -201,6 +210,20 @@ def generate_artifact(document, *, official_api_context=None):
 
 
 def artifact_schema(runtime=None, interface=None):
+    # The pinned decoder rejects escaped source characters when maxLength is set.
+    # Artifact validation still enforces the assembled file and byte limits.
+    source = {'type': 'array', 'minItems': 1, 'maxItems': 4000,
+              'items': {'type': 'string'}}
+    asset = {
+        'type': 'object',
+        'properties': {
+            'path': {'type': 'string',
+                     'pattern': r'^static/(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*\.(?:html|css|js)$'},
+            'lines': source,
+        },
+        'required': ['path', 'lines'],
+        'additionalProperties': False,
+    }
     variants=[]
     for name,settings in artifacts.RUNTIMES.items():
         if runtime and name!=runtime:
@@ -212,8 +235,7 @@ def artifact_schema(runtime=None, interface=None):
                 continue
             required=sorted((settings['files']-({'app.py'} if kind=='browser-static' else set()))
                             | ({'static/index.html'} if kind!='http-api' else set()))
-            source={'type':'array','minItems':1,'maxItems':4000,
-                    'items':{'type':'string','maxLength':50000}}
+            max_assets = 23 - len(required) - int(kind == 'browser-static')
             properties={
                 'runtime':{'type':'string','const':name},'interface':{'type':'string','const':kind},
                 'reason':{'type':'string','minLength':1,'maxLength':4000}}
@@ -223,7 +245,8 @@ def artifact_schema(runtime=None, interface=None):
                 'implementation':{'type':'object','properties':properties,
                     'required':list(properties),'additionalProperties':False},
                 'files':{'type':'object','properties':{key:source for key in required},
-                    'required':required,'additionalProperties':source,'maxProperties':23}},
+                    'required':required,'additionalProperties':False},
+                'static_assets':{'type':'array','items':asset,'maxItems':max_assets}},
                 'required':['implementation','files'],'additionalProperties':False})
     variants.append({'type':'object','properties':{'error':{'type':'string','minLength':1}},
                      'required':['error'],'additionalProperties':False})
@@ -242,7 +265,8 @@ submit 처리에서 승인된 유효성 검사를 수행한다. 잘못된 입력
 기존 runtime, 저장 방식과 승인 기준을 유지한다. 정상 파일을 불필요하게 다시 작성하지 않는다.
 수정 응답 형식은 위 생성 형식과 다르게 {"changes":{"수정한 파일 경로":["소스의 줄"]}}다.
 바꿀 필요가 있는 파일만 전체 내용으로 반환한다. 바꾸지 않은 파일은 시스템이 그대로 유지한다.
-필요한 새 정적 자산도 changes에 넣을 수 있다. 파일을 삭제하거나 테스트 의미를 낮추지 않는다.
+필요한 새 정적 자산도 경로를 키로 사용해 changes에 넣는다. static_assets는 생성 응답에만 사용한다.
+파일을 삭제하거나 테스트 의미를 낮추지 않는다.
 browser-static의 app.py는 시스템 제공 파일이므로 changes에서 제외한다. 검증 통과를 주장하지 않는다.
 """
 
