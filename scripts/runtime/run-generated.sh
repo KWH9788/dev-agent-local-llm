@@ -43,6 +43,7 @@ for phase in build startup tests; do
     --tmpfs /tmp:rw,nosuid,nodev,noexec,size=32m -e PYTHONDONTWRITEBYTECODE=1 \
     --mount "type=bind,src=$output,dst=/work,readonly" \
     --mount "type=bind,src=$runner,dst=$target,readonly" --workdir /work \
+    --mount "type=bind,src=$artifact_module,dst=/artifacts.py,readonly" \
     --entrypoint "$executable" "$image" "$target" "$phase")
   set +e
   timeout "${remaining}s" docker start -a "$container" 2>&1 | head -c 262144 >> "$output/test.log"

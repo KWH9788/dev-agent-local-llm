@@ -15,6 +15,27 @@ from dev_agent.models import model
 
 
 class AssetTests(unittest.TestCase):
+    def test_static_script_references_resolve_from_the_served_urls(self):
+        files = {
+            'static/index.html': '''<!-- <script src="comment.js"></script> -->
+<script type="module" src="js/converter.js?v=2#module"></script>
+<script src="/static/js/converter.js"></script>
+<script src="/js/%63onverter.js"></script>
+<script src="https://example.invalid/external.js"></script>
+<script>const ready = true;</script>''',
+            'static/help/guide.html': '''<base href="../js/">
+<script src="converter.js"></script>''',
+            'static/js/converter.js': 'export const ready = true;',
+        }
+        self.assertEqual(artifacts.missing_local_scripts(files), [])
+        del files['static/js/converter.js']
+        self.assertCountEqual(artifacts.missing_local_scripts(files), [
+            ('static/index.html', 2, 'js/converter.js?v=2#module', 'static/js/converter.js'),
+            ('static/index.html', 3, '/static/js/converter.js', 'static/js/converter.js'),
+            ('static/index.html', 4, '/js/%63onverter.js', 'static/js/converter.js'),
+            ('static/help/guide.html', 2, 'converter.js', 'static/js/converter.js'),
+        ])
+
     def test_generation_declares_static_host_ownership_and_rejects_duplicate(self):
         document = {'content': {'purpose': 'Convert a temperature in the browser without storage'}}
         response = {

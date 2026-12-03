@@ -1,7 +1,9 @@
 """Supported generated application formats and fixed execution commands."""
 
 import re
+from html.parser import HTMLParser
 from pathlib import PurePosixPath
+from urllib.parse import unquote, urljoin, urlsplit
 
 RUNTIMES = {
     "python-3.12-stdlib": {
@@ -66,3 +68,56 @@ def static_path(name):
 def application_files(files, runtime):
     entry='app.py' if runtime=='python-3.12-stdlib' else 'app.mjs'
     return {name:value for name,value in files.items() if name==entry or static_path(name)}
+
+
+class _ScriptReferences(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.base = None
+        self.scripts = []
+        self.template_depth = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag == 'template':
+            self.template_depth += 1
+        if self.template_depth:
+            return
+        attributes = dict(reversed(attrs))
+        if tag == 'base' and 'href' in attributes and self.base is None:
+            self.base = attributes['href'] or ''
+        src = attributes.get('src')
+        if tag == 'script' and src and src.strip():
+            self.scripts.append((self.getpos()[0], src))
+
+    def handle_endtag(self, tag):
+        if tag == 'template' and self.template_depth:
+            self.template_depth -= 1
+
+
+def missing_local_scripts(files):
+    """Resolve HTML script sources using the fixed browser-static host routes."""
+    missing = []
+    for name, html in sorted(files.items()):
+        if not static_path(name) or not name.endswith('.html'):
+            continue
+        parser = _ScriptReferences()
+        parser.feed(html)
+        parser.close()
+        url = '/' if name == 'static/index.html' else '/' + name
+        try:
+            base = urljoin(url, parser.base or '')
+        except ValueError:
+            base = url
+        for line, src in parser.scripts:
+            try:
+                target = urlsplit(urljoin(base, src.strip()))
+            except ValueError:
+                continue
+            if target.scheme or target.netloc:
+                continue
+            path = unquote(target.path)
+            relative = 'index.html' if path == '/' else path.removeprefix('/static/').lstrip('/')
+            asset = 'static/' + relative
+            if asset not in files:
+                missing.append((name, line, src, asset))
+    return missing
