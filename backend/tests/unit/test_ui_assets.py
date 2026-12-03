@@ -15,6 +15,31 @@ from dev_agent.models import model
 
 
 class AssetTests(unittest.TestCase):
+    def test_generation_declares_static_host_ownership_and_rejects_duplicate(self):
+        document = {'content': {'purpose': 'Convert a temperature in the browser without storage'}}
+        response = {
+            'implementation': {'runtime': 'python-3.12-stdlib', 'interface': 'browser-static',
+                               'reason': 'Browser-only calculation', 'storage': 'none'},
+            'files': {
+                'test_app.py': ['from app import static_test_server'],
+                'README.md': ['Browser temperature converter'],
+                'static/index.html': ['<input type="number" aria-label="Celsius">'],
+                'static/convert.js': ['const fahrenheit = celsius => celsius * 1.8 + 32;'],
+            },
+        }
+        duplicate = {**response, 'files': {**response['files'], 'app.py': ['raise RuntimeError()']}}
+        for context in (None, {'official_documents': []}):
+            with self.subTest(official_api_context=context), patch.object(code_model, 'request_json') as client:
+                client.side_effect = [response, duplicate]
+                files, _ = code_model.generate_artifact(document, official_api_context=context)
+                prompt = client.call_args.args[0]
+                self.assertIn('browser-static | python-3.12-stdlib | test_app.py, README.md, static/index.html | app.py', prompt)
+                self.assertIn('http-api | python-3.12-stdlib | app.py, test_app.py, README.md | 없음', prompt)
+                self.assertEqual(files['app.py'], code_model.static_host_source())
+                self.assertEqual(set(files), set(response['files']) | {'app.py'})
+                with self.assertRaisesRegex(model.ModelError, 'invalid_generated_files'):
+                    code_model.generate_artifact(document, official_api_context=context)
+
     def test_new_browser_generation_requires_explicit_storage_choice(self):
         files = self.files()
         files.pop('app.py')

@@ -19,6 +19,14 @@ implementation.interface는 서버 API/공유 상태가 없는 브라우저 화�
 화면 요구를 API로 대신하지 않는다.
 승인된 기술 조건과 호환되는 기본 UI는 browser-static을 선택한다.
 서버 업무 API·공유 상태나 다른 서버 기술 조건이 승인 범위에 있으면 browser-ui를 선택한다.
+선택한 interface와 runtime에 해당하는 행의 필수 파일을 files에 작성한다.
+시스템 제공 파일은 실행 전에 시스템이 추가하므로 files에서 제외한다.
+interface | runtime | 모델이 작성할 필수 파일 | 시스템 제공 파일
+browser-static | python-3.12-stdlib | test_app.py, README.md, static/index.html | app.py
+browser-ui | python-3.12-stdlib | app.py, test_app.py, README.md, static/index.html | 없음
+browser-ui | node-22-stdlib | app.mjs, test_app.mjs, README.md, static/index.html | 없음
+http-api | python-3.12-stdlib | app.py, test_app.py, README.md | 없음
+http-api | node-22-stdlib | app.mjs, test_app.mjs, README.md | 없음
 추가 패키지와 OS 명령에 의존하지 않는다. 외부 연동은 제공된 public_data_transport 범위에서만 구현한다.
 files의 값은 소스의 줄 배열이다. 각 배열 항목은 한 줄이며 앞의 들여쓰기와 빈 줄을 보존한다.
 시스템이 줄 사이에 줄바꿈을 넣어 파일로 저장한다. Python 문장을 공백으로 이어 합치지 않는다.
@@ -27,13 +35,11 @@ files의 값은 소스의 줄 배열이다. 각 배열 항목은 한 줄이며 �
 서버의 영구 저장과 외부 서비스는 지원하지 않는다. 브라우저 저장은 아래의 localStorage 범위에서 지원한다.
 요구사항과 정상·예외·권한 시나리오를 변경하거나 생략하지 않는다. 실현할 수 없으면
 {"error":"이유"}만 출력한다. 확정하지 않은 업무 규칙을 만들어 내지 않는다.
-JSON 객체 하나만 출력한다. Python 선택 시 형식은
-{"implementation":{"runtime":"python-3.12-stdlib","reason":"선택 이유","interface":"http-api"},
-"files":{"app.py":["앱 소스의 첫 줄","다음 줄"],"test_app.py":["테스트 소스의 줄"],"README.md":["안내 줄"]}}다.
-Node.js 선택 시 runtime은 node-22-stdlib, 파일은 app.mjs, test_app.mjs, README.md다.
+JSON 객체 하나만 출력한다. implementation에는 선택한 runtime, interface, reason을 기록하고,
+브라우저 앱은 아래 규칙에 따라 storage도 기록한다. files에는 모델이 작성할 파일의 경로와 줄 배열을 넣는다.
 앱은 python app.py 또는 node app.mjs, 테스트는 python -m unittest test_app 또는
-node --test test_app.mjs로 실행된다. 위 세 파일은 필수이며 화면 자산을 추가할 수 있다.
-UI가 승인 범위에 있으면 static/index.html과 필요한 static/ 아래의 .css, .js 파일을 작성한다.
+node --test test_app.mjs로 실행된다.
+UI가 승인 범위에 있으면 static/index.html과 필요한 static/ 아래의 HTML·CSS·JS 자산을 작성한다.
 이 경우 files 객체에 "static/index.html":["HTML 줄"], "static/main.css":["CSS 줄"],
 "static/main.js":["JS 줄"]처럼 각 경로를 키로 추가한다. 참조한 파일을 빠뜨리지 않는다.
 화면은 실제 승인 기능·이벤트·상태·초기화·입력 예외를 구현하며 정적인 모양만 만들지 않는다.
@@ -41,7 +47,7 @@ UI가 승인 범위에 있으면 static/index.html과 필요한 static/ 아래�
 입력·출력에는 승인된 의미의 접근 가능한 이름을 제공하고 입력 label을 실제 컨트롤에 연결한다.
 조작이 기존 값을 특정 입력에 채운다고 승인됐으면 해당 입력에 실제로 값을 넣는다.
 같은 흐름의 이후 입력·저장 조작은 승인된 컨트롤과 연결한다.
-서버는 GET /에서 static/index.html을, /static/...에서 해당 자산을 올바른 Content-Type으로 제공한다.
+browser-ui에서 작성하는 서버는 GET /에서 static/index.html을, /static/...에서 해당 자산을 올바른 Content-Type으로 제공한다.
 HTML·CSS·JS는 설치·별도 번들 빌드 없이 브라우저가 실행할 수 있는 표준 문법을 사용한다.
 JS 모듈은 .js 확장자와 명시적 상대 경로로 참조한다. CDN·원격 폰트·외부 패키지는 사용하지 않는다.
 static/ 안에 하위 폴더를 둘 수 있다. 파일명은 영문·숫자·밑줄·하이픈·점만 쓰고
@@ -63,9 +69,7 @@ localStorage를 사용하지 않는다. HTTP 앱은 storage를 생략하고 서�
 메모리에 둔다. 기기 기능은 미지원이다.
 서버 공유 상태나 API 업무 규칙이 필요 없는 화면 세션의 상태는 브라우저 메모리로 관리할 수 있다.
 승인 기능에 불필요한 서버 왕복을 추가하지 않는다.
-browser-static은 Python 3.12 표준 라이브러리의 공통 정적 호스트를 시스템이 app.py로 제공한다.
-이 경우 runtime은 python-3.12-stdlib이며 app.py를 출력하지 않는다. files에는 test_app.py,
-README.md, static/index.html과 필요한 CSS/JS만 작성한다. 호스트는 GET/HEAD / 및 /static/...만
+browser-static의 시스템 제공 app.py는 GET/HEAD / 및 /static/...만
 제공하며 정적 폴더를 웹 루트로 사용해 상대 자산 URL도 지원한다. POST·업무 API·서버 상태는 없다.
 화면 기능·검증·상태는 직접 작성한 브라우저 JS로 구현한다.
 test_app.py에서 from app import static_test_server를 사용하고, with static_test_server() as base_url:
@@ -79,8 +83,8 @@ HTML 구조를 검사할 때 HTMLParser로 요소와 속성을 확인한다. 따
 정적 자산 테스트가 UI 기능을 실행한 것은 아니므로 README에서 구분한다.
 생성 테스트는 표준 라이브러리로 서버·자산·업무 로직을 검사한다. 브라우저 패키지를 import하거나
 브라우저 조작을 검사했다고 주장하지 않는다. 실제 UI 독립 검사는 별도 단계다.
-Python의 서버 시작은 if __name__ == "__main__" 조건 안에 둔다.
-Node.js도 모듈 import 시 서버를 시작하지 않는다.
+모델이 Python 서버를 작성하면 시작 코드는 if __name__ == "__main__" 조건 안에 둔다.
+모델이 Node.js 서버를 작성해도 모듈 import 시 서버를 시작하지 않는다.
 browser-static 외 테스트는 HTTP 서버가 필요하면 별도 프로세스로 시작하고 준비를 기다린 뒤 종료한다.
 모든 HTTP 요청과 프로세스 대기에는 시간 제한을 둔다.
 예외·권한 거부의 상태 코드뿐 아니라 승인된 응답 본문과 Content-Type도 정확히 구현한다.
