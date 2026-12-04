@@ -103,7 +103,10 @@ empty_records_observation은 승인본이 각 항목의 버튼을 명시한 경�
 after_observation으로 항목 문구를 검사할 때 by=text, property=count, value=0을 작성한다.
 빈 제출이 확정값과 편집 상태를 유지해야 하면 제출 직후 확정값의 화면 표시와 편집 컨트롤을
 각각 관측한다. 입력 필드에 남은 값만으로 확정값을 판단하지 않는다.
-편집 중에 확정값 표시가 숨겨져 있으면 승인 문구의 정확한 DOM 텍스트 개수로 확인한다.
+retained_display_observation이 있으면 시스템이 초기 표시와 제출 뒤 같은 DOM 텍스트를 관측한다.
+지정 절차에서 승인 버튼을 누르고, 오류 문구와 편집 상태 유지도 별도로 확인한다.
+approved_editor_transitions가 있으면 지정 절차에서 open 버튼, 변경값 입력, submit 버튼 순서로 조작한다.
+시스템이 편집 진입 직후 현재 submit 버튼 존재를 관측한다.
 '''
 
 REVIEW='''당신은 독립 UI 검사 계획의 내용 검토자다. 승인 document와 단일 scenario/case만 받는다.
@@ -115,6 +118,7 @@ REVIEW='''당신은 독립 UI 검사 계획의 내용 검토자다. 승인 docum
 accessible_name의 target 역할·영역과 기대 이름의 승인 근거를 대조한다.
 approved_control_names의 각 관측을 해당 source_step의 checked_steps에서 직접 인용한다.
 empty_records_observation은 새로고침 뒤 버튼 개수와 항목 문구 개수 관측을 모두 인용한다.
+retained_display_observation은 제출 직후 같은 DOM 텍스트 개수 관측을 오류 문구와 편집 상태 관측과 함께 인용한다.
 번호·coverage rationale만으로 승인하지 않는다. 복합 조건, 오류 후 데이터 유지, 초기화도 대조한다.
 permission의 public/restricted가 승인된 역할·권한과 맞는지 확인한다. 제한된 API는 직접 거부 검사가
 필요하고 공개 UI는 인증 없이 실제 사용해야 한다. 승인을 낮춰 public으로 분류하면 문제다.
@@ -375,6 +379,7 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
             description=requirement.get('description','')
             approved_conditions=expected_conditions(scenario,description,ui_interface)
             prefills=browser_obligations.approved_prefills(description,scenario['steps'])
+            editor_transitions=browser_obligations.approved_editor_transitions(description,scenario['steps'])
             control_names=browser_obligations.approved_control_names(description,scenario['steps'])
             # Public response fixtures rewrite the action sequence before observations are expanded.
             structured_names=control_names if not linked_lookup else ()
@@ -546,13 +551,18 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                 elif sample_observation and browser_obligations.explicitly_empty_lookup(scenario['steps']):
                     outcome_schemas={'empty':outcome_schemas['empty']}
                     focus_variants=list(outcome_schemas.values())
-            output={'$defs':definitions,'anyOf':[*focus_variants,error_schema]}
+            proposal_definitions=definitions
+            if structured_names:
+                proposal_definitions={**definitions,'Expect':{'anyOf':[variant for variant in variants
+                    if variant['properties']['property'].get('enum')!=['accessible_name']]}}
+            output={'$defs':proposal_definitions,'anyOf':[*focus_variants,error_schema]}
             feedback=None
             for attempt in range(2):
                 payload={'document':focused_document,'scenario_id':identifier,
                     'scenario':scenario,'approved_procedures':approved_procedures,'approved_expected_conditions':approved_conditions,
                     'previous_proposal':feedback}
                 if prefills:payload['approved_prefills']=prefills
+                if editor_transitions:payload['approved_editor_transitions']=editor_transitions
                 if control_names:payload['approved_control_names']=control_names
                 answer=request('proposal',proposal_prompt,payload,output)
                 if set(answer)=={'error'} and isinstance(answer['error'],str):
@@ -569,11 +579,20 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                         bound=bind_required_public_data(answer,sample_observation,lookup_observation_slots,
                                                         approved_expected=scenario['expected'],description=description)
                     proposal=expand_observations(bound,structured_names)
+                    browser_obligations.align_editable_observations(
+                        control_names, proposal['procedures'], description, ui_interface)
                     for prefill in prefills:
                         index = prefill['source_step'] - 1
                         steps = proposal['procedures'][index]['steps']
                         if browser_obligations.observes_prefill(prefill, steps):
                             browser_obligations.observe_editor_button(description, scenario['steps'][index], prefill, steps)
+                    for transition in editor_transitions:
+                        browser_obligations.observe_editor_transition(
+                            transition, proposal['procedures'][transition['source_step']-1]['steps'])
+                    for condition in approved_conditions:
+                        if 'retained_display_observation' in condition:
+                            browser_obligations.observe_retained_display(
+                                condition['retained_display_observation'], proposal['procedures'])
                     case=compile_case(proposal,identifier,scenario)
                     if initial_names is not None:
                         for step in case['steps']:
@@ -875,11 +894,18 @@ def expected_conditions(scenario,description='',ui_interface=None):
         empty_records = browser_obligations.empty_records_after_reload(text,scenario['steps'],description)
         if empty_records is not None:
             condition['empty_records_observation'] = empty_records
+        retained = browser_obligations.retained_display(text,scenario['steps'],description)
+        if retained is not None:
+            condition['scope']='specific'
+            condition['retained_display_observation'] = retained
         conditions.append(condition)
     return conditions
 
 
 def observes_condition(condition,procedures,references):
+    if 'retained_display_observation' in condition:
+        return browser_obligations.observes_retained_display(
+            condition['retained_display_observation'],procedures,references)
     if 'empty_records_observation' in condition:
         return browser_obligations.observes_empty_records(condition['empty_records_observation'],procedures,references)
     if 'collection_observation' in condition:
@@ -985,7 +1011,7 @@ def validate_review(review,proposal,scenario,approved_conditions=None,control_na
             obligation=approved.get('negative_observation')
             if not observes_condition(approved,proposal['procedures'],row['observations']):
                 problems.append({'condition_index':row['condition_index'],'status':'missing',
-                                 'reason':'Cite the approved collection count or visible-state observation at the required time.'})
+                                 'reason':'Cite the approved collection count, retained display or visible-state observation at the required time.'})
             elif obligation and not browser_obligations.has_observation(obligation,proposal['procedures'],row['observations']):
                 problems.append({'condition_index':row['condition_index'],'status':'missing',
                                  'reason':'Cite the approved negative observation with its exact target, expected value, scope and timing. Observe earlier visibility when the approval establishes it.'})

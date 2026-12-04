@@ -5,7 +5,7 @@ import json
 import sys
 from uuid import uuid4
 
-from dev_agent.features.verification import browser_model
+from dev_agent.features.verification import browser_model, browser_obligations
 from dev_agent.features.verification import verification_plan
 from tests.fixtures.browser_fixture import PLAN,IMPLEMENTATION,document,files,value,proposal
 from tests.fixtures import browser_storage_fixture
@@ -14,6 +14,53 @@ from tests.fixtures.verification_fixture import NODE_FIXED,NODE_IMPLEMENTATION
 
 
 def manifest(runtime,variant):
+    if variant in ('retained-display', 'changed-display'):
+        doc = document()
+        requirement = doc['content']['requirements'][0]
+        requirement['description'] = "초기에는 '배송 구역 전체'를 표시한다."
+        scenario = {'kind':'exception',
+                    'steps':['구역 편집을 누른다','배송 구역을 비운다','적용을 누른다'],
+                    'expected':'입력 오류가 표시되며 확정된 배송 구역 전체와 편집 상태가 유지된다.'}
+        requirement['scenarios'] = [scenario]
+        source = files()
+        source['static/index.html'] = '''<!doctype html><html lang="ko"><body>
+<p id="summary">배송 구역 전체</p><button id="open">구역 편집</button>
+<section hidden><input aria-label="배송 구역" value="전체"><button id="apply">적용</button></section>
+<p id="message" hidden>입력 오류</p><script src="/static/js/main.js"></script></body></html>'''
+        source['static/js/main.js'] = '''
+const summary = document.querySelector('#summary');
+document.querySelector('#open').onclick = () => {
+    document.querySelector('section').hidden = false;
+    summary.hidden = true;
+};
+document.querySelector('#apply').onclick = () => {
+    if (!document.querySelector('input').value) {
+        document.querySelector('#message').hidden = false;
+    }
+};
+'''
+        if variant == 'changed-display':
+            source['static/js/main.js'] = source['static/js/main.js'].replace(
+                "document.querySelector('#message').hidden = false;",
+                "document.querySelector('#message').hidden = false; summary.textContent = '배송 구역 없음';")
+        editable = {'by':'input','value':'editable'}
+        procedures = [
+            [{'op':'click','target':browser_obligations.current_button('구역 편집')},
+             {'op':'expect','target':editable,'property':'visible','value':True}],
+            [{'op':'fill','target':editable,'value':''},
+             {'op':'expect','target':editable,'property':'value','value':''}],
+            [{'op':'click','target':browser_obligations.current_button('적용')},
+             {'op':'expect','target':{'by':'text','value':'입력 오류'},'property':'visible','value':True},
+             {'op':'expect','target':editable,'property':'visible','value':True}],
+        ]
+        candidate = {'id':'REQ-001:1','procedures':[
+            {'source_step':i,'rationale':text,'steps':steps}
+            for i,(text,steps) in enumerate(zip(scenario['steps'], procedures),1)]}
+        obligation = browser_obligations.retained_display(
+            scenario['expected'],scenario['steps'],requirement['description'])
+        browser_obligations.observe_retained_display(obligation,candidate['procedures'])
+        case = browser_model.compile_case(candidate,candidate['id'],scenario)
+        return bundle(doc,{'schema_version':6,'cases':[case]},source,IMPLEMENTATION)
     if variant.startswith('editable-name-'):
         doc = document()
         controls = {'normal':'<input type="number" aria-label="Weight">',
