@@ -69,7 +69,18 @@ def compatible(target,roles):
     return target.by!='role' or target.value in roles
 
 
-class Click(Strict):
+class ScopedStep(Strict):
+    target: Target
+    within: RoleTarget | None = None
+
+    @model_validator(mode='after')
+    def current_scope(self):
+        if self.within is not None and isinstance(self.target, ButtonTarget) and self.target.bind == 'initial':
+            raise ValueError('Scoped steps require current target lookup')
+        return self
+
+
+class Click(ScopedStep):
     op: Literal['click','check','uncheck']
     target: Target
 
@@ -84,7 +95,7 @@ class TextSample(Strict):
     sample_text: int = Field(ge=1,le=9999,alias='$sample_text')
 
 
-class Fill(Strict):
+class Fill(ScopedStep):
     op: Literal['fill']
     target: Target | EditableInput
     value: str | TextSample
@@ -95,7 +106,7 @@ class Fill(Strict):
         return self
 
 
-class Select(Strict):
+class Select(ScopedStep):
     op: Literal['select']
     target: Target
     value: str = Field(max_length=8192)
@@ -106,7 +117,7 @@ class Select(Strict):
         return self
 
 
-class Press(Strict):
+class Press(ScopedStep):
     op: Literal['press']
     target: Target | EditableInput
     value: Literal['Enter','Space','Tab','Escape','ArrowUp','ArrowDown','ArrowLeft','ArrowRight']
@@ -124,12 +135,11 @@ class TextFragmentTarget(Strict):
         return value
 
 
-class Expect(Strict):
+class Expect(ScopedStep):
     op: Literal['expect']
     target: Target | TextFragmentTarget | EditableInput
     property: Literal['text','value','visible','enabled','checked','count','present','accessible_name']
     value: str | bool | int
-    within: RoleTarget | None = None
     has: RoleTarget | ButtonTarget | None = None
 
     @model_validator(mode='after')
@@ -153,8 +163,6 @@ class Expect(Strict):
             raise ValueError('Checked is only for checkable controls; ordinary button labels are text, not checked state')
         if self.property=='value' and not compatible(self.target,INPUT_ROLES):
             raise ValueError('Value is only for input/select controls; displayed output uses text')
-        if self.within is not None and isinstance(self.target, ButtonTarget) and self.target.bind == 'initial':
-            raise ValueError('Scoped observations require current target lookup')
         if self.has is not None and (self.property != 'count' or self.within is None
                 or not isinstance(self.target, RoleTarget) or self.target.value not in ('listitem', 'row', 'option')
                 or isinstance(self.has, ButtonTarget) and self.has.bind is not None):
@@ -375,7 +383,8 @@ def confirmed_mismatches(case, steps, result):
                 if (number in incomplete and procedure.get(index) is not None
                         and procedure[index] == procedure.get(number)
                         and action['op'] in ('click', 'fill', 'press', 'select', 'check', 'uncheck')
-                        and action['target'] == check['target'] and not check.get('within') and not check.get('has')):
+                        and action['target'] == check['target'] and action.get('within') == check.get('within')
+                        and not check.get('has')):
                     finding['blocked_interaction'] = {'step': number, 'operation': action}
         findings.append(finding)
     return findings

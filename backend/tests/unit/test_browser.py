@@ -290,6 +290,32 @@ class BrowserPlanTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'without a name filter'):
                 browser_plan.Expect.model_validate({**step,'target':target})
 
+    def test_new_plan_rejects_named_lookup_of_the_observed_control(self):
+        scenario = {'kind':'normal','steps':['Set the delivery destination']}
+        field = {'by':'role','value':'textbox'}
+        name = {'op':'expect','target':field,'property':'accessible_name','value':'Destination'}
+        visible = {'op':'expect','target':{**field,'name':'Destination:'},'property':'visible','value':True}
+        fill = {'op':'fill','target':{**field,'name':'Destination:'},'value':'East'}
+        value = {'op':'expect','target':field,'property':'value','value':'East'}
+        candidate = {'id':'REQ-001:1','procedures':[
+            {'source_step':1,'rationale':'Set and read back the destination','steps':[]}]}
+        steps = candidate['procedures'][0]
+        for operations in ([name,visible,fill,value], [visible,name,{**fill,'target':field},value],
+                           [name,{**fill,'target':{**field,'name':'Destination'}},value],
+                           [{**name,'target':{'by':'input','value':'editable'}},fill,value]):
+            steps['steps'] = operations
+            with self.assertRaisesRegex(ValueError, 'without a name filter'):
+                browser_model.compile_case(candidate,candidate['id'],scenario)
+
+        # A different region or a new screen can provide a genuinely different textbox.
+        shipping = {'by':'role','value':'region','name':'Shipping'}
+        contact = {'by':'role','value':'region','name':'Contact'}
+        steps['steps'] = [{**name,'within':shipping}, {**fill,'within':contact},
+                          {**value,'within':contact}]
+        self.assertEqual(browser_model.compile_case(candidate,candidate['id'],scenario)['steps'], steps['steps'])
+        steps['steps'] = [name,{'op':'reload'},fill,value]
+        self.assertEqual(browser_model.compile_case(candidate,candidate['id'],scenario)['steps'], steps['steps'])
+
     def test_planner_schema_and_review_preserve_accessible_name_observation(self):
         plan = copy.deepcopy(PLAN)
         check = {'op':'expect','property':'accessible_name','value':'Amount',

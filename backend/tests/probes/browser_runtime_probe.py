@@ -126,6 +126,30 @@ document.querySelector('#apply').onclick = () => {
         browser_obligations.observe_retained_display(obligation,candidate['procedures'])
         case = browser_model.compile_case(candidate,candidate['id'],scenario)
         return bundle(doc,{'schema_version':6,'cases':[case]},source,IMPLEMENTATION)
+    if variant.startswith('scoped-entry-'):
+        doc = document()
+        scenario = {'kind':'normal','steps':['Set the warehouse destination'],
+                    'expected':'The warehouse shows East and the billing value stays Central.'}
+        doc['content']['requirements'][0]['scenarios'] = [scenario]
+        source = files()
+        label = 'Destination code' if variant == 'scoped-entry-misnamed' else 'Destination'
+        source['static/index.html'] = f'''<!doctype html><main>
+<section aria-label="Warehouse"><input aria-label="{label}" value="West"></section>
+<section aria-label="Billing"><input aria-label="Billing code" value="Central"></section>
+</main>'''
+        warehouse = {'by':'role','value':'region','name':'Warehouse'}
+        billing = {'by':'role','value':'region','name':'Billing'}
+        field = {'by':'role','value':'textbox'}
+        read = {'op':'expect','target':field,'within':warehouse,'property':'value','value':'East'}
+        steps = [{**read,'property':'accessible_name','value':'Destination'},
+                 {**read,'target':{**field,'name':'Billing code'},'within':billing,'value':'Central'},
+                 {'op':'fill','target':field,'value':'East',
+                  'within':billing if variant == 'scoped-entry-wrong-field' else warehouse},
+                 read, {**read,'within':billing,'value':'Central'}]
+        candidate = {'id':'REQ-001:1','procedures':[
+            {'source_step':1,'rationale':scenario['steps'][0],'steps':steps}]}
+        case = browser_model.compile_case(candidate,candidate['id'],scenario)
+        return bundle(doc,{'schema_version':6,'cases':[case]},source,IMPLEMENTATION)
     if variant.startswith('editable-name-'):
         doc = document()
         controls = {'normal':'<input type="number" aria-label="Weight">',

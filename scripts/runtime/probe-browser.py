@@ -91,8 +91,8 @@ def read(page,locator,spec,prop):
     if prop=='value':return locator.input_value(timeout=500)[:8192]
     if prop=='visible':return locator.is_visible()
     if prop=='enabled':return locator.is_enabled(timeout=500)
-    selected=target(page,{**spec,'checked':True}).count()
-    unselected=target(page,{**spec,'checked':False}).count()
+    selected=locator.and_(target(page,{**spec,'checked':True})).count()
+    unselected=locator.and_(target(page,{**spec,'checked':False})).count()
     return True if selected==1 else False if unselected==1 else None
 
 
@@ -229,7 +229,7 @@ def main():
                         within=step.get('within')
                         scope=target(page,within) if within is not None else page
                         if within is not None and scope.count()!=1:
-                            raise ValueError('Observation scope must resolve to exactly one region')
+                            raise ValueError('Step scope must resolve to exactly one region')
                         locator=bound[json.dumps(spec,sort_keys=True)] if spec.get('bind')=='initial' else target(scope,spec)
                         if op=='expect' and spec['by']=='text' and step['property'] in ('visible','count'):
                             # Match exact text nodes as well as exact whole-element text.
@@ -242,7 +242,7 @@ def main():
                             while True:
                                 row['actual']=read(page,locator,step['target'],step['property'])
                                 if within is not None and scope.count()!=1:
-                                    raise ValueError('Observation scope must resolve to exactly one region')
+                                    raise ValueError('Step scope must resolve to exactly one region')
                                 value=step['value'];actual=row['actual']
                                 if step['property']=='text' and isinstance(actual,str):
                                     value=' '.join(value.split());actual=' '.join(actual.split())
@@ -252,6 +252,8 @@ def main():
                                 time.sleep(.1)
                         else:
                             locator.wait_for(state='visible')
+                            if within is not None and scope.count()!=1:
+                                raise ValueError('Step scope must resolve to exactly one region')
                             row['count']=locator.count();row['box']=locator.bounding_box(timeout=500)
                             if op=='fill':locator.fill(step['value'])
                             elif op=='select':locator.select_option(step['value'])

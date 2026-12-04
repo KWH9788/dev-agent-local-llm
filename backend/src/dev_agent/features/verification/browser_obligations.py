@@ -116,9 +116,12 @@ def observes_control_name(obligation, steps, cited_steps):
     return False
 
 
+EDITABLE_ROLES = ('textbox', 'searchbox', 'spinbutton')
+
+
 def align_editable_observations(obligations, procedures, description, ui_interface, opener=None):
     """Keep an undeclared editable role and its expected name independent."""
-    roles = ('textbox', 'searchbox', 'spinbutton')
+    roles = EDITABLE_ROLES
     if (len(obligations) != 1 or not ui_interface or ui_interface.get('truncated')
             or ui_interface.get('discovery_errors_present')
             or any(control['role'] in roles for control in ui_interface['controls'])
@@ -133,7 +136,8 @@ def align_editable_observations(obligations, procedures, description, ui_interfa
                 or target.get('by') == 'role' and target.get('value') in roles and target.get('name') == name)
 
     fills = [step for step in steps if step['op'] == 'fill']
-    if not fills or any(step['target'] != editable and not named_input(step['target']) for step in fills):
+    if not fills or any(step.get('within') or (
+            step['target'] != editable and not named_input(step['target'])) for step in fills):
         return
     for step in fills:
         step['target'] = editable.copy()
@@ -304,7 +308,8 @@ def observe_editor_button(description, procedure, obligation, steps):
               and observes_prefill(obligation, steps[:i])]
     if len(clicks) != 1:
         raise ValueError('Click the approved editor button by its current name after observing and filling the field.')
-    steps.insert(clicks[0], {'op': 'expect', 'target': target, 'property': 'present', 'value': True})
+    click = steps[clicks[0]]
+    steps.insert(clicks[0], {**click, 'op': 'expect', 'property': 'present', 'value': True})
 
 
 def current_button(name):
@@ -403,17 +408,20 @@ def observe_editor_readback(description, scenario, procedures, buttons):
                      or (disappears and all(step['target'].get(key) == value
                                             for key, value in current_button(opener).items())))):
             opening.pop(index)
+    input_lookup = {key:fills[0][key] for key in ('target','within') if key in fills[0]}
     if opening[-1]['op'] != 'expect':
-        opening.append({'op': 'expect', 'target': fills[0]['target'], 'property': 'visible', 'value': True})
+        opening.append({'op': 'expect', **input_lookup, 'property': 'visible', 'value': True})
 
-    visible = {'op': 'expect', 'target': current_button(submit), 'property': 'visible', 'value': True}
     opened = next(i for i, step in enumerate(opening) if clicks_button(step, opener))
+    opener_action = {**opening[opened], 'target': current_button(opener)}
+    submit_action = {**finishing[last_actions[0]], 'target': current_button(submit)}
+    visible = {**submit_action, 'op': 'expect', 'property': 'visible', 'value': True}
     if (re.search(rf'(?<!\w){re.escape(submit)}\s+(?:버튼(?:이|가) 표시된다|button is (?:visible|shown))',
                   scenario['expected'], re.I) and visible not in opening[opened + 1:]):
         opening.append(visible)
 
-    readback = {'op': 'expect', 'target': fills[0]['target'], 'property': 'value', 'value': fills[0]['value']}
-    returned = {**visible, 'target': current_button(opener)}
+    readback = {'op': 'expect', **input_lookup, 'property': 'value', 'value': fills[0]['value']}
+    returned = {**opener_action, 'op': 'expect', 'property': 'visible', 'value': True}
     before_reopen = last_actions[1] if len(last_actions) > 1 else len(finishing)
     if len(last_actions) > 2 or (len(last_actions) == 2 and not clicks_button(finishing[before_reopen], opener)):
         raise ValueError('Complete the approved save, then reopen the editor and read the committed value.')
@@ -421,7 +429,7 @@ def observe_editor_readback(description, scenario, procedures, buttons):
         finishing.insert(before_reopen, returned)
         before_reopen += 1
     if len(last_actions) == 1:
-        finishing.extend(({'op': 'click', 'target': current_button(opener)}, readback))
+        finishing.extend((opener_action, readback))
     elif readback not in finishing[before_reopen + 1:]:
         finishing.append(readback)
 
@@ -461,7 +469,7 @@ def procedure_findings(scenario, description, procedures, approved_clicks, contr
             if records_not_layout and prop == 'count' and target.get('by') == 'role' and target['value'] in _ITEM_ROLES:
                 reason.append('Count actual records or their approved per-record buttons. Do not count list/table containers.')
             if initial_state and roles is not None and control_names and prop == 'accessible_name':
-                candidates = {'textbox', 'searchbox', 'spinbutton'} if target['by'] == 'input' else {target['value']}
+                candidates = EDITABLE_ROLES if target['by'] == 'input' else (target['value'],)
                 if not roles.intersection(candidates):
                     reason.append('The input is absent from the initial interface. Observe its name after the action that reveals it.')
         if check_empty:
@@ -497,7 +505,8 @@ def observe_editor_transition(obligation, steps):
         raise ValueError('Open the approved editor, enter the replacement, and click its approved submission button.')
     if steps[submits[0]]['target'].get('bind') is not None:
         raise ValueError('Find the editor submission button by its current name.')
-    check = {'op': 'expect', 'target': current_button(obligation['submit']), 'property': 'present', 'value': True}
+    submit = steps[submits[0]]
+    check = {**submit, 'op': 'expect', 'property': 'present', 'value': True}
     steps.insert(opens[0] + 1, check)
 
 

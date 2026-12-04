@@ -35,6 +35,9 @@ role/text/name은 exact 이름으로 찾는다. 같은 대상을 여럿 찾는 �
 checked는 checkbox/radio/switch 등 체크 가능한 역할의 상태이며 일반 button에는 사용하지 않는다.
 value는 입력·선택 컨트롤 값이고 제목·안내·출력 숫자의 표시 내용은 text로 확인한다.
 accessible_name 대상은 name 없이 컨트롤 역할로 찾고, 필요하면 within으로 단일 영역을 지정한다.
+같은 화면의 같은 컨트롤에 대한 조작과 값·표시 관측에는 그 역할과 within을 그대로 사용한다.
+검사하는 컨트롤 이름을 필터로 사용하거나 라벨 조회로 바꾸지 않는다. 다른 컨트롤은 역할이나 별도 영역으로 구분한다.
+within은 관측과 현재 대상 조작에서 사용할 수 있다. 초기 버튼 연결과 함께 사용하지 않는다.
 문단·generic 등 이름을 가질 수 없는 구조 역할에는 name을 붙이지 않는다. DOM 태그·역할을 추측하지 않는다.
 기본 op는 click/check/uncheck(target), fill/select/press(target,value), expect(target,property,value),
 http(request), reload다. {"op":"reload"}는 현재 페이지를 같은 브라우저에서 실제로 새로고침한다.
@@ -89,7 +92,7 @@ after_click이 지정되면 버튼을 누른 뒤 관측한다. visible_observati
 approved_prefills가 있으면 지정 절차에서 해당 버튼을 누르고 같은 입력을 수정하기 전에 승인된 value를 관측한다.
 approved_control_names가 있고 스키마에 name_observations가 있으면 해당 source_step에 승인 순서대로 작성한다.
 after_step은 그 절차의 steps에서 컨트롤이 나타난 직후의 삽입 위치다. 0이면 steps 앞이다.
-이름에 의존하는 조작 전에 관측한다. target은 이름 없는 컨트롤 역할 또는 editable 입력이다.
+컨트롤을 조작하기 전에 관측한다. target은 이름 없는 컨트롤 역할 또는 editable 입력이다.
 within은 승인에서 해당 입력이 속하는 영역이 분명하고 기술 표지로 식별할 수 있을 때만 사용한다.
 시스템이 승인된 이름을 비교한다. steps에는 같은 이름 관측을 중복 작성하지 않는다.
 name_observations 필드가 없는 스키마에서는 steps에 accessible_name 관측을 작성한다.
@@ -128,6 +131,8 @@ REVIEW='''당신은 독립 UI 검사 계획의 내용 검토자다. 승인 docum
 승인본이 입력·선택 컨트롤의 이름 또는 라벨 자체를 확인하라고 명시하면 accessible_name으로 확인해야 한다.
 해당 조건에 visible/value만 있고 accessible_name이 없으면 누락으로 판정한다.
 accessible_name의 target 역할·영역과 기대 이름의 승인 근거를 대조한다.
+접근성 이름을 검사한 컨트롤의 값·표시 관측과 조작이 같은 이름 없는 역할과 영역을 사용하는지 대조한다.
+같은 컨트롤을 이름이나 라벨로 다시 찾거나, 다른 컨트롤을 조작해 승인 절차를 대신하면 contradictory로 판정한다.
 approved_control_names의 각 관측을 해당 source_step의 checked_steps에서 직접 인용한다.
 empty_records_observation은 새로고침 뒤 버튼 개수와 항목 문구 개수 관측을 모두 인용한다.
 retained_display_observation은 제출 직후 같은 DOM 텍스트 개수 관측을 오류 문구와 편집 상태 관측과 함께 인용한다.
@@ -1015,7 +1020,7 @@ def control_name_findings(obligations, proposal, reviewed_procedures=None):
             name = json.dumps(obligation['value'], ensure_ascii=False)
             findings.append({'source_step': source, 'status': 'missing',
                              'reason': f'Observe and cite accessible_name {name} in this procedure. '
-                                       'Find the control by role and optional region before acting by name.'})
+                                       'Use the same role and optional region for the observation and related actions.'})
     return findings
 
 
@@ -1100,6 +1105,33 @@ def complete_step(step):
     return step
 
 
+def validate_control_lookups(steps):
+    """Check lookups in one screen interval, including the action about to change it."""
+    start = 0
+    for end in range(len(steps) + 1):
+        if end < len(steps) and steps[end]['op'] == 'expect':
+            continue
+        for index in range(start, end):
+            observation = steps[index]
+            anchor = observation['target']
+            if observation['property'] != 'accessible_name' or 'checked' in anchor:
+                continue
+            roles = browser_obligations.EDITABLE_ROLES if anchor['by'] == 'input' else (anchor['value'],)
+            for position in range(start, min(end + 1, len(steps))):
+                step = steps[position]
+                target = step.get('target', {})
+                if (target.get('by') != 'role' or target.get('value') not in roles
+                        or 'name' not in target or step.get('within') != observation.get('within')):
+                    continue
+                # Negative visibility and zero counts may deliberately query a different name.
+                if step['op'] == 'expect' and (
+                        step['property'] in ('visible', 'present', 'count') and not step['value']):
+                    continue
+                raise ValueError(f'Browser step {position + 1} uses a name filter on the control checked '
+                                 f'at step {index + 1}. Reuse the observation target and scope without a name filter.')
+        start = end + 1
+
+
 def compile_case(proposal,identifier,scenario):
     """Flatten model-authored operations, without inventing targets, inputs or expected outcomes."""
     keys={'id','procedures'} | ({'access'} if scenario['kind']=='permission' else set())
@@ -1123,4 +1155,6 @@ def compile_case(proposal,identifier,scenario):
     if 'access' in proposal:case['access']=proposal['access']
     if len(steps)>40:
         raise ValueError(f'Proposal has {len(steps)} operations+observations; case maximum is 40. Preserve every approved condition, remove redundant operations, or report unsupported.')
-    return browser_plan.case_dict(case)
+    compiled = browser_plan.case_dict(case)
+    validate_control_lookups(compiled['steps'])
+    return compiled
