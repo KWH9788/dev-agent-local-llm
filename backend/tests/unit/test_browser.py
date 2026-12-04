@@ -155,6 +155,27 @@ class BrowserPlanTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'actually reload'):
             apply('Saving replaces the selected location.',approval,planned,[{'source_step':2}])
 
+    def test_approved_replacement_observes_first_value_and_rejects_early_absence(self):
+        field = {'by':'input','value':'editable'}
+        target = {'by':'text','value':'Pier'}
+        submit = {'op':'click','target':browser_obligations.current_button('Apply location')}
+        create = [{'op':'fill','target':field,'value':'Pier'},
+                  {'op':'click','target':browser_obligations.current_button('Add asset')}]
+        update = [{'op':'fill','target':field,'value':'Shed'},submit]
+        plan = [{'steps':create},{'steps':update},{'steps':[{'op':'reload'}]}]
+        apply = browser_obligations.observe_persisted_replacement
+        description = 'Saving replaces the selected location.'
+        procedures = ['Create one location','Edit it and save a different value','Reload the page']
+        transition = {'source_step':2,'submit':'Apply location'}
+        apply(description,procedures,plan,[transition],creation_visible=True)
+        self.assertEqual(create[-1],{'op':'expect','target':target,'property':'visible','value':True})
+        absent = {'op':'expect','target':target,'property':'count','value':0}
+        self.assertEqual(update[-1],absent)
+        self.assertEqual(plan[2]['steps'][-1],absent)
+        update.insert(1,absent)
+        with self.assertRaisesRegex(ValueError,'after clicking'):
+            apply(description,procedures,plan,[transition],creation_visible=True)
+
     def test_explicit_button_procedure_and_dynamic_name_require_ordered_actions(self):
         scenario = {'kind':'normal','steps':['Click Open settings','Set the weight'],
                     'expected':'The settings can be edited.'}
@@ -327,6 +348,58 @@ class BrowserPlanTests(unittest.TestCase):
             browser_obligations.observe_retained_display(obligation, bad)
         self.assertNotIn('retained_display_observation', browser_model.expected_conditions(
             scenario, "초기에는 '공개 범위 일부'를 표시한다.")[1])
+
+    def test_localized_clear_and_submit_bind_only_approved_controls(self):
+        description = "적용 조작 이름은 정확히 '수량 반영'이다."
+        procedures = ['수량에 12를 입력한다','수량을 비운다','수량 반영을 누른다','새로고침한다','승인되지 않은 버튼을 누른다']
+        self.assertEqual(browser_obligations.approved_screen_actions(description,procedures,[]), {
+            1:[{'op':'fill','field':'수량','value':'12'}], 2:[{'op':'fill','field':'수량','value':''}],
+            3:[{'op':'click','name':'수량 반영'}], 4:[{'op':'reload'}]})
+
+    def test_declared_editor_sequence_rejects_unrelated_operations_and_empty_replacement(self):
+        description = 'Revise puts the selected name in Category and enables an Apply update button.'
+        procedures = ['Open the board', 'Revise it and save a different name', 'Reload the page']
+        actions = browser_obligations.approved_screen_actions(description,procedures,[])
+        self.assertEqual(actions[2],[{'op':'click','name':'Revise'},
+                                    {'op':'fill','field':'Category','nonblank':True},
+                                    {'op':'click','name':'Apply update','current':True}])
+        opening, submit = [{'op':'click','target':browser_obligations.current_button(name)}
+                           for name in ('Revise','Apply update')]
+        fill = {'op':'fill','target':{'by':'role','value':'textbox'},'value':'Updated'}
+        check = browser_obligations.screen_action_findings
+        self.assertEqual(check(actions,[{'source_step':2,'steps':[opening,fill,submit]}]),[])
+        for steps in ([opening,submit,fill], [opening,{**fill,'value':' '},submit],
+                      [opening,fill,{'op':'reload'},submit], [opening,fill,{**submit,'target':{**submit['target'],'bind':'initial'}}]):
+            self.assertEqual([r['source_step'] for r in check(actions,[{'source_step':2,'steps':steps}])],[2])
+
+    def test_single_declared_form_links_create_blank_and_delete(self):
+        description = 'Label the crate input Crate code. Provide an Add crate button. Each saved crate is visible with its own Delete button.'
+        procedures = ['Create one crate','Attempt to add a blank crate',
+                      'Open without credentials and add a crate','Delete the remaining crate and reload again']
+        create = [{'op':'fill','field':'Crate code','nonblank':True},{'op':'click','name':'Add crate'}]
+        actions = browser_obligations.approved_screen_actions(description,procedures,[])
+        self.assertEqual(actions,{1:create,2:[{'op':'fill','field':'Crate code','value':''},create[1]],
+                                  3:create,4:[{'op':'click','name':'Delete','current':True},{'op':'reload'}]})
+        ambiguous = description + ' Provide an Add return crate button.'
+        self.assertEqual(browser_obligations.approved_screen_actions(ambiguous,procedures,[]),{})
+
+    def test_public_screen_and_declared_editable_keep_explicit_scope(self):
+        public = {'kind':'permission','steps':['인증 없이 작업 화면을 연다'],
+                  'expected':'로그인 없이 작업 열기를 사용할 수 있다.'}
+        actions = {}
+        button = browser_obligations.approved_public_button(public,['작업 열기'])
+        browser_obligations.link_public_open(actions,public,button)
+        self.assertEqual(actions,{1:[{'op':'click','name':'작업 열기'}]})
+        fill = {'op':'fill','field':'Product code','value':''}
+        actions = {1:[fill]}
+        browser_obligations.link_independent_input(actions,[{'value':'Product code'}],
+                                                  {'controls':[{'role':'searchbox'}]})
+        self.assertTrue(fill['editable'])
+        wrong = {'op':'fill','target':{'by':'label','value':'Product code:'},'value':''}
+        right = {**wrong,'target':{'by':'input','value':'editable'}}
+        check = browser_obligations.screen_action_findings
+        self.assertTrue(check(actions,[{'source_step':1,'steps':[wrong]}]))
+        self.assertFalse(check(actions,[{'source_step':1,'steps':[right]}]))
 
     def test_editor_transition_requires_current_submit_after_approved_open(self):
         description = 'Revise puts the selected name in Category and enables an Apply update button.'
