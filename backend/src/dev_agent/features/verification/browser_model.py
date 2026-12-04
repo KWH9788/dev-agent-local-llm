@@ -65,6 +65,10 @@ approved_procedures의 approved_text가 각 블록이 수행할 원문이다. �
 복합 절차의 모든 조작·반복을 그 블록에서 끝내며 뒤 절차로 밀거나 마지막 절차를 누락하지 않는다.
 approved_screen_actions가 지정된 블록은 각 조작을 지정 순서대로 한 번씩 수행한다.
 fill의 field는 승인된 입력의 이름이며 target을 선택하는 근거다. 작업을 대체하는 reload나 http를 추가하지 않는다.
+nonblank=true인 fill은 승인된 입력에 공백 외 값을 입력한다. 교체 절차에는 기존 값과 다른 짧은 표본을 사용한다.
+current=true인 버튼은 초기 연결 없이 현재 이름으로 찾는다.
+editable=true인 입력은 이름 검사, 입력 조작, 값·표시 관측에 동일한 이름 없는 editable 대상을 사용한다.
+저장으로 기존 값을 교체할 때 이전 값의 부재는 저장 뒤에 확인한다. 저장 전에는 기존 값이 남아 있을 수 있다.
 첫 클릭에 before가 있으면 before_click에서 승인된 시작 상태를 화면으로 먼저 관측한다.
 between_actions가 있으면 연속 조작 사이의 관측을 그 순서로 담는다. 각 배열은 해당 조작 직후의 expect만 담고,
 중간 관측이 필요 없는 간격에는 빈 배열을 사용한다.
@@ -295,7 +299,7 @@ earlier_success와 earlier_error는 보류된 첫 요청이 승인 절차에서 
 def screen_action_schema(action, definitions, initial_names):
     if action['op'] == 'click':
         target = browser_obligations.role_schema(('button',), [action['name']])
-        target['properties']['bind'] = ({'enum':[None,'initial']} if action['name'] in (initial_names or ())
+        target['properties']['bind'] = ({'enum':[None,'initial']} if not action.get('current') and action['name'] in (initial_names or ())
                                         else {'type':'null'})
         target['required'].append('bind')
         properties = {'op':{'type':'string','const':'click'}, 'target':target,
@@ -303,8 +307,13 @@ def screen_action_schema(action, definitions, initial_names):
         return {'type':'object','properties':properties,'required':['op','target'],'additionalProperties':False}
     if action['op'] == 'fill':
         schema = definitions['Fill']
-        return {**schema, 'properties':{**schema['properties'],
-                                        'value':{'type':'string','const':action['value']}}}
+        properties = dict(schema['properties'])
+        value = ({'type':'string','minLength':1} if action.get('nonblank')
+                 else {'type':'string','const':action['value']})
+        properties['value'] = value
+        if action.get('editable'):
+            properties['target'] = {'$ref':'#/$defs/EditableInput'}
+        return {**schema, 'properties':properties}
     return {'$ref':'#/$defs/Reload'}
 
 
@@ -434,6 +443,8 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
             public_button=browser_obligations.approved_public_button(scenario,initial_names)
             if public_button and 1 not in approved_clicks:
                 approved_clicks[1]=public_button
+            if not direct_http and not linked_lookup:
+                browser_obligations.link_public_open(screen_actions,scenario,public_button)
             readback=(browser_obligations.approved_editor_readback(description,scenario,approved_clicks)
                       if not linked_lookup else None)
             if readback:
@@ -443,6 +454,7 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
             prefills=browser_obligations.approved_prefills(description,scenario['steps'])
             editor_transitions=browser_obligations.approved_editor_transitions(description,scenario['steps'])
             control_names=browser_obligations.approved_control_names(description,scenario['steps'])
+            browser_obligations.link_independent_input(screen_actions,control_names,ui_interface)
             # Public response fixtures rewrite the action sequence before observations are expanded.
             structured_names=control_names if not linked_lookup else ()
             query = browser_obligations.storage_query_target(description, [
@@ -684,7 +696,10 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                         browser_obligations.observe_editor_transition(
                             transition, proposal['procedures'][transition['source_step']-1]['steps'])
                     browser_obligations.observe_persisted_replacement(
-                        description, scenario['steps'], proposal['procedures'], editor_transitions)
+                        description, scenario['steps'], proposal['procedures'], editor_transitions,
+                        creation_visible=bool(re.search(
+                            r'\bthe original (?:name|title|value|label) (?:appears|is visible) after creation\b',
+                            scenario['expected'],re.I)))
                     for condition in approved_conditions:
                         if 'retained_display_observation' in condition:
                             browser_obligations.observe_retained_display(

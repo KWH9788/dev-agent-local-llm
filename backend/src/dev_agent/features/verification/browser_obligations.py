@@ -37,7 +37,7 @@ _ROW_ACTION = re.compile(r'\bclick (?:the )?(?P<button>[^,.]+?) in (?:the )?(?P<
 _EDITOR_BUTTON = re.compile(r'\s+and (?:an? |the )?([^.!?,;]+?) button\b', re.I)
 _EDIT_TRANSITION = re.compile(
     r'(?:^|(?<=[.!?])\s+)(?P<open>[A-Z][a-z]+) puts the selected '
-    r'(?:name|title|value|label) in [^.!?,;]+? and (?:enables|shows|displays) '
+    r'(?:name|title|value|label) in (?P<field>[^.!?,;]+?) and (?:enables|shows|displays) '
     r'(?:an? |the )?(?P<submit>[^.!?,;]+?) button\b',
 )
 _BLOCK_STORAGE = re.compile(r'^block (?:browser storage|localStorage) writes\b', re.I)
@@ -69,13 +69,21 @@ _INITIAL_DISPLAY_EN = re.compile(rf'\b(?:initially|on first load),?\s+(?:show|di
 _RETAINED_DISPLAY = re.compile(r'확정된\s+(?P<label>[^.!?,]+?)(?:과|와)\s+편집 상태가 유지된다')
 _SAVED_DISPLAY = re.compile(r'저장하면\s+(?P<label>[^.!?,]+?)(?:과|와)\s+[^.!?,]+? 버튼이 표시된다')
 _BUTTON_PROCEDURE = re.compile(rf'^(?P<label>{_NAME_LITERAL}|[^.!?,]+?)(?:을|를)\s+누른다[.!。]?$')
+_EXACT_BUTTON_NAME = re.compile(rf'(?:^|[.!?。]\s+)[^.!?。]*?(?:조작|버튼)(?:의)?\s+이름은\s+정확히\s+(?P<name>{_NAME_LITERAL})(?:이다|다)(?=[.!?。]|$)', re.I)
 _CLICK_PROCEDURE = re.compile(rf'^(?:click|press) (?:the )?(?P<label>{_NAME_LITERAL}|{_PLAIN_LABEL})(?: button)?[.!]?$', re.I)
 _CLICK_CONTEXT = re.compile(r'\s+(?:again|(?P<state>on the initially [\w -]+ screen))\s*$', re.I)
 _PUBLIC_CONTEXT = re.compile(r'^without (?:signing in|logging in|credentials),\s+', re.I)
+_PUBLIC_OPEN = re.compile(r'^open without (?:signing in|logging in|credentials) and\s+', re.I)
+_PUBLIC_SCREEN_OPEN = re.compile(
+    r'^open (?:the [\w -]+ )?without (?:signing in|logging in|credentials)[.!]?$'
+    r'|^(?:인증|로그인) 없이 [^.!?。]+ (?:연다|열어 본다)[.!。]?$', re.I)
 _ORDERED_ACTION = re.compile(r'\s+(?:and(?: then)?|then)\s+(?=(?:click|press|reload|refresh)\b)', re.I)
-_RELOAD_ACTION = re.compile(r'(?:reload|refresh)(?: the page)?', re.I)
+_RELOAD_ACTION = re.compile(r'(?:reload|refresh)(?: the page)?|새로고침한다', re.I)
 _LITERAL_INPUT = re.compile(rf'enter (?P<value>{_NAME_LITERAL}|[\w-]+) (?:in|into) (?P<field>{_NAME_LITERAL}|{_PLAIN_LABEL})', re.I)
 _EMPTY_INPUT = re.compile(rf'leave (?P<field>{_NAME_LITERAL}|{_PLAIN_LABEL}) empty', re.I)
+_LOCAL_LITERAL_INPUT = re.compile(rf'(?P<field>[^.!?,;]{{1,100}}?)에\s+(?P<value>{_NAME_LITERAL}|[+-]?\d+(?:\.\d+)?)(?:을|를)\s+입력한다')
+_LOCAL_EMPTY_INPUT = re.compile(r'(?P<field>[^.!?,;]{1,100}?)(?:을|를)\s+(?:비운다|비워 둔다)')
+_ADD_DECLARATION = re.compile(r'(?:^|(?<=[.!?])\s+)Provide an? (?P<button>Add(?: [\w-]+){0,5}) button[.!?]', re.I)
 _SAVED_RECORD_ABSENCE = re.compile(r'\bno (?:[\w-]+ ){1,3}is saved[.!]?$', re.I)
 _BLANK_SUBMISSION = re.compile(r'\b(?:add|save|submit|create)\b[^.!?]*\b(?:blank|empty)\b', re.I)
 _LAYOUT_COUNT = re.compile(r'\b(?:one|two|three|number of|count of|\d+) (?:lists?|tables?|grids?)\b', re.I)
@@ -333,6 +341,7 @@ def approved_button_names(description, initial_names):
     names = set(initial_names or [])
     names.update(match['name'][1:-1] for match in re.finditer(
         rf'(?P<name>{_NAME_LITERAL})\s*(?:button\b|버튼)', description, re.I))
+    names.update(match['name'][1:-1] for match in _EXACT_BUTTON_NAME.finditer(description))
     return names
 
 
@@ -373,19 +382,62 @@ def approved_screen_actions(description, procedures, initial_names):
                 actions.append(action)
             elif _RELOAD_ACTION.fullmatch(clause):
                 actions.append({'op':'reload'})
-            elif match := _LITERAL_INPUT.fullmatch(clause):
+            elif match := _LITERAL_INPUT.fullmatch(clause) or _LOCAL_LITERAL_INPUT.fullmatch(clause):
                 actions.append({'op':'fill','field':match['field'],'value':match['value'].strip(' "\'“”‘’')})
-            elif match := _EMPTY_INPUT.fullmatch(clause):
+            elif match := _EMPTY_INPUT.fullmatch(clause) or _LOCAL_EMPTY_INPUT.fullmatch(clause):
                 actions.append({'op':'fill','field':match['field'],'value':''})
             else:
                 break
         else:
             if actions:
                 result[source] = actions
+    for transition in approved_editor_transitions(description, procedures):
+        source = transition['source_step']
+        opening = re.escape(transition['open'])
+        if re.fullmatch(rf'{opening}(?: it| the selected (?:row|item|entry)) and save a different '
+                        r'(?:name|title|value|label)[.!]?', procedures[source-1].strip(), re.I):
+            result.setdefault(source, [
+                {'op':'click','name':transition['open']},
+                {'op':'fill','field':transition['field'],'nonblank':True},
+                {'op':'click','name':transition['submit'],'current':True},
+            ])
+    fields = list(_LABEL_CONTROL.finditer(description))
+    buttons = {match['button'] for match in _ADD_DECLARATION.finditer(description)}
+    if len(fields) == len(buttons) == 1:
+        already_linked = set(result)
+        declaration = fields[0]
+        field = declaration['name'].strip(' "\'“”‘’')
+        subject = re.sub(r'\s+(?:input|field)$','',declaration['subject'],flags=re.I)
+        records = record_buttons(description)
+        for source, procedure in enumerate(procedures,1):
+            if source in already_linked:
+                continue
+            text = _PUBLIC_OPEN.sub('', procedure.strip().rstrip('.!'))
+            if match := re.fullmatch(rf'(?:attempt to )?(?:add|create) (?:a|an|one) (?P<blank>blank )?{re.escape(subject)}',text,re.I):
+                fill = {'op':'fill','field':field}
+                fill.update({'value':''} if match['blank'] else {'nonblank':True})
+                result[source] = [fill,{'op':'click','name':next(iter(buttons))}]
+            elif re.fullmatch(rf'delete the remaining {re.escape(subject)} and reload(?: the page)?(?: again)?',text,re.I):
+                deletes = [button for button in records if button.casefold() == 'delete']
+                if len(deletes) == 1:
+                    result[source] = [{'op':'click','name':deletes[0],'current':True},{'op':'reload'}]
     return result
 
 
 def screen_action_findings(approved, procedures):
+    def matches_action(action, step):
+        if action['op'] != step.get('op'):
+            return False
+        if action['op'] == 'click':
+            target = step.get('target')
+            return (isinstance(target,dict) and clicks_button(step, action['name'])
+                    and (not action.get('current') or not target.get('bind')))
+        if action['op'] == 'fill':
+            value = step.get('value')
+            return (isinstance(value,str) and (bool(value.strip()) if action.get('nonblank') else value == action['value'])
+                    and (not action.get('editable') or step.get('target') == {'by':'input','value':'editable'}))
+        return True
+
     findings = []
     for block in procedures:
         source = block['source_step']
@@ -394,13 +446,7 @@ def screen_action_findings(approved, procedures):
         expected = approved[source]
         steps = [step for step in block['steps'] if isinstance(step,dict)]
         actual = [step for step in steps if step.get('op') != 'expect']
-        matches = len(expected) == len(actual) and all(
-            action['op'] == step.get('op')
-            and (action['op'] != 'click' or isinstance(step.get('target'),dict) and all(
-                (step.get('target') or {}).get(key) == value
-                for key,value in current_button(action['name']).items()))
-            and (action['op'] != 'fill' or step.get('value') == action['value'])
-            for action,step in zip(expected,actual))
+        matches = len(expected) == len(actual) and all(matches_action(action,step) for action,step in zip(expected,actual))
         if not matches:
             findings.append({'source_step':source,'status':'contradictory',
                              'reason':f'Perform the approved actions once each in order: {expected}. '
@@ -420,6 +466,24 @@ def approved_public_button(scenario, initial_names):
         if name in (initial_names or ()):
             return name
     return None
+
+
+def link_public_open(actions, scenario, button):
+    if button and _PUBLIC_SCREEN_OPEN.fullmatch(scenario['steps'][0].strip()):
+        actions.setdefault(1,[{'op':'click','name':button}])
+
+
+def link_independent_input(actions, obligations, interface):
+    """Require a name-independent lookup when one initial editable input is known."""
+    if (len(obligations) != 1 or not interface or interface.get('truncated')
+            or interface.get('discovery_errors_present')):
+        return
+    editables = [control for control in interface['controls'] if control['role'] in EDITABLE_ROLES]
+    if len(editables) == 1:
+        for sequence in actions.values():
+            for action in sequence:
+                if action['op']=='fill' and action['field']==obligations[0]['value']:
+                    action['editable'] = True
 
 
 def approved_initial_display(description):
@@ -569,7 +633,8 @@ def procedure_findings(scenario, description, procedures, approved_clicks, contr
 
 def approved_editor_transitions(description, procedures):
     """Link a declared edit-to-submit transition to an explicit edit-and-save procedure."""
-    return [{'source_step': index, 'open': match['open'], 'submit': match['submit'].strip(' "\'“”‘’')}
+    return [{'source_step': index, 'open': match['open'], 'submit': match['submit'].strip(' "\'“”‘’'),
+             'field': match['field'].strip(' "\'“”‘’')}
             for match in _EDIT_TRANSITION.finditer(description)
             for index, step in enumerate(procedures, 1)
             if re.match(rf'^{re.escape(match["open"])}\b[^.!?]*\band save\b', step, re.I)]
@@ -589,7 +654,7 @@ def observe_editor_transition(obligation, steps):
     steps.insert(opens[0] + 1, check)
 
 
-def observe_persisted_replacement(description, approved_steps, procedures, transitions):
+def observe_persisted_replacement(description, approved_steps, procedures, transitions, creation_visible=False):
     """Read both sides of a replacement after the approved standalone reload."""
     if len(transitions) != 1 or not re.search(r'\bSaving replaces (?:that|the selected)\b', description, re.I):
         return
@@ -598,7 +663,8 @@ def observe_persisted_replacement(description, approved_steps, procedures, trans
         r'(?:reload|refresh)(?: the page)?[.!]?', approved_steps[source].strip(), re.I
     ):
         return
-    previous = [step for block in procedures[:source - 1] for step in block['steps']]
+    earlier = procedures[:source - 1]
+    previous = [step for block in earlier for step in block['steps']]
     edit = procedures[source - 1]['steps']
     reload_steps = procedures[source]['steps']
     original = [step for step in previous if step['op'] == 'fill']
@@ -613,9 +679,25 @@ def observe_persisted_replacement(description, approved_steps, procedures, trans
     visible = {'op': 'expect', 'target': old, 'property': 'visible', 'value': True}
     after_create = previous[previous.index(original[0]) + 1:]
     after_reload = [i for i, step in enumerate(reload_steps) if step['op'] != 'expect']
+    if creation_visible and not any(step['op']=='reload' for step in after_create):
+        block = next(item['steps'] for item in earlier if any(step is original[0] for step in item['steps']))
+        fills = next(i for i,step in enumerate(block) if step is original[0])
+        if any(step['op']=='click' for step in block[fills+1:]) and visible not in block[fills+1:]:
+            block.append(visible)
+            after_create.append(visible)
     if (visible not in after_create or not any(step['op'] == 'click' for step in after_create[:after_create.index(visible)])
             or len(after_reload) != 1 or reload_steps[after_reload[0]]['op'] != 'reload'):
         raise ValueError('Observe the original after creation and actually reload in the approved reload procedure.')
+    if creation_visible:
+        submit = next(i for i,s in enumerate(edit) if clicks_button(s,transitions[0]['submit']))
+        if any(step.get('target')==old and (
+                step['property']=='visible' and step['value'] is False
+                or step['property']=='count' and step['value']==0)
+               for step in edit[:submit] if step['op']=='expect'):
+            raise ValueError('Observe original text absence after clicking the approved save button, not in between_actions.')
+        absent = {'op':'expect','target':old,'property':'count','value':0}
+        if absent not in edit[submit+1:]:
+            edit.append(absent)
     tail = reload_steps[after_reload[0] + 1:]
     for check in ({**visible, 'target': new}, {'op': 'expect', 'target': old, 'property': 'count', 'value': 0}):
         if check not in tail:
@@ -686,7 +768,8 @@ def empty_collection(text, approved_steps, description):
 def replacement_observations(text, screen_actions):
     """Ground both names and the checkpoint in a fully recognized sequence."""
     updates = [(source, actions[0]) for source, actions in screen_actions.items()
-               if len(actions) == 2 and actions[0]['op'] == 'fill' and actions[1]['op'] == 'click']
+               if len(actions) == 2 and actions[0]['op'] == 'fill' and 'value' in actions[0]
+               and actions[1]['op'] == 'click']
     if len(updates) != 2:
         return []
     (_, original), (saved, replacement) = updates
