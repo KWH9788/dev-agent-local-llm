@@ -84,6 +84,8 @@ collection_observation은 지정 절차에서 컨테이너 내부의 업무 항�
 after_click이 지정되면 버튼을 누른 뒤 관측한다. visible_observation은 지정 절차 후반에 문구를
 지정된 영역에서 visible=true로 확인한다. after_reload가 true이면 reload 뒤에 관측한다.
 approved_prefills가 있으면 지정 절차에서 해당 버튼을 누르고 같은 입력을 수정하기 전에 승인된 value를 관측한다.
+approved_control_names가 있으면 source_step에서 승인된 value를 accessible_name으로 관측한다.
+컨트롤이 나타난 뒤, 해당 이름에 의존하는 조작 전에 역할과 필요한 영역으로 조회한다.
 '''
 
 REVIEW='''당신은 독립 UI 검사 계획의 내용 검토자다. 승인 document와 단일 scenario/case만 받는다.
@@ -93,6 +95,7 @@ REVIEW='''당신은 독립 UI 검사 계획의 내용 검토자다. 승인 docum
 승인본이 입력·선택 컨트롤의 이름 또는 라벨 자체를 확인하라고 명시하면 accessible_name으로 확인해야 한다.
 해당 조건에 visible/value만 있고 accessible_name이 없으면 누락으로 판정한다.
 accessible_name의 target 역할·영역과 기대 이름의 승인 근거를 대조한다.
+approved_control_names의 각 관측을 해당 source_step의 checked_steps에서 직접 인용한다.
 번호·coverage rationale만으로 승인하지 않는다. 복합 조건, 오류 후 데이터 유지, 초기화도 대조한다.
 permission의 public/restricted가 승인된 역할·권한과 맞는지 확인한다. 제한된 API는 직접 거부 검사가
 필요하고 공개 UI는 인증 없이 실제 사용해야 한다. 승인을 낮춰 public으로 분류하면 문제다.
@@ -340,6 +343,7 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
             description=requirement.get('description','')
             approved_conditions=expected_conditions(scenario,description,ui_interface)
             prefills=browser_obligations.approved_prefills(description,scenario['steps'])
+            control_names=browser_obligations.approved_control_names(description,scenario['steps'])
             query = browser_obligations.storage_query_target(description, [
                 step for related in requirement['scenarios'] if related['kind'] == 'normal'
                 for step in related['steps']
@@ -479,6 +483,7 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                     'scenario':scenario,'approved_procedures':approved_procedures,'approved_expected_conditions':approved_conditions,
                     'previous_proposal':feedback}
                 if prefills:payload['approved_prefills']=prefills
+                if control_names:payload['approved_control_names']=control_names
                 answer=request('proposal',proposal_prompt,payload,output)
                 if set(answer)=={'error'} and isinstance(answer['error'],str):
                     raise model.ModelError('unsupported_browser_verification: '+answer['error'][:2000])
@@ -520,10 +525,13 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                         'reason':'Observe the approved prefilled input value after opening the editor and before filling the input.'}
                         for row in prefills if not browser_obligations.observes_prefill(
                             row,proposal['procedures'][row['source_step']-1]['steps']))
+                    findings.extend(control_name_findings(control_names, proposal))
                     if findings:raise ReviewFindings(findings)
-                    review=request('review',review_prompt,{'document':focused_document,'scenario_id':identifier,
+                    review_payload={'document':focused_document,'scenario_id':identifier,
                         'scenario':scenario,'approved_procedures':approved_procedures,
-                        'approved_expected_conditions':approved_conditions,'case':review_case(proposal)},
+                        'approved_expected_conditions':approved_conditions,'case':review_case(proposal)}
+                    if control_names:review_payload['approved_control_names']=control_names
+                    review=request('review',review_prompt,review_payload,
                         review_schema(proposal,scenario,outcome_schemas))
                     if linked_lookup:
                         outcome=review.get('public_data_outcome')
@@ -534,7 +542,7 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                             raise ValueError(f'Match required_public_data to the approved scenario outcome {outcome}. '
                                              'Exercise the browser request and observe only the approved screen result.')
                         review={key:value for key,value in review.items() if key!='public_data_outcome'}
-                    validate_review(review,proposal,scenario,approved_conditions)
+                    validate_review(review,proposal,scenario,approved_conditions,control_names)
                     if setups and query:
                         browser_obligations.storage_readback(case, approved_conditions, query)
                         browser_plan.validate({'schema_version':6,'cases':[{**case,'id':scenario['requirement_id']+':1'}]},
@@ -816,7 +824,22 @@ class ReviewFindings(ValueError):
         super().__init__('Content review: ' + json.dumps(self.findings, ensure_ascii=False))
 
 
-def validate_review(review,proposal,scenario,approved_conditions=None):
+def control_name_findings(obligations, proposal, reviewed_procedures=None):
+    findings = []
+    for obligation in obligations:
+        source = obligation['source_step']
+        steps = proposal['procedures'][source - 1]['steps']
+        cited = (range(1, len(steps) + 1) if reviewed_procedures is None
+                 else reviewed_procedures[source - 1]['checked_steps'])
+        if not browser_obligations.observes_control_name(obligation, steps, cited):
+            name = json.dumps(obligation['value'], ensure_ascii=False)
+            findings.append({'source_step': source, 'status': 'missing',
+                             'reason': f'Observe and cite accessible_name {name} in this procedure. '
+                                       'Find the control by role and optional region before acting by name.'})
+    return findings
+
+
+def validate_review(review,proposal,scenario,approved_conditions=None,control_names=()):
     if set(review)!={'procedures','expected_conditions'} or not isinstance(review['procedures'],list) or len(review['procedures'])!=len(proposal['procedures']):
         raise ValueError('Every approved procedure needs a content review')
     problems=[]
@@ -831,6 +854,7 @@ def validate_review(review,proposal,scenario,approved_conditions=None):
         if row['status']!='covered':problems.append(row)
         elif not any(block['steps'][i-1]['op'] in ('expect','http') for i in row['checked_steps']):
             raise ValueError('Covered review must cite actual expected observations, not only IDs or actions')
+    problems.extend(control_name_findings(control_names, proposal, review['procedures']))
     conditions=review['expected_conditions']
     if approved_conditions is None:approved_conditions=expected_conditions(scenario)
     if not isinstance(conditions,list) or len(conditions)!=len(approved_conditions):

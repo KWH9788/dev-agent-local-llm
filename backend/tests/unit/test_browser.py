@@ -51,6 +51,51 @@ class BrowserPlanTests(unittest.TestCase):
         self.assertEqual(check_for_review['property'], 'accessible_name')
         self.assertEqual(check_for_review['value'], 'Amount')
 
+    def test_approved_control_name_must_be_observed_and_cited_in_its_procedure(self):
+        approved = document()
+        requirement = approved['content']['requirements'][0]
+        scenario = requirement['scenarios'][0]
+        scenario['steps'][1] = 'Enter 2 in Amount and click Add twice'
+        requirement['scenarios'] = [scenario]
+        requirement['description'] += ' Label the amount input "Amount".'
+        case = copy.deepcopy(PLAN['cases'][0])
+        without_name = model_proposal(case)
+        check = {'op':'expect','property':'accessible_name','value':'Amount',
+                 'target':{'by':'role','value':'spinbutton'}}
+        wrong_value = copy.deepcopy(without_name)
+        wrong_value['procedures'][1]['steps'].insert(0, {**check, 'value':'Amount:'})
+        wrong_procedure = copy.deepcopy(without_name)
+        wrong_procedure['procedures'][0]['steps'].insert(0, check)
+        for answer in (without_name, wrong_value, wrong_procedure):
+            with self.subTest(answer=answer), patch.object(code_model, 'request_json',
+                                                           side_effect=[answer, answer]) as request:
+                with self.assertRaisesRegex(model.ModelError, 'Observe and cite accessible_name'):
+                    browser_model.generate(approved)
+                feedback = request.call_args_list[1].args[1]['previous_proposal']
+                self.assertEqual(feedback['findings'][0]['source_step'], 2)
+
+        case['steps'].insert(2, check)
+        case['coverage'][1]['step_indices'] = list(range(3, 9))
+        case['coverage'][2]['step_indices'] = [9, 10, 11]
+        good_review = review(case)
+        bad_review = copy.deepcopy(good_review)
+        bad_review['procedures'][1]['checked_steps'].remove(1)
+        answer = model_proposal(case)
+        with patch.object(code_model, 'request_json', side_effect=[answer, bad_review, answer, good_review]):
+            self.assertEqual(browser_model.generate(approved)['cases'], [case])
+
+    def test_control_name_obligations_require_an_explicit_name_and_relevant_procedure(self):
+        names = browser_obligations.approved_control_names
+        text = '설정 입력란의 접근 가능한 이름은 정확히 ‘예약 시간:’이다.'
+        procedures = ['설정을 연다', '예약 시간:에 30을 입력한다']
+        self.assertEqual(names(text, procedures), [
+            {'source_step':2, 'value':'예약 시간:', 'approved_text':'입력란의 접근 가능한 이름은 정확히 ‘예약 시간:’'}])
+        self.assertEqual(names(text, ['시간 정보를 조회한다']), [])
+        self.assertEqual(names('Enter the reservation time in the input.', procedures), [])
+        self.assertEqual(names('Label the recipient field with the selected contact name.', ['Enter a recipient']), [])
+        self.assertEqual(names('Label the recipient field Delivery recipient.', ['Enter a recipient'])[0]['value'],
+                         'Delivery recipient')
+
     def test_public_data_case_requires_bound_transport_and_counts_missing_request_as_defect(self):
         plan=copy.deepcopy(PLAN)
         transport={'method':'GET','path':'/public/status','query':{'location':'ID'},'requirement_ids':['REQ-001']}
