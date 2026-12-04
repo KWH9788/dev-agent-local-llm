@@ -175,6 +175,69 @@ class BrowserPlanTests(unittest.TestCase):
         self.assertEqual([row['source_step'] for row in findings(
             scenario,approval,misplaced,clicks,names,{**inventory,'truncated':True})],[1])
 
+    def test_approved_screen_actions_keep_context_and_operation_order(self):
+        procedures = ['Click Close panel on the initially closed screen', 'Click Close panel again',
+                      'Without signing in, enter "Rack 7" in Storage code and click Save asset',
+                      'Click Remove asset and refresh the page', 'Send GET /assets',
+                      'Click Save asset or Remove asset']
+        actions = browser_obligations.approved_screen_actions(
+            '', procedures, ['Close panel','Save asset','Remove asset'])
+        close = {'op':'click','name':'Close panel'}
+        save = {'op':'click','name':'Save asset'}
+        fill = {'op':'fill','field':'Storage code','value':'Rack 7'}
+        remove = {'op':'click','name':'Remove asset'}
+        reload = {'op':'reload'}
+        self.assertEqual(actions,{1:[{**close,'before':'on the initially closed screen'}],
+                                  2:[close],3:[fill,save],4:[remove,reload]})
+        apply = lambda name: {'op':'click','target':browser_obligations.current_button(name)}
+        typed_fill = {'op':'fill','target':{'by':'label','value':'Storage code'},'value':'Rack 7'}
+        hidden = {'op':'expect','target':{'by':'role','value':'dialog'},'property':'visible','value':False}
+        blocks = [{'source_step':1,'steps':[hidden,apply('Close panel')]},
+                  {'source_step':2,'steps':[apply('Close panel')]},
+                  {'source_step':3,'steps':[typed_fill,apply('Save asset')]},
+                  {'source_step':4,'steps':[apply('Remove asset'),reload]},
+                  {'source_step':5,'steps':[{'op':'http'}]}]
+        check = browser_obligations.screen_action_findings
+        self.assertEqual(check(actions,blocks),[])
+        for index, wrong in ((0,[apply('Close panel'),hidden]), (1,[reload,{'op':'http'}]),
+                             (2,[apply('Save asset'),typed_fill]),
+                             (2,[{**typed_fill,'value':'Rack 8'},apply('Save asset')]),
+                             (3,[reload,apply('Remove asset')])):
+            candidate = copy.deepcopy(blocks)
+            candidate[index]['steps'] = wrong
+            self.assertEqual([row['source_step'] for row in check(actions,candidate)],[index+1])
+
+    def test_browser_proposal_retries_action_substitution_and_limits_operation_schema(self):
+        approved = document()
+        requirement = approved['content']['requirements'][0]
+        requirement['scenarios'] = [{'kind':'normal','steps':['Enter 2 in Amount and click Add'],
+                                     'expected':'The value becomes 2.'}]
+        target = {'by':'role','value':'button','name':'Add','bind':None}
+        interface = {'controls':[{'role':'button','aria_label':'','label':'','visible_text':'Add'}]}
+        check = copy.deepcopy(PLAN['cases'][0]['steps'][4])
+        first = {'op':'fill','target':{'by':'label','value':'Amount'},'value':'2'}
+        submit = {'op':'click','target':target}
+        entered = {'op':'expect','target':first['target'],'property':'value','value':'2'}
+        block = {'source_step':1,'rationale':'Submit and observe the amount',
+                 'steps':[first,submit],'between_actions':[[entered]],'observation':check}
+        answer = {'id':'REQ-001:1','procedures':[block]}
+        wrong = {'id':answer['id'],'procedures':[{**block,'steps':[{'op':'reload'}],'between_actions':[[]]}]}
+        del wrong['procedures'][0]['between_actions']
+        ref = {'source_step':1,'step_index':4}
+        review_answer = {'procedures':[{'source_step':1,'status':'covered','checked_steps':[4],'reason':'Observed value'}],
+                         'expected_conditions':[{'condition_index':1,'scope':'specific','status':'covered',
+                                                 'reason':'Observed value','observations':[ref]}]}
+        with patch.object(code_model,'request_json',side_effect=[wrong,answer,review_answer]) as client:
+            case, = browser_model.generate(approved,ui_interface=interface)['cases']
+        self.assertEqual([step['op'] for step in case['steps']], ['fill','expect','click','expect'])
+        first_request = client.call_args_list[0]
+        properties = first_request.kwargs['schema']['anyOf'][0]['properties']['procedures']['prefixItems'][0]['properties']
+        self.assertEqual(properties['steps']['prefixItems'][0]['properties']['value']['const'],'2')
+        self.assertEqual(properties['steps']['prefixItems'][1]['properties']['target']['properties']['name']['enum'],['Add'])
+        self.assertEqual(properties['observation'],{'$ref':'#/$defs/Expect'})
+        feedback = client.call_args_list[1].args[1]['previous_proposal']['findings']
+        self.assertEqual([(row['source_step'], row['status']) for row in feedback],[(1,'contradictory')])
+
     def test_blank_record_submission_observes_records_instead_of_list_container(self):
         scenario = {'kind':'exception','steps':['Submit a blank item'],
                     'expected':'A warning is visible and no item is saved.'}
