@@ -16,6 +16,7 @@ _HIDDEN = {'not visible', 'hidden', 'not shown', 'not displayed', '보이지 않
 _REGIONS = {'list': ('list', 'listbox'), 'table': ('table', 'grid'), 'dialog': ('dialog',)}
 _RELOAD_STEP = re.compile(r'(?:^|[.!?]\s+|\b(?:and|then)\s+)(?:reload|refresh)\b|새로고침한다', re.I)
 _EMPTY = re.compile(r'(?:the )?(?P<region>list|table) (?:is empty|has no [\w-]+s)', re.I)
+_EMPTY_REGION = re.compile(r'the (?:[\w-]+ ){0,3}(?P<region>list|table) is empty', re.I)
 _ROW_BUTTON = re.compile(r'\beach\s+(?:row|item|entry)\s+has\s+(?:an?\s+)?buttons?\s+labell?ed\s+([^.!,?;]+)', re.I)
 _OWN_BUTTONS = re.compile(r'\beach\s+(?:saved\s+)?[\w -]+?\s+(?:is visible )?with its own ([^.!?,;]+?) buttons?\b', re.I)
 _EMPTY_AFTER_RELOAD = re.compile(
@@ -28,6 +29,7 @@ _VISIBLE = re.compile(
     r'(?: in the (?P<region>list|table|dialog))?', re.I,
 )
 _ITEM_ROLES = {'list': ('listitem',), 'listbox': ('option',), 'table': ('row',), 'grid': ('row',)}
+_DATA_CELL = {'table': 'cell', 'grid': 'gridcell'}
 _PREFILL = re.compile(r'\b(?:presents|prefills|fills) (?:its|the selected (?:row|item|entry)\'s) '
                       r'(?:name|title|value|label) (?:in|into) (?:the )?([^.!?,;]+?) (?:input|field)\b', re.I)
 _ROW_ACTION = re.compile(r'\bclick (?:the )?(?P<button>[^,.]+?) in (?:the )?(?P<record>[^,.]+?) '
@@ -662,18 +664,16 @@ def observes_retained_display(obligation, procedures, references):
 
 
 def empty_collection(text, approved_steps, description):
-    match = _EMPTY.fullmatch(text.rstrip('.!。！'))
+    condition = text.rstrip('.!。！')
+    match = _EMPTY.fullmatch(condition)
+    if match is None:
+        # A separate positive outcome may share the same sentence.
+        clause = re.split(r'\s+and\s+', condition, flags=re.I)[-1]
+        match = _EMPTY_REGION.fullmatch(clause)
     if match is None:
         return None
     region = match['region'].lower()
-    controls = _ROW_BUTTON.search(description)
-    if controls is None:
-        return None  # The approval does not identify business rows separately from display rows.
-    markers = [label.strip(' \t"\'“”‘’')
-        for label in re.split(r'\s+and\s+', controls[1])]
-    markers = [label for label in markers if 0 < len(label) <= 500]
-    if not markers:
-        return None
+    markers = record_buttons(description)
     obligation = {'within_roles': list(_REGIONS[region]), 'source_step': len(approved_steps), 'row_buttons': markers}
     click = _FINAL_CLICK.search(approved_steps[-1].rstrip('.!。！'))
     button = click['button'].strip(' "\'“”‘’') if click else ''
@@ -681,6 +681,36 @@ def empty_collection(text, approved_steps, description):
             rf'(?<!\w){re.escape(button)} button\b', description, re.I):
         obligation['after_click'] = button
     return obligation
+
+
+def replacement_observations(text, screen_actions):
+    """Ground both names and the checkpoint in a fully recognized sequence."""
+    updates = [(source, actions[0]) for source, actions in screen_actions.items()
+               if len(actions) == 2 and actions[0]['op'] == 'fill' and actions[1]['op'] == 'click']
+    if len(updates) != 2:
+        return []
+    (_, original), (saved, replacement) = updates
+    old, new = original['value'], replacement['value']
+    if original['field'] != replacement['field'] or not old or not new or old.split() == new.split():
+        return []
+    old_pattern, new_pattern = (rf'["“‘\x27]?{re.escape(value)}["”’\x27]?' for value in (old, new))
+    condition = text.rstrip('.!。！')
+    source, reload = saved, False
+    if not re.fullmatch(rf'{new_pattern} replaces {old_pattern} after saving', condition, re.I):
+        match = re.fullmatch(
+            rf'{new_pattern} is visible and {old_pattern} is absent after (?:the )?'
+            r'(?:(?P<ordinal>first|second|third) )?(?:reload|refresh)', condition, re.I)
+        if not match:
+            return []
+        reloads = [pos for pos, actions in screen_actions.items() for action in actions if action['op']=='reload']
+        ordinal = (match['ordinal'] or '').lower()
+        offset = {'first':0, 'second':1, 'third':2}.get(ordinal, 0)
+        if (not ordinal and len(reloads) != 1) or offset >= len(reloads) or reloads[offset] <= saved:
+            return []
+        source, reload = reloads[offset], True
+    return [{'target_text': value, 'property': prop, 'value': expected, 'within_roles': [],
+             'source_step': source, 'after_reload': reload, 'previous_visibility_steps': []}
+            for value,prop,expected in ((new,'visible',True),(old,'count',0))]
 
 
 def empty_records_after_reload(text, approved_steps, description):
@@ -768,7 +798,11 @@ def observes_empty_collection(obligation, step):
             or not scope_matches(obligation, region) or item.get('by') != 'role'
             or item.get('value') not in _ITEM_ROLES[role] or item.get('name') is not None):
         return False
-    return marker.get('value') == 'button' and marker.get('name') in obligation['row_buttons']
+    if obligation['row_buttons']:
+        return marker.get('by') == 'role' and marker.get('value') == 'button' and marker.get('name') in obligation['row_buttons']
+    if role in _DATA_CELL:
+        return marker == {'by':'role','value':_DATA_CELL[role]}
+    return not marker
 
 
 def observes_empty_after_action(obligation, steps, index):
@@ -781,9 +815,10 @@ def observes_empty_after_action(obligation, steps, index):
                           and step['target'].get('name') == button for step in steps[:index]):
         return False
     region = observation['within']
+    region_names = (None, region.get('name'), obligation.get('observed_label'))
     return not any(step['property'] == 'count' and step.get('value') == 0 and not step.get('within')
                    and step['target']['by'] == 'role' and step['target'].get('value') == region['value']
-                   and step['target'].get('name') in (None, region.get('name')) for step in steps[last_action+1:])
+                   and step['target'].get('name') in region_names for step in steps[last_action+1:])
 
 
 def role_schema(roles, names=None, allow_name=False):
@@ -812,7 +847,11 @@ def collection_observation_schema(obligation):
     for region in (scope['value'],) if scope else regions:
         properties = {'op': {'type':'string','const':'expect'}, 'property': {'type':'string','const':'count'},
             'value': {'type':'integer','const':0}, 'within': role_schema((region,), allow_name=scope is None),
-            'target': role_schema(_ITEM_ROLES[region]), 'has': role_schema(('button',), obligation['row_buttons'])}
+            'target': role_schema(_ITEM_ROLES[region])}
+        if obligation['row_buttons']:
+            properties['has'] = role_schema(('button',), obligation['row_buttons'])
+        elif region in _DATA_CELL:
+            properties['has'] = role_schema((_DATA_CELL[region],))
         variants.append({'type':'object','properties':properties,'required':list(properties),'additionalProperties':False})
     return variants[0] if len(variants)==1 else {'anyOf': variants}
 
@@ -875,6 +914,20 @@ def text_observation_schema(item):
         scope = item.get('observed_scope')
         properties['within'] = role_schema((scope['value'],) if scope else item['within_roles'], allow_name=scope is None)
     return {'type': 'object', 'properties': properties, 'required': list(properties), 'additionalProperties': False}
+
+
+def premature_visibility(obligation, procedures):
+    source = obligation.get('source_step')
+    button = obligation.get('after_button')
+    if not source or not button:
+        return False
+    for step in procedures[source - 1]['steps']:
+        if clicks_button(step, button):
+            break
+        if (step['op'] == 'expect' and step['property'] == 'visible' and step['value'] is True
+                and step['target'] == {'by':'text','value':obligation['target_text']}):
+            return True
+    return False
 
 
 def has_observation(obligation, procedures, references):

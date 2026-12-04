@@ -7,6 +7,7 @@ Text=Annotated[str,Field(max_length=500)]
 RegionRole=Literal['list','listbox','table','grid','dialog']
 RegionCount=Annotated[int,Field(strict=True,ge=0,le=1001)]
 COLLECTION_ROLES = ('list', 'listbox', 'table', 'grid')
+NATIVE_COLLECTION_ROLES = {'ul':'list','ol':'list','menu':'list','table':'table'}
 
 
 class Control(Strict):
@@ -71,3 +72,16 @@ def observation_roles(roles, context):
     if all(role in counts for role in COLLECTION_ROLES):
         return list(COLLECTION_ROLES)
     return roles
+
+
+def unique_region_label(scope, context):
+    """Recognize an explicit label for the unique role without changing its lookup."""
+    names = {
+        region['aria_label'] for region in context.get('named_regions', [])
+        if region.get('aria_label') and (
+            region.get('declared_role') or NATIVE_COLLECTION_ROLES.get(region.get('tag'))
+        ) == scope['value']
+    }
+    if len(names) == 1:
+        return next(iter(names))
+    return None

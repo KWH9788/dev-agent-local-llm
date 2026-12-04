@@ -35,6 +35,10 @@ cases += [('python-3.12-stdlib','scoped-removed',set()),
 cases += [('python-3.12-stdlib','empty-collection',set()),
           ('python-3.12-stdlib','retained-collection',{'REQ-001:1'}),
           ('python-3.12-stdlib','missing-collection',{'REQ-001:1'})]
+cases += [('python-3.12-stdlib','inventory-table-empty',set()),
+          ('python-3.12-stdlib','inventory-table-retained',{'REQ-001:1'}),
+          ('python-3.12-stdlib','inventory-table-missing',{'REQ-001:1'}),
+          ('python-3.12-stdlib','inventory-table-ambiguous',{'REQ-001:1'})]
 cases += [('python-3.12-stdlib', 'exact-message-shown', set()),
           ('python-3.12-stdlib', 'exact-message-missing', {'REQ-001:2'})]
 cases += [('python-3.12-stdlib', 'accessible-name-normal', set()),
@@ -115,6 +119,10 @@ for index,(runtime,variant,expected_failures) in enumerate(cases):
         assert results[0]['mismatch_steps']==[11]
         assert results[0]['incomplete_steps'][0]==12
     if variant in ('scoped-missing','missing-collection'):expected_incomplete={'REQ-001:1'}
+    if variant in ('inventory-table-missing','inventory-table-ambiguous'):expected_incomplete={'REQ-001:1'}
+    if variant in ('inventory-table-empty','inventory-table-retained'):
+        assert results[0]['responses'][0]['actual'] == 1
+        assert results[0]['responses'][2]['actual'] == (0 if variant=='inventory-table-empty' else 1)
     if variant=='bad-event-missing-control':
         expected_incomplete={'REQ-001:1','REQ-001:2'}
         assert [r['mismatch_steps'] for r in results]==[[5,7],[],[2]]

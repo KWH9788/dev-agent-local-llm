@@ -1163,6 +1163,48 @@ class BrowserPlanTests(unittest.TestCase):
                                ([button, absent, check], [1]), ([absent, button, check], [])):
             self.assertEqual(browser_model.observation_findings(conditions, {'procedures': [{'steps': steps}]}), missing)
 
+    def test_empty_collection_with_message_requires_both_observations(self):
+        scenario = {'steps':['Submit the request.'],'expected':'Enter an asset code is visible and the inventory table is empty.'}
+        interface = {'region_counts':{'table':1,'grid':0},
+                     'named_regions':[{'tag':'table','declared_role':'','aria_label':'Inventory'}]}
+        description = 'The form shows "Enter an asset code" when a code is missing.'
+        conditions = browser_model.expected_conditions(scenario,description,interface)
+        table = {'by':'role','value':'table'}
+        row_count = {'op':'expect','target':{'by':'role','value':'row'},'within':table,
+                     'has':{'by':'role','value':'cell'},'property':'count','value':0}
+        message = {'op':'expect','target':{'by':'text','value':'Enter an asset code'},'property':'visible','value':True}
+        layout_count = {'op':'expect','target':table,'property':'count','value':0}
+        named_layout = {**layout_count,'target':{**table,'name':'Inventory'}}
+        for steps, missing in (([message,row_count],[]), ([message,layout_count],[1]),
+                               ([row_count],[1]), ([message,{**row_count,'has':None}],[1]),
+                               ([message,row_count,layout_count],[1]), ([message,named_layout,row_count],[1])):
+            self.assertEqual(browser_model.observation_findings(conditions,{'procedures':[{'steps':steps}]}),missing)
+        ambiguous = {'region_counts':{'table':2,'grid':0}}
+        self.assertNotIn('collection_observation',browser_model.expected_conditions(scenario,description,ambiguous)[0])
+        scenario['steps'] = ['Leave Asset code empty and click Submit']
+        actions = browser_obligations.approved_screen_actions('',scenario['steps'],['Submit'])
+        conditions = browser_model.expected_conditions(scenario,description,interface,actions)
+        submit = {'op':'click','target':browser_obligations.current_button('Submit')}
+        for steps, missing in (([submit,message,row_count],[]), ([message,submit,message,row_count],[1])):
+            self.assertEqual(browser_model.observation_findings(conditions,{'procedures':[{'steps':steps}]}),missing)
+
+    def test_replacement_conditions_require_both_values_after_each_checkpoint(self):
+        scenario = {'steps':['Enter Slate in Finish and click Add sample',
+                             'Enter Pearl in Finish and click Apply finish',
+                             'Reload the page', 'Click Clear selection and reload the page'],
+                    'expected':'Pearl replaces Slate after saving. Pearl is visible and Slate is absent after the first reload.'}
+        actions = browser_obligations.approved_screen_actions(
+            '',scenario['steps'],['Add sample','Apply finish','Clear selection'])
+        conditions = browser_model.expected_conditions(scenario,screen_actions=actions)
+        new = {'op':'expect','target':{'by':'text','value':'Pearl'},'property':'visible','value':True}
+        old = {'op':'expect','target':{'by':'text','value':'Slate'},'property':'count','value':0}
+        click = {'op':'click','target':browser_obligations.current_button('Apply finish')}
+        reload = {'op':'reload'}
+        for stored, reloaded, missing in (([click,new,old],[reload,new,old],[]), ([click,new],[reload,new,old],[1]),
+                                          ([click,new,old],[old,reload,new],[2]), ([click,new,old],[],[2])):
+            plan = {'procedures':[{'steps':s} for s in ([],stored,reloaded,[reload,new,old])]}
+            self.assertEqual(browser_model.observation_findings(conditions,plan),missing)
+
     def test_collection_plan_schema_pairs_rows_with_the_observed_list_role(self):
         doc = document()
         requirement = doc['content']['requirements'][0]
