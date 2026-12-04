@@ -453,14 +453,20 @@ def finish_in_database(db, session_id, token, evidence, *, execution_defect=None
         if row['plan']['schema_version'] in (5,6):
             report['console_errors']=result['console_errors']
             report['screenshot_sha256']=result['screenshot']['sha256']
+            confirmed = result['mismatch_steps']
+            blocked = set(result['incomplete_steps'])
+            steps = browser_plan.concrete(case)['steps']
+            if confirmed:
+                report['confirmed_observations'] = browser_plan.confirmed_mismatches(case, steps, result)
+                report['reproduction_actions'] = [
+                    {'step': index, **step} for index, step in enumerate(steps[:confirmed[-1]], 1)
+                    if index not in blocked and step['op'] != 'expect'
+                ]
             if incomplete:
                 # Keep the full evidence on the attempt. Send only the confirmed reproduction to repair.
-                confirmed = result['mismatch_steps']
-                blocked = set(result['incomplete_steps'])
-                steps = browser_plan.concrete(case)['steps']
                 report['reproduction'] = [step for index, step in enumerate(steps[:confirmed[-1]], 1)
                                           if index not in blocked]
-                report['actual'] = browser_plan.confirmed_mismatches(case, steps, result)
+                report['actual'] = report['confirmed_observations']
                 report.pop('console_errors')
                 report.pop('screenshot_sha256')
             if public_data and report['requirement_id'] in public_data['requirement_ids']:

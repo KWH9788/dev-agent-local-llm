@@ -81,7 +81,7 @@ if phase == "serve":
                     assert payload['defects'][0]['preview_observation_step'] == 5
                     assert 'report' not in payload
                 if payload['implementation'].get('interface')=='browser-static':
-                    from tests.fixtures.browser_fixture import files as ui_files
+                    from tests.fixtures.browser_fixture import PLAN as UI_PLAN, files as ui_files
                     files={name:text for name,text in ui_files().items() if name!='app.py'}
                     script = 'static/js/main.js'
                     if script not in payload['files']:
@@ -89,6 +89,17 @@ if phase == "serve":
                         assert defect['kind']=='execution' and defect['stage']=='build'
                         assert f"missing local script '/{script}'" in defect['actual']
                         files = {script: files[script]}
+                    else:
+                        assert body["messages"][0]["content"] == code_model.BROWSER_REPAIR_PROMPT
+                        for defect in payload['defects']:
+                            case = next(case for case in UI_PLAN['cases'] if case['id'] == defect['scenario_id'])
+                            for observation in defect['actual']:
+                                assert observation['check'] == case['steps'][observation['step'] - 1]
+                                assert observation['actual'] != observation['check']['value']
+                            for action in defect['reproduction']:
+                                step = case['steps'][action['step'] - 1]
+                                assert step['op'] != 'expect'
+                                assert {key:value for key,value in action.items() if key != 'step'} == step
                     result={'changes':{name:text.splitlines() for name,text in files.items()}}
                     data=json.dumps({'model':code_model.MODEL,'choices':[{'finish_reason':'stop','message':{'content':json.dumps(result)}}]}).encode()
                     self.send_response(200);self.send_header('Content-Type','application/json');self.end_headers();self.wfile.write(data)
