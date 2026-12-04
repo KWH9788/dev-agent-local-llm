@@ -45,6 +45,9 @@ cases += [('python-3.12-stdlib', 'editable-name-normal', set()),
           ('python-3.12-stdlib', 'editable-name-mismatch', {'REQ-001:1'}),
           ('python-3.12-stdlib', 'editable-name-missing', {'REQ-001:1'}),
           ('python-3.12-stdlib', 'editable-name-ambiguous', {'REQ-001:1'})]
+cases += [('python-3.12-stdlib', 'scoped-entry-normal', set()),
+          ('python-3.12-stdlib', 'scoped-entry-misnamed', {'REQ-001:1'}),
+          ('python-3.12-stdlib', 'scoped-entry-wrong-field', {'REQ-001:1'})]
 cases += [('python-3.12-stdlib', 'retained-display', set()),
           ('python-3.12-stdlib', 'changed-display', {'REQ-001:1'})]
 cases += [('python-3.12-stdlib', 'replacement-committed', set()),
@@ -133,6 +136,14 @@ for index,(runtime,variant,expected_failures) in enumerate(cases):
         response = results[0]['responses'][1]
         assert response['actual'] is None
         assert response['count'] == (0 if variant == 'editable-name-missing' else 2)
+    if variant.startswith('scoped-entry-'):
+        mismatches = {'scoped-entry-normal':[], 'scoped-entry-misnamed':[1],
+                      'scoped-entry-wrong-field':[4,5]}
+        assert results[0]['mismatch_steps'] == mismatches[variant]
+        responses = results[0]['responses']
+        assert responses[2]['count'] == 1 and responses[2]['error'] == ''
+        assert [row['actual'] for row in responses[3:]] == (
+            ['West','East'] if variant == 'scoped-entry-wrong-field' else ['East','Central'])
     if variant in ('retained-display', 'changed-display'):
         responses = results[0]['responses']
         assert responses[0]['actual'] is True and responses[-1]['box'] is None
