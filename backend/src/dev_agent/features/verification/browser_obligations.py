@@ -93,6 +93,23 @@ def observes_control_name(obligation, steps, cited_steps):
     return False
 
 
+def explicitly_event_scoped(text):
+    """Identify clauses with explicit checkpoints and leave mixed timing to content review."""
+    if re.search(r'["“”]|\b(?:always|every|throughout|continuously|at all times)\b', text, re.I):
+        return False
+    event = r'(?:an? |the )?(?:creation|submission|saving|deletion|reload(?:ing)?|refresh(?:ing)?)'
+    condition = text.strip().rstrip('.!?')
+    if re.match(rf'^after {event},\s+', condition, re.I):
+        return ',' not in condition.split(',', 1)[1] and not re.search(
+            r'\b(?:and|but|while)\b', condition.split(',', 1)[1], re.I)
+    clauses = re.split(r',\s+(?:and\s+)?', condition)
+    return all(
+        not re.search(r'\b(?:and|but|while)\b', clause, re.I)
+        and re.search(rf'\b(?:after {event}|survives? (?:an? |the )?(?:reload|refresh))$', clause, re.I)
+        for clause in clauses
+    )
+
+
 def explicitly_empty_lookup(approved_steps):
     return len(approved_steps)==1 and bool(_EXPLICIT_EMPTY_LOOKUP.search(approved_steps[0]))
 
