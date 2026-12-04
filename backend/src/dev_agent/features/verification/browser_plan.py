@@ -356,6 +356,31 @@ def screenshot(value):
         raise ValueError('Screenshot bytes do not match the evidence hash')
 
 
+def confirmed_mismatches(case, steps, result):
+    """Link a missing target to the blocked interaction in the same approved procedure."""
+    findings = []
+    incomplete = set(result['incomplete_steps'])
+    procedure = {index: entry['source_step'] for entry in case['coverage'] for index in entry['step_indices']}
+    for index in result['mismatch_steps']:
+        check = steps[index - 1]
+        response = result['responses'][index - 1]
+        finding = {'step': index, 'check': check, **response}
+        if (check['op'] == 'expect' and check['property'] in ('present', 'visible')
+                and check['value'] is True and response['count'] == 0):
+            skipped = ('expect', 'fill') if check['target'].get('value') == 'button' else ('expect',)
+            following = next(((i, step) for i, step in enumerate(steps[index:], index + 1)
+                              if step['op'] not in skipped), None)
+            if following:
+                number, action = following
+                if (number in incomplete and procedure.get(index) is not None
+                        and procedure[index] == procedure.get(number)
+                        and action['op'] in ('click', 'fill', 'press', 'select', 'check', 'uncheck')
+                        and action['target'] == check['target'] and not check.get('within') and not check.get('has')):
+                    finding['blocked_interaction'] = {'step': number, 'operation': action}
+        findings.append(finding)
+    return findings
+
+
 def evaluate(plan,evidence):
     from dev_agent.features.verification import verification_plan
     if not isinstance(evidence,dict) or set(evidence)!={'cases'} or not isinstance(evidence['cases'],list) or len(evidence['cases'])!=len(plan['cases']):
