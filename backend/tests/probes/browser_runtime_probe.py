@@ -14,6 +14,38 @@ from tests.fixtures.verification_fixture import NODE_FIXED,NODE_IMPLEMENTATION
 
 
 def manifest(runtime,variant):
+    if variant in ('replacement-committed', 'replacement-appended'):
+        doc = browser_storage_fixture.document()
+        requirement = doc['content']['requirements'][0]
+        requirement['description'] = 'Saving replaces the selected location.'
+        scenario = {'kind':'normal','steps':['Create an asset','Edit it and save a different location','Reload the page'],
+                    'expected':'The replacement is visible after reload and the original is absent.'}
+        requirement['scenarios'] = [scenario]
+        source = browser_storage_fixture.files()
+        script = source['static/main.js'].replace(
+            "items.textContent = records.filter(value => value.includes(filter.value)).join(', ');",
+            "items.replaceChildren(...records.map(value => { const row = document.createElement('span');"
+            " row.textContent = value; return row; }));")
+        if variant == 'replacement-appended':
+            script = script.replace('[name, ...records.slice(1)]', '[...records, name]')
+        source['static/main.js'] = script
+        field = {'by':'label','value':'Item'}
+        add, edit, rename = [{'op':'click','target':browser_obligations.current_button(name)}
+                             for name in ('Add', 'Edit', 'Rename')]
+        old = {'op':'expect','target':{'by':'text','value':'Quartz'},'property':'visible','value':True}
+        procedures = [
+            [{'op':'fill','target':field,'value':'Quartz'},add,old],
+            [edit,{'op':'fill','target':field,'value':'Ochre'},rename,
+             {**old,'target':{'by':'text','value':'Ochre'}}],
+            [{'op':'reload'}],
+        ]
+        candidate = {'id':'REQ-001:1','procedures':[
+            {'source_step':i,'rationale':text,'steps':steps}
+            for i,(text,steps) in enumerate(zip(scenario['steps'], procedures),1)]}
+        browser_obligations.observe_persisted_replacement(
+            requirement['description'],scenario['steps'],candidate['procedures'],[{'source_step':2}])
+        case = browser_model.compile_case(candidate,'REQ-001:1',scenario)
+        return bundle(doc,{'schema_version':6,'cases':[case]},source,browser_storage_fixture.STORAGE_IMPLEMENTATION)
     if variant in ('retained-display', 'changed-display'):
         doc = document()
         requirement = doc['content']['requirements'][0]

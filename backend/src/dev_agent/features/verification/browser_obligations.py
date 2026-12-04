@@ -63,6 +63,7 @@ _EXACT_CONTROL_NAME = re.compile(
     re.I,
 )
 _INITIAL_DISPLAY = re.compile(rf'(?:처음에는|초기에는)\s+(?P<label>{_NAME_LITERAL})[^.!?。]*표시한다')
+_INITIAL_DISPLAY_EN = re.compile(rf'\b(?:initially|on first load),?\s+(?:show|display)\s+(?P<label>{_NAME_LITERAL})', re.I)
 _RETAINED_DISPLAY = re.compile(r'확정된\s+(?P<label>[^.!?,]+?)(?:과|와)\s+편집 상태가 유지된다')
 _SAVED_DISPLAY = re.compile(r'저장하면\s+(?P<label>[^.!?,]+?)(?:과|와)\s+[^.!?,]+? 버튼이 표시된다')
 _BUTTON_PROCEDURE = re.compile(rf'^(?P<label>{_NAME_LITERAL}|[^.!?,]+?)(?:을|를)\s+누른다[.!。]?$')
@@ -70,6 +71,10 @@ _CLICK_PROCEDURE = re.compile(rf'^(?:click|press) (?:the )?(?P<label>{_NAME_LITE
 _SAVED_RECORD_ABSENCE = re.compile(r'\bno (?:[\w-]+ ){1,3}is saved[.!]?$', re.I)
 _BLANK_SUBMISSION = re.compile(r'\b(?:add|save|submit|create)\b[^.!?]*\b(?:blank|empty)\b', re.I)
 _LAYOUT_COUNT = re.compile(r'\b(?:one|two|three|number of|count of|\d+) (?:lists?|tables?|grids?)\b', re.I)
+_PUBLIC_BUTTON = re.compile(
+    rf'^(?:use (?P<english>{_NAME_LITERAL}|{_PLAIN_LABEL}) without (?:credentials|logging in)'
+    r'|로그인 없이 (?P<korean>[^.!?,]+?)(?:을|를) 사용할 수 있다)[.!。]?$', re.I,
+)
 
 
 def approved_control_names(description, procedures):
@@ -310,6 +315,33 @@ def approved_button_clicks(description, procedures, initial_names):
             and (name := match['label'].strip(' "\'“”‘’')) in names}
 
 
+def approved_public_button(scenario, initial_names):
+    if scenario['kind'] != 'permission' or len(scenario['steps']) != 1:
+        return None
+    approval = _PUBLIC_BUTTON.fullmatch(scenario['expected'].strip())
+    if approval:
+        name = (approval['english'] or approval['korean']).strip(' "\'“”‘’')
+        if name in (initial_names or ()):
+            return name
+    return None
+
+
+def approved_initial_display(description):
+    match = _INITIAL_DISPLAY.search(description) or _INITIAL_DISPLAY_EN.search(description)
+    return match['label'][1:-1] if match else None
+
+
+def require_initial_display(value, procedures):
+    if not value:
+        return
+    steps = procedures[0]['steps']
+    check = {'op': 'expect', 'target': {'by': 'text', 'value': value},
+             'property': 'visible', 'value': True}
+    first_action = next((i for i, step in enumerate(steps) if step['op'] != 'expect'), len(steps))
+    if check not in steps[:first_action]:
+        steps.insert(0, check)
+
+
 def record_buttons(description):
     declaration = _ROW_BUTTON.search(description) or _OWN_BUTTONS.search(description)
     if declaration is None:
@@ -383,6 +415,39 @@ def observe_editor_transition(obligation, steps):
         raise ValueError('Find the editor submission button by its current name.')
     check = {'op': 'expect', 'target': current_button(obligation['submit']), 'property': 'present', 'value': True}
     steps.insert(opens[0] + 1, check)
+
+
+def observe_persisted_replacement(description, approved_steps, procedures, transitions):
+    """Read both sides of a replacement after the approved standalone reload."""
+    if len(transitions) != 1 or not re.search(r'\bSaving replaces (?:that|the selected)\b', description, re.I):
+        return
+    source = transitions[0]['source_step']
+    if source < 2 or source >= len(procedures) or not re.fullmatch(
+        r'(?:reload|refresh)(?: the page)?[.!]?', approved_steps[source].strip(), re.I
+    ):
+        return
+    previous = [step for block in procedures[:source - 1] for step in block['steps']]
+    edit = procedures[source - 1]['steps']
+    reload_steps = procedures[source]['steps']
+    original = [step for step in previous if step['op'] == 'fill']
+    replacement = [step for step in edit if step['op'] == 'fill']
+    if (len(original) != 1 or len(replacement) != 1
+            or not isinstance(original[0]['value'], str) or not original[0]['value']
+            or not isinstance(replacement[0]['value'], str) or not replacement[0]['value']
+            or original[0]['value'].split() == replacement[0]['value'].split()):
+        raise ValueError('Use a distinct original and replacement text in the approved create and edit procedures.')
+    old = {'by': 'text', 'value': original[0]['value']}
+    new = {'by': 'text', 'value': replacement[0]['value']}
+    visible = {'op': 'expect', 'target': old, 'property': 'visible', 'value': True}
+    after_create = previous[previous.index(original[0]) + 1:]
+    after_reload = [i for i, step in enumerate(reload_steps) if step['op'] != 'expect']
+    if (visible not in after_create or not any(step['op'] == 'click' for step in after_create[:after_create.index(visible)])
+            or len(after_reload) != 1 or reload_steps[after_reload[0]]['op'] != 'reload'):
+        raise ValueError('Observe the original after creation and actually reload in the approved reload procedure.')
+    tail = reload_steps[after_reload[0] + 1:]
+    for check in ({**visible, 'target': new}, {'op': 'expect', 'target': old, 'property': 'count', 'value': 0}):
+        if check not in tail:
+            reload_steps.append(check)
 
 
 def retained_display(text, procedures, description):

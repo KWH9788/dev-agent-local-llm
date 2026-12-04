@@ -112,6 +112,11 @@ retained_display_observation이 있으면 시스템이 초기 표시와 제출 �
 승인된 진입 조작을 다시 실행하고 같은 입력에 새 값이 채워지는지 관측한다.
 approved_editor_transitions가 있으면 지정 절차에서 open 버튼, 변경값 입력, submit 버튼 순서로 조작한다.
 시스템이 편집 진입 직후 현재 submit 버튼 존재를 관측한다.
+approved_initial_display는 시스템이 첫 조작 전에 관측한다. 최초 상태만 규정한 문구는 화면 전환 뒤 반복해서 요구하지 않는다.
+steps가 지정 버튼 클릭으로 시작해야 하는 절차는 그 클릭을 맨 앞에 쓴다. 승인된 클릭 직전 관측이 필요한 경우
+스키마의 before_click에 작성한다. 그 절차의 결과는 클릭 이후에 확인한다.
+저장으로 기존 항목을 교체하고 별도 새로고침 절차가 승인되면, 생성 직후 원본 텍스트를 visible=true로 확인한다.
+시스템은 그 값과 편집 입력값을 사용해 새로고침 뒤 원본 부재와 새 항목 표시를 관측한다.
 '''
 
 REVIEW='''당신은 독립 UI 검사 계획의 내용 검토자다. 승인 document와 단일 scenario/case만 받는다.
@@ -384,6 +389,11 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
             description=requirement.get('description','')
             approved_conditions=expected_conditions(scenario,description,ui_interface)
             approved_clicks=browser_obligations.approved_button_clicks(description,scenario['steps'],initial_names)
+            public_button=browser_obligations.approved_public_button(scenario,initial_names)
+            if public_button and 1 not in approved_clicks:
+                approved_clicks[1]=public_button
+            initial_display=(browser_obligations.approved_initial_display(description)
+                             if scenario['kind']=='normal' and not linked_lookup else None)
             prefills=browser_obligations.approved_prefills(description,scenario['steps'])
             editor_transitions=browser_obligations.approved_editor_transitions(description,scenario['steps'])
             control_names=browser_obligations.approved_control_names(description,scenario['steps'])
@@ -429,6 +439,20 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                         'type':'object', 'properties':{'op': {'type':'string','const':setups[i]}},
                         'required':['op'], 'additionalProperties':False,
                     }])
+                elif not linked_lookup and i in approved_clicks:
+                    name = approved_clicks[i]
+                    button_target = browser_obligations.role_schema(('button',), [name])
+                    bind = {'type':'null'}
+                    if name in (initial_names or ()):
+                        bind = {'enum':[None,'initial']}
+                    button_target['properties']['bind'] = bind
+                    button_target['required'].append('bind')
+                    entry['properties']['steps'].update(minItems=1,prefixItems=[{
+                        'type':'object','properties':{
+                            'op':{'type':'string','const':'click'},'target':button_target},
+                        'required':['op','target'],'additionalProperties':False}])
+                    entry['properties']['before_click']={
+                        'type':'array','maxItems':39,'items':{'$ref':'#/$defs/Expect'}}
                 if visible:
                     entry['properties']['after_observation'] = {
                         'type':'array', 'minItems':len(visible), 'maxItems':len(visible), 'items':False,
@@ -569,6 +593,7 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                     'previous_proposal':feedback}
                 if prefills:payload['approved_prefills']=prefills
                 if approved_clicks:payload['approved_button_clicks']=approved_clicks
+                if initial_display:payload['approved_initial_display']=initial_display
                 if editor_transitions:payload['approved_editor_transitions']=editor_transitions
                 if control_names:payload['approved_control_names']=control_names
                 answer=request('proposal',proposal_prompt,payload,output)
@@ -585,9 +610,10 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                             raise ValueError('Model both the earlier held response and the latest response')
                         bound=bind_required_public_data(answer,sample_observation,lookup_observation_slots,
                                                         approved_expected=scenario['expected'],description=description)
-                    proposal=expand_observations(bound,structured_names)
+                    proposal=expand_observations(bound,structured_names,approved_clicks if not linked_lookup else {})
                     browser_obligations.align_editable_observations(
                         control_names, proposal['procedures'], description, ui_interface)
+                    browser_obligations.require_initial_display(initial_display,proposal['procedures'])
                     for prefill in prefills:
                         index = prefill['source_step'] - 1
                         steps = proposal['procedures'][index]['steps']
@@ -596,6 +622,8 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                     for transition in editor_transitions:
                         browser_obligations.observe_editor_transition(
                             transition, proposal['procedures'][transition['source_step']-1]['steps'])
+                    browser_obligations.observe_persisted_replacement(
+                        description, scenario['steps'], proposal['procedures'], editor_transitions)
                     for condition in approved_conditions:
                         if 'retained_display_observation' in condition:
                             browser_obligations.observe_retained_display(
@@ -797,13 +825,13 @@ def bind_required_public_data(answer,sample_observation=False,lookup_observation
     return {**{key:value for key,value in answer.items() if key!='required_public_data'},'procedures':procedures}
 
 
-def expand_observations(answer,control_names=()):
+def expand_observations(answer,control_names=(),approved_clicks=None):
     """Put approved-name and end-of-procedure observations in execution order."""
     if not isinstance(answer.get('procedures'), list):
         raise ValueError('The browser proposal needs an ordered list of procedures')
     procedures = []
     for index, block in enumerate(answer['procedures'], 1):
-        if (not isinstance(block, dict) or set(block) - {'after_observation','name_observations'} != {'source_step', 'rationale', 'steps', 'observation'}
+        if (not isinstance(block, dict) or set(block) - {'after_observation','name_observations','before_click'} != {'source_step', 'rationale', 'steps', 'observation'}
                 or not isinstance(block['steps'], list) or not isinstance(block['observation'], dict)
                 or block['observation'].get('op') not in ('expect', 'http')):
             raise ValueError(f'Procedure {index} needs an observation field with its final expect or http check')
@@ -812,6 +840,13 @@ def expand_observations(answer,control_names=()):
                                                    for step in additional):
             raise ValueError(f'Procedure {index} requires expect checks for its additional observations')
         steps = block['steps']
+        leading = block.get('before_click', [])
+        if 'before_click' in block and (
+                not (approved_clicks or {}).get(index)
+                or not steps or not browser_obligations.clicks_button(steps[0],approved_clicks[index])
+                or not isinstance(leading,list)
+                or any(not isinstance(step,dict) or step.get('op')!='expect' for step in leading)):
+            raise ValueError(f'Procedure {index} allows only observations before its approved opening click')
         if 'name_observations' in block:
             names = [row['value'] for row in control_names if row['source_step']==index]
             checks = block['name_observations']
@@ -830,7 +865,7 @@ def expand_observations(answer,control_names=()):
             for position, step in enumerate(block['steps'],1):
                 steps.extend((step,*insertions.get(position,[])))
         procedures.append({'source_step': block['source_step'], 'rationale': block['rationale'],
-                           'steps': [*steps, block['observation'], *additional]})
+                           'steps': [*leading, *steps, block['observation'], *additional]})
     return {**answer, 'procedures': procedures}
 
 

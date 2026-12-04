@@ -26,6 +26,65 @@ def observations(plan=PLAN):
 
 
 class BrowserPlanTests(unittest.TestCase):
+    def test_initial_display_is_observed_before_the_first_action(self):
+        action = {'op': 'click', 'target': browser_obligations.current_button('Open cabinet')}
+        display = browser_obligations.approved_initial_display('Initially, show "Cabinet secured".')
+        check = {'op': 'expect', 'target': {'by': 'text', 'value': 'Cabinet secured'},
+                 'property': 'visible', 'value': True}
+        for steps, expected in (([check,action],[check,action]), ([action,check],[check,action,check])):
+            procedures = [{'steps':steps}]
+            browser_obligations.require_initial_display(display, procedures)
+            self.assertEqual(procedures[0]['steps'],expected)
+        self.assertIsNone(browser_obligations.approved_initial_display('After closing, show "Cabinet secured".'))
+
+    def test_named_public_button_needs_a_real_click(self):
+        scenario = {'kind':'permission','steps':['Enter without signing in'],
+                    'expected':'Use "Open cabinet" without credentials.'}
+        button = browser_obligations.approved_public_button(scenario, ['Open cabinet', 'Lock cabinet'])
+        self.assertEqual(button,'Open cabinet')
+        self.assertIsNone(browser_obligations.approved_public_button(
+            {**scenario,'expected':'The cabinet status is public.'}, ['Open cabinet']))
+        target = browser_obligations.current_button(button)
+        check = {'op':'expect','target':target,'property':'visible','value':True}
+        for steps, missing in (([check],True), ([{'op':'click','target':target},check],False)):
+            self.assertEqual(bool(browser_obligations.procedure_findings(
+                scenario,'',[{'source_step':1,'steps':steps}],{1:button},[],None)),missing)
+
+    def test_button_procedure_keeps_approved_pre_click_observations(self):
+        target = browser_obligations.current_button('Open cabinet')
+        before = {'op':'expect','target':target,'property':'visible','value':True}
+        after = {**before,'value':False}
+        action = {'op':'click','target':target}
+        block = {'source_step':1,'rationale':'Open the cabinet','before_click':[before],
+                 'steps':[action],'observation':after}
+        plan = browser_model.expand_observations({'procedures':[block]},approved_clicks={1:'Open cabinet'})
+        self.assertEqual(plan['procedures'][0]['steps'],[before,action,after])
+        for invalid in ({**block,'before_click':[action]}, {**block,'steps':[]}):
+            with self.assertRaises(ValueError):
+                browser_model.expand_observations({'procedures':[invalid]},approved_clicks={1:'Open cabinet'})
+
+    def test_persisted_replacement_observes_old_and_new_only_after_reload(self):
+        field = {'by':'label','value':'Location'}
+        old_target = {'by':'text','value':'Shelf B'}
+        old = {'op':'expect','target':old_target,'property':'visible','value':True}
+        new = {**old,'target':{'by':'text','value':'Loading dock'}}
+        absent = {**old,'property':'count','value':0}
+        reload = {'op':'reload'}
+        create = [{'op':'fill','target':field,'value':'Shelf B'},
+                  {'op':'click','target':browser_obligations.current_button('Add asset')},old]
+        edit = [{'op':'fill','target':field,'value':'Loading dock'}]
+        approval = ['Create an asset','Edit it and save a different location','Reload the page']
+        apply = browser_obligations.observe_persisted_replacement
+        for steps in ([new,reload], [reload,new,absent]):
+            planned = [{'steps':create}, {'steps':edit}, {'steps':list(steps)}]
+            apply('Saving replaces the selected location.',approval,planned,[{'source_step':2}])
+            self.assertEqual(planned[2]['steps'],[new,reload,new,absent] if steps[0]==new else steps)
+        planned = [{'steps':create}, {'steps':edit}, {'steps':[new]}]
+        apply('Saving appends a location.',approval,planned,[{'source_step':2}])
+        self.assertEqual(planned[2]['steps'],[new])
+        with self.assertRaisesRegex(ValueError,'actually reload'):
+            apply('Saving replaces the selected location.',approval,planned,[{'source_step':2}])
+
     def test_explicit_button_procedure_and_dynamic_name_require_ordered_actions(self):
         scenario = {'kind':'normal','steps':['Click Open settings','Set the weight'],
                     'expected':'The settings can be edited.'}
