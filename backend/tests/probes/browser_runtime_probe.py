@@ -53,13 +53,13 @@ document.querySelector('#apply').onclick = () => {
              {'op':'expect','target':{'by':'text','value':'입력 오류'},'property':'visible','value':True},
              {'op':'expect','target':editable,'property':'visible','value':True}],
         ]
-        proposal = {'id':'REQ-001:1','procedures':[
+        candidate = {'id':'REQ-001:1','procedures':[
             {'source_step':i,'rationale':text,'steps':steps}
             for i,(text,steps) in enumerate(zip(scenario['steps'], procedures),1)]}
         obligation = browser_obligations.retained_display(
             scenario['expected'],scenario['steps'],requirement['description'])
-        browser_obligations.observe_retained_display(obligation,proposal['procedures'])
-        case = browser_model.compile_case(proposal,proposal['id'],scenario)
+        browser_obligations.observe_retained_display(obligation,candidate['procedures'])
+        case = browser_model.compile_case(candidate,candidate['id'],scenario)
         return bundle(doc,{'schema_version':6,'cases':[case]},source,IMPLEMENTATION)
     if variant.startswith('editable-name-'):
         doc = document()
