@@ -19,6 +19,9 @@ property="accessible_name"인 expect를 작성한다. 이름으로 찾는 visibl
 형식 예시 {"op":"expect","target":{"by":"role","value":"searchbox"},"property":"accessible_name","value":"Search catalog"}.
 실제 계획의 역할과 범위는 승인 절차와 브라우저의 인터페이스 표지에서 고른다. 기대 이름은 승인본에서 가져온다.
 target은 by=role/label/text, value=역할 또는 라벨/텍스트다. role에는 선택적으로 name을 붙인다.
+텍스트·숫자·검색 입력이 해당 시점 화면에 하나이고 승인본에 세부 역할이 지정되지 않았으면
+{"by":"input","value":"editable"}을 이름 관측·값 읽기·입력에 일관되게 사용할 수 있다.
+나중에 표시되는 입력의 기술 역할을 추정할 필요가 없고, 이름이 달라져도 같은 입력을 찾는다.
 checkbox/radio/switch 역할은 checked 불리언 필터를 지원한다. 그룹의 선택 상태는 이 필터와 count로
 실제 조건에 맞는 전체 대상을 관측할 수 있다. 특정 선택지 수를 추측하거나 검사 조건을 생략하지 않는다.
 role/text/name은 exact 이름으로 찾는다. 같은 대상을 여럿 찾는 조작은 실패하므로 의미가 명확한 대상을 고른다.
@@ -86,13 +89,21 @@ after_click이 지정되면 버튼을 누른 뒤 관측한다. visible_observati
 approved_prefills가 있으면 지정 절차에서 해당 버튼을 누르고 같은 입력을 수정하기 전에 승인된 value를 관측한다.
 approved_control_names가 있고 스키마에 name_observations가 있으면 해당 source_step에 승인 순서대로 작성한다.
 after_step은 그 절차의 steps에서 컨트롤이 나타난 직후의 삽입 위치다. 0이면 steps 앞이다.
-이름에 의존하는 조작 전에 관측한다. target은 이름 없는 컨트롤 역할이고 within은 필요한 단일 영역이다.
+이름에 의존하는 조작 전에 관측한다. target은 이름 없는 컨트롤 역할 또는 editable 입력이다.
+within은 승인에서 해당 입력이 속하는 영역이 분명하고 기술 표지로 식별할 수 있을 때만 사용한다.
 시스템이 승인된 이름을 비교한다. steps에는 같은 이름 관측을 중복 작성하지 않는다.
 name_observations 필드가 없는 스키마에서는 steps에 accessible_name 관측을 작성한다.
 앞선 절차에서 같은 컨트롤의 값이나 표시 여부를 확인할 때도 승인 이름으로 조회하지 않는다.
-초기 화면에 없던 입력이 나중에 표시되면 승인된 입력 방식에 맞는 역할을 고른다.
+초기 표지에 해당 입력이 없고 나중에 단일 텍스트 계열 입력에 값을 쓰거나 비우는 절차라면
+name_observations의 target과 모든 관련 fill/value/visible 조작에 {"by":"input","value":"editable"}을 사용한다.
 삭제·초기화 뒤 컬렉션이 비어 있어야 하면 새로고침 등 승인된 조작 이후에 해당 상태를 관측한다.
 빈 입력을 거부하는 안내는 저장된 항목이 없다는 증거가 아니다.
+empty_records_observation은 승인본이 각 항목의 버튼을 명시한 경우다. 실제 항목의 버튼을
+사용한 뒤 새로고침을 수행하고, 같은 현재 버튼과 삭제 직전에 보인 항목 문구의 개수를 모두 0으로 확인한다.
+after_observation으로 항목 문구를 검사할 때 by=text, property=count, value=0을 작성한다.
+빈 제출이 확정값과 편집 상태를 유지해야 하면 제출 직후 확정값의 화면 표시와 편집 컨트롤을
+각각 관측한다. 입력 필드에 남은 값만으로 확정값을 판단하지 않는다.
+편집 중에 확정값 표시가 숨겨져 있으면 승인 문구의 정확한 DOM 텍스트 개수로 확인한다.
 '''
 
 REVIEW='''당신은 독립 UI 검사 계획의 내용 검토자다. 승인 document와 단일 scenario/case만 받는다.
@@ -103,6 +114,7 @@ REVIEW='''당신은 독립 UI 검사 계획의 내용 검토자다. 승인 docum
 해당 조건에 visible/value만 있고 accessible_name이 없으면 누락으로 판정한다.
 accessible_name의 target 역할·영역과 기대 이름의 승인 근거를 대조한다.
 approved_control_names의 각 관측을 해당 source_step의 checked_steps에서 직접 인용한다.
+empty_records_observation은 새로고침 뒤 버튼 개수와 항목 문구 개수 관측을 모두 인용한다.
 번호·coverage rationale만으로 승인하지 않는다. 복합 조건, 오류 후 데이터 유지, 초기화도 대조한다.
 permission의 public/restricted가 승인된 역할·권한과 맞는지 확인한다. 제한된 API는 직접 거부 검사가
 필요하고 공개 UI는 인증 없이 실제 사용해야 한다. 승인을 낮춰 public으로 분류하면 문제다.
@@ -297,6 +309,8 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
         definitions['ButtonTarget']={'anyOf':variants}
     expected=definitions['Expect']
     expected['properties']['target']['anyOf'].remove({'$ref':'#/$defs/TextFragmentTarget'})
+    editable_target={'$ref':'#/$defs/EditableInput'}
+    expected['properties']['target']['anyOf'].remove(editable_target)
     del definitions['TextFragmentTarget']
     label_target=copy.deepcopy(definitions['TextTarget'])
     label_target['properties']['by']={'type':'string','const':'label'}
@@ -310,10 +324,13 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
         definitions[name]=value
         return {'anyOf':[{'$ref':'#/$defs/'+name},{'$ref':'#/$defs/TextTarget'}]}
     input_target=role_subset('InputTarget',browser_plan.INPUT_ROLES)
+    input_target['anyOf'].append(editable_target)
     accessible_target=copy.deepcopy(definitions['RoleTarget'])
     accessible_target['properties']['value']['enum']=sorted(browser_plan.NAMEABLE_CONTROLS)
     accessible_target['properties'].pop('name')
+    accessible_target={'anyOf':[accessible_target,editable_target]}
     fill_target=role_subset('FillTarget',browser_plan.INPUT_ROLES-{'listbox'})
+    fill_target['anyOf'].append(editable_target)
     select_target=role_subset('SelectTarget',{'combobox','listbox'})
     check_target={'$ref':'#/$defs/CheckableTarget'}
     definitions['Fill']['properties']['target']=fill_target
@@ -329,6 +346,8 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
         variant['properties']['property']={'type':'string','enum':properties}
         variant['properties']['value']={'type':value_type}
         if properties==['text']:variant['properties']['target']=named_target
+        if properties==['visible','enabled']:
+            variant['properties']['target']['anyOf'].append(editable_target)
         if target:variant['properties']['target']=target
         if value_type=='string':variant['properties']['value']['maxLength']=8192
         if value_type=='integer':variant['properties']['value'].update(minimum=0,maximum=1000)
@@ -375,6 +394,15 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                 observation=browser_obligations.final_observation_schema(approved_conditions,i,default_observation)
                 if len(collections)==1 and collections[0]['source_step']==i:
                     observation=browser_obligations.collection_observation_schema(collections[0])
+                for row in approved_conditions:
+                    empty = row.get('empty_records_observation')
+                    if empty and empty['source_step']==i and observation is default_observation:
+                        properties={'op':{'type':'string','const':'expect'},
+                                    'property':{'type':'string','const':'count'},
+                                    'value':{'type':'integer','const':0},
+                                    'target':browser_obligations.role_schema(('button',), empty['buttons'])}
+                        observation={'type':'object','properties':properties,
+                                     'required':list(properties),'additionalProperties':False}
                 visible = [browser_obligations.text_observation_schema(row['visible_observation'])
                            for row in approved_conditions if row.get('visible_observation', {}).get('source_step') == i]
                 if visible and observation is default_observation:
@@ -396,6 +424,23 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                         'prefixItems':visible,
                     }
                     entry['required'].append('after_observation')
+                if any(row.get('empty_records_observation',{}).get('source_step')==i for row in approved_conditions):
+                    text_count={'type':'object','properties':{
+                        'op':{'type':'string','const':'expect'},
+                        'property':{'type':'string','const':'count'},
+                        'value':{'type':'integer','const':0},
+                        'target':{'type':'object','properties':{
+                            'by':{'type':'string','const':'text'},
+                            'value':{'type':'string','minLength':1,'maxLength':500}},
+                            'required':['by','value'],'additionalProperties':False}},
+                        'required':['op','property','value','target'],'additionalProperties':False}
+                    additional=entry['properties'].setdefault('after_observation',{
+                        'type':'array','minItems':0,'maxItems':0,'prefixItems':[],'items':False})
+                    additional['prefixItems'].append(text_count)
+                    additional['minItems']+=1
+                    additional['maxItems']+=1
+                    if 'after_observation' not in entry['required']:
+                        entry['required'].append('after_observation')
                 name_count=sum(row['source_step']==i for row in structured_names)
                 if name_count:
                     entry['properties']['name_observations']={
@@ -542,7 +587,9 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                                           require_public_data=linked_lookup and observed_lookup)
                     missing = set(observation_findings(approved_conditions,proposal))
                     findings=[{'condition_index':row['condition_index'],'status':'missing',
-                            'reason':('Observe the scoped row count after the approved action without asserting that the collection itself is absent.'
+                            'reason':('After reload, count zero instances of the clicked per-record button and the previously visible record text.'
+                                      if 'empty_records_observation' in row else
+                                      'Observe the scoped row count after the approved action without asserting that the collection itself is absent.'
                                       if 'collection_observation' in row else
                                       'Use the approved observation at its required time and keep the same observed scope for related checks.')}
                             for row in approved_conditions if row['condition_index'] in missing]
@@ -825,11 +872,16 @@ def expected_conditions(scenario,description='',ui_interface=None):
                 if scope is not None:
                     obligation['observed_scope'] = scope
                 condition[kind] = obligation
+        empty_records = browser_obligations.empty_records_after_reload(text,scenario['steps'],description)
+        if empty_records is not None:
+            condition['empty_records_observation'] = empty_records
         conditions.append(condition)
     return conditions
 
 
 def observes_condition(condition,procedures,references):
+    if 'empty_records_observation' in condition:
+        return browser_obligations.observes_empty_records(condition['empty_records_observation'],procedures,references)
     if 'collection_observation' in condition:
         obligation=condition['collection_observation']
         steps=procedures[obligation['source_step']-1]['steps']
@@ -933,7 +985,7 @@ def validate_review(review,proposal,scenario,approved_conditions=None,control_na
             obligation=approved.get('negative_observation')
             if not observes_condition(approved,proposal['procedures'],row['observations']):
                 problems.append({'condition_index':row['condition_index'],'status':'missing',
-                                 'reason':'Cite the specified collection count or visible-state observation.'})
+                                 'reason':'Cite the approved collection count or visible-state observation at the required time.'})
             elif obligation and not browser_obligations.has_observation(obligation,proposal['procedures'],row['observations']):
                 problems.append({'condition_index':row['condition_index'],'status':'missing',
                                  'reason':'Cite the approved negative observation with its exact target, expected value, scope and timing. Observe earlier visibility when the approval establishes it.'})

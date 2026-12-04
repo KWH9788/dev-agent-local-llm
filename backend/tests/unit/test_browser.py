@@ -26,6 +26,27 @@ def observations(plan=PLAN):
 
 
 class BrowserPlanTests(unittest.TestCase):
+    def test_empty_records_requires_same_item_marker_and_record_after_reload(self):
+        scenario = {'steps':['Create an entry', 'Remove the entry and reload'],
+                    'expected':'The list is empty after a reload.'}
+        description = 'Each saved entry is visible with its own Remove button.'
+        condition, = browser_model.expected_conditions(scenario,description)
+        button = {'by':'role','value':'button','name':'Remove'}
+        record = {'by':'text','value':'Sample asset'}
+        first = {'steps':[{'op':'fill','target':{'by':'input','value':'editable'},'value':'Sample asset'},
+                          {'op':'expect','target':record,'property':'visible','value':True}]}
+        removal = {'op':'click','target':button}
+        marker = {'op':'expect','target':button,'property':'count','value':0}
+        item = {**marker,'target':record}
+        reload = {'op':'reload'}
+        for steps, expected in (([removal,reload,marker,item],[]),
+                                ([removal,reload,marker],[1]),
+                                ([removal,marker,item,reload],[1]),
+                                ([reload,marker,item],[1]),
+                                ([removal,reload,{**marker,'target':{'by':'role','value':'list'}},item],[1])):
+            candidate = {'procedures':[first,{'steps':steps}]}
+            self.assertEqual(browser_model.observation_findings([condition],candidate),expected)
+
     def test_accessible_name_requires_independent_control_lookup(self):
         step = {'op':'expect','property':'accessible_name','value':'Amount',
                 'target':{'by':'role','value':'spinbutton'}}
@@ -46,7 +67,9 @@ class BrowserPlanTests(unittest.TestCase):
         schema = request.call_args_list[0].kwargs['schema']
         variant = next(v for v in schema['$defs']['Expect']['anyOf']
                        if v['properties']['property'].get('enum') == ['accessible_name'])
-        self.assertNotIn('name', variant['properties']['target']['properties'])
+        by_role, by_input = variant['properties']['target']['anyOf']
+        self.assertNotIn('name', by_role['properties'])
+        self.assertEqual(by_input,{'$ref':'#/$defs/EditableInput'})
         check_for_review = request.call_args_list[1].args[1]['case']['procedures'][0]['steps'][1]
         self.assertEqual(check_for_review['property'], 'accessible_name')
         self.assertEqual(check_for_review['value'], 'Amount')
