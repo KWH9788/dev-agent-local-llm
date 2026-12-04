@@ -5,7 +5,7 @@ import hashlib
 import json
 import math
 import re
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 
 from pydantic import Field, field_validator, model_validator
 from dev_agent.features.verification.browser_obligations import storage_setup
@@ -32,9 +32,12 @@ class ButtonTarget(Strict):
     bind: Literal['initial'] | None = None
 
 
+CheckableRole = Literal['checkbox','radio','switch','menuitemcheckbox','menuitemradio']
+
+
 class CheckableTarget(Strict):
     by: Literal['role']
-    value: Literal['checkbox','radio','switch','menuitemcheckbox','menuitemradio']
+    value: CheckableRole
     name: str | None = Field(default=None,min_length=1,max_length=500)
     checked: bool | None = None
 
@@ -53,6 +56,8 @@ class TextTarget(Strict):
 
 Target=RoleTarget | ButtonTarget | CheckableTarget | UnnamedTarget | TextTarget
 INPUT_ROLES={'textbox','spinbutton','searchbox','combobox','listbox'}
+NAMEABLE_CONTROLS=INPUT_ROLES | set(get_args(CheckableRole))
+STRING_PROPERTIES={'text','value','accessible_name'}
 
 
 def compatible(target,roles):
@@ -117,7 +122,7 @@ class TextFragmentTarget(Strict):
 class Expect(Strict):
     op: Literal['expect']
     target: Target | TextFragmentTarget
-    property: Literal['text','value','visible','enabled','checked','count','present']
+    property: Literal['text','value','visible','enabled','checked','count','present','accessible_name']
     value: str | bool | int
     within: RoleTarget | None = None
     has: RoleTarget | ButtonTarget | None = None
@@ -126,13 +131,17 @@ class Expect(Strict):
     def expected_type(self):
         if isinstance(self.target, TextFragmentTarget) and (self.property != 'visible' or self.value is not True):
             raise ValueError('Screen text fragments require a positive visibility observation')
-        expected_type=str if self.property in ('text','value') else int if self.property=='count' else bool
+        expected_type=str if self.property in STRING_PROPERTIES else int if self.property=='count' else bool
         if type(self.value) is not expected_type or (isinstance(self.value,str) and len(self.value)>8192):
             raise ValueError('Expected value must match the observed property type')
         if self.property=='count' and not 0<=self.value<=1000:
             raise ValueError('Count is outside the observation limit')
         if self.property == 'present' and (not isinstance(self.target, ButtonTarget) or self.target.bind is not None):
             raise ValueError('Button presence requires a current named button')
+        if self.property == 'accessible_name' and (
+                not isinstance(self.target, (RoleTarget, CheckableTarget))
+                or self.target.value not in NAMEABLE_CONTROLS or self.target.name is not None):
+            raise ValueError('Accessible name requires a control role without a name filter')
         if self.property=='checked' and not isinstance(self.target,CheckableTarget):
             raise ValueError('Checked is only for checkable controls; ordinary button labels are text, not checked state')
         if self.property=='value' and not compatible(self.target,INPUT_ROLES):
@@ -279,8 +288,9 @@ def validate(payload,document,allow_storage=False,public_data=None,require_publi
         if plan['schema_version']==5 and any(s.get('target',{}).get('bind') for s in case['steps']):
             raise ValueError('Initial button binding requires browser plan version 6')
         if plan['schema_version']==5 and any(s['op'] in PAGE_ACTIONS or 'within' in s
-                                            or s.get('target',{}).get('by')=='text_fragment' for s in case['steps']):
-            raise ValueError('Page operations and scoped observations require browser plan version 6')
+                                            or s.get('target',{}).get('by')=='text_fragment'
+                                            or s.get('property')=='accessible_name' for s in case['steps']):
+            raise ValueError('Page operations, scoped observations and accessible names require browser plan version 6')
         if not allow_storage and any(step['op'] in STORAGE_ACTIONS for step in case['steps']):
             raise ValueError('Storage setup requires a browser localStorage generation')
         for index,step in enumerate(case['steps']):
@@ -396,7 +406,7 @@ def evaluate(plan,evidence):
                     observed=' '.join(observed.split());expected=' '.join(expected.split())
                 match=match and type(observed) is type(expected) and observed==expected
                 match=match and (actual['count']==1 or step['property'] in ('count','visible','present'))
-                needs_visible=(step['property'] in ('value','enabled','checked')
+                needs_visible=(step['property'] in ('value','enabled','checked','accessible_name')
                                or (step['property']=='text' and bool(expected))
                                or (step['property']=='visible' and expected))
                 if needs_visible:
@@ -408,7 +418,7 @@ def evaluate(plan,evidence):
             if step['op']=='expect':
                 # A value mismatch is different from an unreadable/ambiguous target.
                 prop=step['property'];observed=actual['actual']
-                value_type=str if prop in ('text','value') else int if prop=='count' else bool
+                value_type=str if prop in STRING_PROPERTIES else int if prop=='count' else bool
                 readable=type(observed) is value_type
                 if prop=='count':readable=readable and observed==actual['count']
                 elif prop=='present':
@@ -419,7 +429,7 @@ def evaluate(plan,evidence):
                                          and actual['error']=='Observation timeout: visible')
                     readable = readable and (actual['count']==1 or text_absent
                                              or (absent and step['value'] is False))
-                if prop in ('value','enabled','checked') or (prop=='text' and observed) or (prop=='visible' and observed is True):
+                if prop in ('value','enabled','checked','accessible_name') or (prop=='text' and observed) or (prop=='visible' and observed is True):
                     readable=readable and visible_box
                 error=actual['error']
                 mismatch_timeout=error=='Observation timeout: '+prop and observed!=step['value']

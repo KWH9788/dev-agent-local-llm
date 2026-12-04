@@ -38,6 +38,32 @@ def seed(broken=True, title='Synthetic UI verifier state', *, missing_script=Fal
 
 
 class BrowserStateTests(unittest.TestCase):
+    def test_accessible_name_mismatch_reaches_repair_with_approved_and_observed_names(self):
+        plan = copy.deepcopy(PLAN)
+        plan['schema_version'] = 6
+        plan['cases'][0]['steps'][1] = {
+            'op':'expect', 'target':{'by':'role','value':'spinbutton'},
+            'property':'accessible_name', 'value':'Amount',
+        }
+        claim = verification.claim(self.session)
+        token = UUID(claim['token'])
+        with patch.object(verification.verification_model, 'generate', return_value=plan):
+            manifest = verification.prepare(self.session, token)
+        proof = self.evidence(manifest)
+        proof['observations'] = observations(plan)
+        responses = proof['observations']['cases'][0]['responses']
+        responses[1].update(actual='Amount:', error='Observation timeout: accessible_name')
+        responses[2].update(count=0, box=None, error='Approved input name did not resolve')
+        self.assertEqual(verification.finish(self.session, token, proof)['status'], 'repair_queued')
+        repair_token = UUID(verification.claim(self.session)['token'])
+        with patch.object(code_model, 'repair_artifact', return_value=(files(), IMPLEMENTATION)) as repair:
+            verification.repair(self.session, repair_token)
+        defect, = repair.call_args.args[3]
+        self.assertEqual([(row['check']['value'], row['actual']) for row in defect['actual']],
+                         [('Amount', 'Amount:')])
+        _, new_manifest = self.prepare()
+        self.assertEqual(new_manifest['plan_sha256'], manifest['plan_sha256'])
+
     def test_preview_report_holds_when_reported_property_cannot_be_read(self):
         verification.cancel(self.project, self.generation, self.session)
         preview = delivery.reserve_preview(self.project, self.generation, delivery.Request(request_id=uuid4()))
