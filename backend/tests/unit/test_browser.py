@@ -301,7 +301,8 @@ class BrowserPlanTests(unittest.TestCase):
             {'source_step':1,'rationale':'Set and read back the destination','steps':[]}]}
         steps = candidate['procedures'][0]
         for operations in ([name,visible,fill,value], [visible,name,{**fill,'target':field},value],
-                           [name,{**fill,'target':{**field,'name':'Destination'}},value]):
+                           [name,{**fill,'target':{**field,'name':'Destination'}},value],
+                           [{**name,'target':{'by':'input','value':'editable'}},fill,value]):
             steps['steps'] = operations
             with self.assertRaisesRegex(ValueError, 'without a name filter'):
                 browser_model.compile_case(candidate,candidate['id'],scenario)

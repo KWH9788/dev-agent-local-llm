@@ -116,9 +116,12 @@ def observes_control_name(obligation, steps, cited_steps):
     return False
 
 
+EDITABLE_ROLES = ('textbox', 'searchbox', 'spinbutton')
+
+
 def align_editable_observations(obligations, procedures, description, ui_interface, opener=None):
     """Keep an undeclared editable role and its expected name independent."""
-    roles = ('textbox', 'searchbox', 'spinbutton')
+    roles = EDITABLE_ROLES
     if (len(obligations) != 1 or not ui_interface or ui_interface.get('truncated')
             or ui_interface.get('discovery_errors_present')
             or any(control['role'] in roles for control in ui_interface['controls'])
@@ -466,7 +469,7 @@ def procedure_findings(scenario, description, procedures, approved_clicks, contr
             if records_not_layout and prop == 'count' and target.get('by') == 'role' and target['value'] in _ITEM_ROLES:
                 reason.append('Count actual records or their approved per-record buttons. Do not count list/table containers.')
             if initial_state and roles is not None and control_names and prop == 'accessible_name':
-                candidates = {'textbox', 'searchbox', 'spinbutton'} if target['by'] == 'input' else {target['value']}
+                candidates = EDITABLE_ROLES if target['by'] == 'input' else (target['value'],)
                 if not roles.intersection(candidates):
                     reason.append('The input is absent from the initial interface. Observe its name after the action that reveals it.')
         if check_empty:

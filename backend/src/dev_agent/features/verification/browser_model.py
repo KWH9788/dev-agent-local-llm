@@ -1114,13 +1114,13 @@ def validate_control_lookups(steps):
         for index in range(start, end):
             observation = steps[index]
             anchor = observation['target']
-            if (observation['property'] != 'accessible_name' or anchor['by'] != 'role'
-                    or 'checked' in anchor):
+            if observation['property'] != 'accessible_name' or 'checked' in anchor:
                 continue
+            roles = browser_obligations.EDITABLE_ROLES if anchor['by'] == 'input' else (anchor['value'],)
             for position in range(start, min(end + 1, len(steps))):
                 step = steps[position]
                 target = step.get('target', {})
-                if (target.get('by') != 'role' or target.get('value') != anchor['value']
+                if (target.get('by') != 'role' or target.get('value') not in roles
                         or 'name' not in target or step.get('within') != observation.get('within')):
                     continue
                 # Negative visibility and zero counts may deliberately query a different name.
@@ -1128,7 +1128,7 @@ def validate_control_lookups(steps):
                         step['property'] in ('visible', 'present', 'count') and not step['value']):
                     continue
                 raise ValueError(f'Browser step {position + 1} uses a name filter on the control checked '
-                                 f'at step {index + 1}. Use the same role and scope without a name filter.')
+                                 f'at step {index + 1}. Reuse the observation target and scope without a name filter.')
         start = end + 1
 
 
