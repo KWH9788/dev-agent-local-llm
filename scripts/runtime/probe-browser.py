@@ -19,8 +19,13 @@ BLOCK_STORAGE_WRITES="""(() => {
     };
 })()"""
 
+EDITABLE_ROLES = ('textbox', 'spinbutton', 'searchbox')
+
 
 def target(page,spec):
+    if spec['by']=='input':
+        textbox, spinbutton, searchbox=(page.get_by_role(role) for role in EDITABLE_ROLES)
+        return textbox.or_(spinbutton).or_(searchbox)
     if spec['by']=='role':
         args={'exact':True}
         if 'name' in spec:args['name']=spec['name']
@@ -76,7 +81,12 @@ def read(page,locator,spec,prop):
     if count!=1:return None
     if prop!='visible' and not locator.is_visible():return '' if prop=='text' else None
     if prop=='accessible_name':
-        return accessible_name(page, locator, spec['value'])
+        role = spec['value']
+        if spec['by']=='input':
+            roles = [role for role in EDITABLE_ROLES if locator.and_(page.get_by_role(role)).count()==1]
+            if len(roles)!=1:return None
+            role = roles[0]
+        return accessible_name(page, locator, role)
     if prop=='text':return locator.inner_text(timeout=500)[:8192]
     if prop=='value':return locator.input_value(timeout=500)[:8192]
     if prop=='visible':return locator.is_visible()

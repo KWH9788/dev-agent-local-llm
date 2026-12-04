@@ -54,6 +54,11 @@ class TextTarget(Strict):
     value: str = Field(min_length=1,max_length=500)
 
 
+class EditableInput(Strict):
+    by: Literal['input']
+    value: Literal['editable']
+
+
 Target=RoleTarget | ButtonTarget | CheckableTarget | UnnamedTarget | TextTarget
 INPUT_ROLES={'textbox','spinbutton','searchbox','combobox','listbox'}
 NAMEABLE_CONTROLS=INPUT_ROLES | set(get_args(CheckableRole))
@@ -81,7 +86,7 @@ class TextSample(Strict):
 
 class Fill(Strict):
     op: Literal['fill']
-    target: Target
+    target: Target | EditableInput
     value: str | TextSample
 
     @model_validator(mode='after')
@@ -103,7 +108,7 @@ class Select(Strict):
 
 class Press(Strict):
     op: Literal['press']
-    target: Target
+    target: Target | EditableInput
     value: Literal['Enter','Space','Tab','Escape','ArrowUp','ArrowDown','ArrowLeft','ArrowRight']
 
 
@@ -121,7 +126,7 @@ class TextFragmentTarget(Strict):
 
 class Expect(Strict):
     op: Literal['expect']
-    target: Target | TextFragmentTarget
+    target: Target | TextFragmentTarget | EditableInput
     property: Literal['text','value','visible','enabled','checked','count','present','accessible_name']
     value: str | bool | int
     within: RoleTarget | None = None
@@ -138,7 +143,9 @@ class Expect(Strict):
             raise ValueError('Count is outside the observation limit')
         if self.property == 'present' and (not isinstance(self.target, ButtonTarget) or self.target.bind is not None):
             raise ValueError('Button presence requires a current named button')
-        if self.property == 'accessible_name' and (
+        if isinstance(self.target, EditableInput) and self.property not in ('accessible_name','visible','value','enabled'):
+            raise ValueError('Editable inputs support name, value, visibility and enabled observations')
+        if self.property == 'accessible_name' and not isinstance(self.target, EditableInput) and (
                 not isinstance(self.target, (RoleTarget, CheckableTarget))
                 or self.target.value not in NAMEABLE_CONTROLS or self.target.name is not None):
             raise ValueError('Accessible name requires a control role without a name filter')

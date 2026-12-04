@@ -41,6 +41,10 @@ cases += [('python-3.12-stdlib', 'accessible-name-normal', set()),
           ('python-3.12-stdlib', 'accessible-name-mismatch', {'REQ-001:1'}),
           ('python-3.12-stdlib', 'accessible-name-missing', {'REQ-001:1'}),
           ('python-3.12-stdlib', 'accessible-name-ambiguous', {'REQ-001:1'})]
+cases += [('python-3.12-stdlib', 'editable-name-normal', set()),
+          ('python-3.12-stdlib', 'editable-name-mismatch', {'REQ-001:1'}),
+          ('python-3.12-stdlib', 'editable-name-missing', {'REQ-001:1'}),
+          ('python-3.12-stdlib', 'editable-name-ambiguous', {'REQ-001:1'})]
 if os.environ.get('BROWSER_TEST_VARIANT'):
     cases=[c for c in cases if c[1]==os.environ['BROWSER_TEST_VARIANT']]
     assert cases,'Unknown internal browser test variant'
@@ -115,6 +119,14 @@ for index,(runtime,variant,expected_failures) in enumerate(cases):
         response = results[0]['responses'][0]
         assert response['actual'] is None
         assert response['count'] == (0 if variant == 'accessible-name-missing' else 2)
+    if variant == 'editable-name-mismatch':
+        assert results[0]['mismatch_steps'] == [2]
+        assert results[0]['responses'][1]['actual'] == 'Lookup'
+    if variant in ('editable-name-missing', 'editable-name-ambiguous'):
+        expected_incomplete = expected_failures
+        response = results[0]['responses'][1]
+        assert response['actual'] is None
+        assert response['count'] == (0 if variant == 'editable-name-missing' else 2)
     assert incomplete==expected_incomplete,(variant,incomplete,expected_incomplete)
     assert all(r['screenshot']['sha256'] for r in results)
     assert any(s['box'] for r in results for s in r['responses'])

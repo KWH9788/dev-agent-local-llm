@@ -14,6 +14,25 @@ from tests.fixtures.verification_fixture import NODE_FIXED,NODE_IMPLEMENTATION
 
 
 def manifest(runtime,variant):
+    if variant.startswith('editable-name-'):
+        doc = document()
+        controls = {'normal':'<input type="number" aria-label="Weight">',
+                    'mismatch':'<input type="search" aria-label="Lookup">',
+                    'missing':'', 'ambiguous':'<input type="number" aria-label="Weight"><input aria-label="Notes">'}
+        source = files()
+        source['static/index.html'] = (
+            '<!doctype html><main><button onclick="document.querySelector(\'section\').hidden=false">Open</button>'
+            f'<section hidden>{controls[variant.removeprefix("editable-name-")]}</section></main>'
+        )
+        opening = {'op':'click','target':{'by':'role','value':'button','name':'Open'}}
+        check = {'op':'expect','target':{'by':'input','value':'editable'},
+                 'property':'accessible_name','value':'Weight'}
+        doc['content']['requirements'][0]['scenarios'] = [{
+            'kind':'normal','steps':['Open the editor'],
+            'expected':'The editor opens with one input named Weight.'}]
+        plan = {'schema_version':6,'cases':[{'id':'REQ-001:1','steps':[opening,check],
+            'coverage':[{'source_step':1,'step_indices':[1,2],'rationale':'Open the editor and observe the input name'}]}]}
+        return bundle(doc,plan,source,IMPLEMENTATION)
     if variant.startswith('accessible-name-'):
         doc = document()
         expected = 'Share: "updates"'

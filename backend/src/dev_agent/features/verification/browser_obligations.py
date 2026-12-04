@@ -17,6 +17,11 @@ _REGIONS = {'list': ('list', 'listbox'), 'table': ('table', 'grid'), 'dialog': (
 _RELOAD_STEP = re.compile(r'(?:^|[.!?]\s+|\b(?:and|then)\s+)(?:reload|refresh)\b|새로고침한다', re.I)
 _EMPTY = re.compile(r'(?:the )?(?P<region>list|table) (?:is empty|has no [\w-]+s)', re.I)
 _ROW_BUTTON = re.compile(r'\beach\s+(?:row|item|entry)\s+has\s+(?:an?\s+)?buttons?\s+labell?ed\s+([^.!,?;]+)', re.I)
+_OWN_BUTTONS = re.compile(r'\beach\s+(?:saved\s+)?[\w -]+?\s+(?:is visible )?with its own ([^.!?,;]+?) buttons?\b', re.I)
+_EMPTY_AFTER_RELOAD = re.compile(
+    r'\b(?:deletion leaves the (?:list|table) empty|the (?:list|table) is empty) after (?:a |the )?(?:reload|refresh)[.!]?$',
+    re.I,
+)
 _FINAL_CLICK = re.compile(r'\bclick\s+(?P<button>[^.,;!?]+)$', re.I)
 _VISIBLE = re.compile(
     r'(?P<event>after (?:reload(?:ing)?|refresh(?:ing)?)(?: the page)?,\s*)?(?P<subject>[^,;]+?) is visible'
@@ -86,7 +91,7 @@ def observes_control_name(obligation, steps, cited_steps):
         target = step.get('target', {})
         if step['op'] == 'expect':
             if (index in cited_steps and step['property'] == 'accessible_name' and step['value'] == name
-                    and target.get('by') == 'role' and target.get('name') is None):
+                    and target.get('by') in ('role','input') and target.get('name') is None):
                 return True
         elif target.get('name') == name or (target.get('by') == 'label' and target.get('value') == name):
             return False
@@ -264,6 +269,60 @@ def empty_collection(text, approved_steps, description):
             rf'(?<!\w){re.escape(button)} button\b', description, re.I):
         obligation['after_click'] = button
     return obligation
+
+
+def empty_records_after_reload(text, approved_steps, description):
+    """Use an explicitly per-record action as a witness for an empty collection."""
+    if not _EMPTY_AFTER_RELOAD.search(text) or not _RELOAD_STEP.search(approved_steps[-1]):
+        return None
+    controls = _ROW_BUTTON.search(description) or _OWN_BUTTONS.search(description)
+    if controls is None:
+        return None
+    markers = [name.strip(' "\'“”‘’') for name in re.split(r'\s+and\s+', controls[1])]
+    markers = [name for name in markers if 0 < len(name) <= 500]
+    if markers:
+        return {'source_step':len(approved_steps),'buttons':markers}
+    return None
+
+
+def observes_empty_records(obligation, procedures, references):
+    source = obligation['source_step']
+    steps = procedures[source - 1]['steps']
+    for ref in references:
+        if ref['source_step'] != source:
+            continue
+        index = ref['step_index'] - 1
+        check = steps[index]
+        if (check['op'] != 'expect' or check['property'] != 'count' or check['value'] != 0
+                or check.get('within') or check.get('has')):
+            continue
+        locator = check['target']
+        if (locator.get('by') != 'role' or locator.get('value') != 'button'
+                or locator.get('name') not in obligation['buttons'] or locator.get('bind')):
+            continue
+        before = steps[:index]
+        reload = max((i for i, step in enumerate(before) if step['op'] == 'reload'), default=-1)
+        if reload < 0 or any(step['op'] != 'expect' for step in steps[reload + 1:index]):
+            continue
+        earlier = [step for block in procedures[:source - 1] for step in block['steps']] + before[:reload]
+        markers = [i for i, step in enumerate(earlier)
+                   if step['op'] == 'click' and step['target'].get('by') == 'role'
+               and step['target'].get('value') == 'button' and step['target'].get('name') == locator['name']
+               and not step['target'].get('bind')]
+        if not markers:
+            continue
+        active_record = next((step['target'] for step in reversed(earlier[:markers[-1]])
+                              if step['op']=='expect' and step['property']=='visible' and step['value'] is True
+                              and step['target'].get('by')=='text' and any(
+                                  op['op']=='fill' and op['value']==step['target']['value'] for op in earlier[:markers[-1]])), None)
+        if active_record is not None and any(
+            row['source_step']==source and row['step_index']-1>reload
+            and (step:=steps[row['step_index']-1])['op']=='expect'
+            and step['property']=='count' and step['value']==0 and step['target']==active_record
+            and not step.get('within') for row in references
+        ):
+            return True
+    return False
 
 
 def explicit_visibility(text, approved_steps, description):
