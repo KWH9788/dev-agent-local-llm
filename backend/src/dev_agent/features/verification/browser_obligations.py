@@ -116,8 +116,8 @@ def observes_control_name(obligation, steps, cited_steps):
     return False
 
 
-def align_editable_observations(obligations, procedures, description, ui_interface):
-    """Use the proposal's unique editable fill locator for observations of that approved input."""
+def align_editable_observations(obligations, procedures, description, ui_interface, opener=None):
+    """Keep an undeclared editable role and its expected name independent."""
     roles = ('textbox', 'searchbox', 'spinbutton')
     if (len(obligations) != 1 or not ui_interface or ui_interface.get('truncated')
             or ui_interface.get('discovery_errors_present')
@@ -126,22 +126,34 @@ def align_editable_observations(obligations, procedures, description, ui_interfa
                          description, re.I)):
         return
     steps = [step for block in procedures for step in block['steps']]
-    fills = [step['target'] for step in steps if step['op'] == 'fill']
     editable = {'by': 'input', 'value': 'editable'}
-    if not fills or any(target != editable for target in fills):
-        return
     name = obligations[0]['value']
+    def named_input(target):
+        return (target.get('by') == 'label' and target.get('value') == name
+                or target.get('by') == 'role' and target.get('value') in roles and target.get('name') == name)
+
+    fills = [step for step in steps if step['op'] == 'fill']
+    if not fills or any(step['target'] != editable and not named_input(step['target']) for step in fills):
+        return
+    for step in fills:
+        step['target'] = editable.copy()
     for step in steps:
         if step['op'] != 'expect' or step.get('within') or step.get('has'):
             continue
         target = step['target']
         if (step['property'] == 'accessible_name' and step['value'] == name
                 and target.get('value') in roles) or (
-                step['property'] in ('value', 'visible', 'enabled')
-                and (target.get('by') == 'label' and target.get('value') == name
-                     or target.get('by') == 'role' and target.get('name') == name
-                     and target.get('value') in roles)):
+                step['property'] in ('value', 'visible', 'enabled') and named_input(target)):
             step['target'] = editable.copy()
+    opening = procedures[0]['steps']
+    first_action = next((i for i, step in enumerate(opening) if step['op'] != 'expect'), len(opening))
+    if opener and first_action < len(opening) and clicks_button(opening[first_action], opener):
+        deferred = [step for step in opening[:first_action] if step['target'] == editable
+                    and step['property'] in ('value', 'accessible_name', 'visible', 'enabled')
+                    and step['value'] is not False]
+        if deferred:
+            opening[:] = [step for step in opening[:first_action] if step not in deferred] + [
+                opening[first_action], *deferred, *opening[first_action + 1:]]
 
 
 def explicitly_event_scoped(text):
@@ -340,6 +352,78 @@ def require_initial_display(value, procedures):
     first_action = next((i for i, step in enumerate(steps) if step['op'] != 'expect'), len(steps))
     if check not in steps[:first_action]:
         steps.insert(0, check)
+
+
+def approved_editor_readback(description, scenario, clicks):
+    """Recognize a save-and-return transition whose editor reads the current value."""
+    if scenario['kind'] != 'normal' or len(scenario['steps']) < 3:
+        return None
+    opener, submit = clicks.get(1), clicks.get(len(scenario['steps']))
+    if not submit:
+        last = scenario['steps'][-1].strip()
+        if match := _BUTTON_PROCEDURE.fullmatch(last) or _CLICK_PROCEDURE.fullmatch(last):
+            name = match['label'].strip(' "\'“”‘’')
+            if re.search(rf'(?<!\w){re.escape(name)}\s+(?:button\b|버튼)', scenario['expected'], re.I):
+                submit = name
+    if not opener or not submit or opener == submit:
+        return None
+    name = re.escape(opener)
+    returns = re.search(rf'''(?:["'“‘]?{name}["'”’]?(?:을|를) 다시 표시|(?:show|display)s? ["'“‘]?{name}["'”’]? again)''',
+                        description, re.I)
+    prefill = re.search(r'현재 [^.!?。]{1,48}(?:으)?로 채워진다|\bprefills? [^.!?]{1,48} with the current\b',
+                        description, re.I)
+    return (opener, submit) if returns and prefill else None
+
+
+def observe_editor_readback(description, scenario, procedures, buttons):
+    """After saving, reopen an explicitly returning editor and read the same input."""
+    if buttons is None:
+        return
+    opener, submit = buttons
+    name = re.escape(opener)
+    opening = procedures[0]['steps']
+    finishing = procedures[-1]['steps']
+    fills = [step for block in procedures[1:-1] for step in block['steps'] if step['op'] == 'fill']
+    if (len(fills) != 1 or not isinstance(fills[0]['value'], str) or not fills[0]['value']
+            or fills[0]['target'] != {'by': 'input', 'value': 'editable'}):
+        raise ValueError('Use a single editable input for the approved value and its readback.')
+    last_actions = [i for i, step in enumerate(finishing) if step['op'] != 'expect']
+    if (not any(clicks_button(step, opener) for step in opening)
+            or not last_actions or not clicks_button(finishing[last_actions[0]], submit)):
+        return  # The separate procedure check reports the missing approved action.
+
+    initial = approved_initial_display(description)
+    disappears = re.search(rf'''["'“‘]?{name}["'”’]?(?:은|는|이|가) 사라진다''', description)
+    for index, step in reversed(list(enumerate(opening))):
+        if step['op'] != 'expect':
+            break
+        if (step['property'] == 'visible' and step['value'] is True and not step.get('within')
+                and ((initial and initial not in scenario['expected']
+                      and step['target'] == {'by': 'text', 'value': initial})
+                     or (disappears and all(step['target'].get(key) == value
+                                            for key, value in current_button(opener).items())))):
+            opening.pop(index)
+    if opening[-1]['op'] != 'expect':
+        opening.append({'op': 'expect', 'target': fills[0]['target'], 'property': 'visible', 'value': True})
+
+    visible = {'op': 'expect', 'target': current_button(submit), 'property': 'visible', 'value': True}
+    opened = next(i for i, step in enumerate(opening) if clicks_button(step, opener))
+    if (re.search(rf'(?<!\w){re.escape(submit)}\s+(?:버튼(?:이|가) 표시된다|button is (?:visible|shown))',
+                  scenario['expected'], re.I) and visible not in opening[opened + 1:]):
+        opening.append(visible)
+
+    readback = {'op': 'expect', 'target': fills[0]['target'], 'property': 'value', 'value': fills[0]['value']}
+    returned = {**visible, 'target': current_button(opener)}
+    before_reopen = last_actions[1] if len(last_actions) > 1 else len(finishing)
+    if len(last_actions) > 2 or (len(last_actions) == 2 and not clicks_button(finishing[before_reopen], opener)):
+        raise ValueError('Complete the approved save, then reopen the editor and read the committed value.')
+    if returned not in finishing[last_actions[0] + 1:before_reopen]:
+        finishing.insert(before_reopen, returned)
+        before_reopen += 1
+    if len(last_actions) == 1:
+        finishing.extend(({'op': 'click', 'target': current_button(opener)}, readback))
+    elif readback not in finishing[before_reopen + 1:]:
+        finishing.append(readback)
 
 
 def record_buttons(description):
@@ -565,10 +649,11 @@ def observes_empty_records(obligation, procedures, references):
 
 def explicit_visibility(text, approved_steps, description):
     saved = _SAVED_DISPLAY.search(text)
-    if saved and len(saved['label']) <= 500 and _BUTTON_PROCEDURE.fullmatch(approved_steps[-1].strip()):
+    submit = _BUTTON_PROCEDURE.fullmatch(approved_steps[-1].strip())
+    if saved and len(saved['label']) <= 500 and submit:
         return {'target_text': saved['label'], 'property': 'visible', 'value': True,
                 'within_roles': [], 'source_step': len(approved_steps), 'after_reload': False,
-                'previous_visibility_steps': []}
+                'previous_visibility_steps': [], 'after_button': submit['label'].strip(' "\'“”‘’')}
     match = _VISIBLE.fullmatch(text.rstrip('.!。！'))
     if match is None:
         return None
@@ -729,8 +814,15 @@ def has_observation(obligation, procedures, references):
         if not scope_matches(obligation, within):
             continue
         required_step = obligation['source_step']
-        if required_step is not None and (source != required_step or any(s['op'] != 'expect' for s in block[index:])):
-            continue
+        if required_step is not None:
+            if source != required_step:
+                continue
+            if button := obligation.get('after_button'):
+                previous_action = next((s for s in reversed(block[:index - 1]) if s['op'] != 'expect'), None)
+                if previous_action is None or not clicks_button(previous_action, button):
+                    continue
+            elif any(s['op'] != 'expect' for s in block[index:]):
+                continue
         preceding = [(pos, operation) for pos, procedure in enumerate(procedures[:source], 1)
                      for operation in (procedure['steps'] if pos < source else block[:index - 1])]
         if obligation['after_reload'] and not any(s['op'] == 'reload' and (required_step is None or pos==source)

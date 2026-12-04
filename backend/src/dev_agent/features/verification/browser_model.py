@@ -109,7 +109,9 @@ retained_display_observation이 있으면 시스템이 초기 표시와 제출 �
 지정 절차에서 승인 버튼을 누르고, 오류 문구와 편집 상태 유지도 별도로 확인한다.
 제출 뒤에만 오류를 확인하고 보존값이 편집 중에 계속 보인다는 조건을 추가하지 않는다.
 승인 설명이 편집 진입 시 현재 확정값을 채우도록 한다면 새 값 저장을 확인한 뒤
-승인된 진입 조작을 다시 실행하고 같은 입력에 새 값이 채워지는지 관측한다.
+승인된 진입 조작을 다시 실행하고 같은 입력에 새 값이 채워지는지 관측한다. 저장 결과와 진입 버튼의 재표시는
+저장 직후, 다시 진입하기 전에 확인한다. 최초 표시와 편집 중 표시를 혼용하지 않는다.
+approved_readback이 있으면 저장 조작 직후 승인된 화면 표시를 먼저 관측한다. 시스템이 그 뒤 재진입과 값 읽기를 붙인다.
 approved_editor_transitions가 있으면 지정 절차에서 open 버튼, 변경값 입력, submit 버튼 순서로 조작한다.
 시스템이 편집 진입 직후 현재 submit 버튼 존재를 관측한다.
 approved_initial_display는 시스템이 첫 조작 전에 관측한다. 최초 상태만 규정한 문구는 화면 전환 뒤 반복해서 요구하지 않는다.
@@ -392,6 +394,10 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
             public_button=browser_obligations.approved_public_button(scenario,initial_names)
             if public_button and 1 not in approved_clicks:
                 approved_clicks[1]=public_button
+            readback=(browser_obligations.approved_editor_readback(description,scenario,approved_clicks)
+                      if not linked_lookup else None)
+            if readback:
+                approved_clicks[len(scenario['steps'])]=readback[1]
             initial_display=(browser_obligations.approved_initial_display(description)
                              if scenario['kind']=='normal' and not linked_lookup else None)
             prefills=browser_obligations.approved_prefills(description,scenario['steps'])
@@ -453,6 +459,8 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                         'required':['op','target'],'additionalProperties':False}])
                     entry['properties']['before_click']={
                         'type':'array','maxItems':39,'items':{'$ref':'#/$defs/Expect'}}
+                    if readback and i==len(scenario['steps']):
+                        entry['properties']['steps']['items']={'$ref':'#/$defs/Expect'}
                 if visible:
                     entry['properties']['after_observation'] = {
                         'type':'array', 'minItems':len(visible), 'maxItems':len(visible), 'items':False,
@@ -594,6 +602,7 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                 if prefills:payload['approved_prefills']=prefills
                 if approved_clicks:payload['approved_button_clicks']=approved_clicks
                 if initial_display:payload['approved_initial_display']=initial_display
+                if readback:payload['approved_readback']={'open':readback[0],'submit':readback[1]}
                 if editor_transitions:payload['approved_editor_transitions']=editor_transitions
                 if control_names:payload['approved_control_names']=control_names
                 answer=request('proposal',proposal_prompt,payload,output)
@@ -612,8 +621,10 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                                                         approved_expected=scenario['expected'],description=description)
                     proposal=expand_observations(bound,structured_names,approved_clicks if not linked_lookup else {})
                     browser_obligations.align_editable_observations(
-                        control_names, proposal['procedures'], description, ui_interface)
+                        control_names, proposal['procedures'], description, ui_interface, approved_clicks.get(1))
                     browser_obligations.require_initial_display(initial_display,proposal['procedures'])
+                    browser_obligations.observe_editor_readback(
+                        description, scenario, proposal['procedures'], readback)
                     for prefill in prefills:
                         index = prefill['source_step'] - 1
                         steps = proposal['procedures'][index]['steps']

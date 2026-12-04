@@ -460,8 +460,7 @@ def finish_in_database(db, session_id, token, evidence, *, execution_defect=None
                 steps = browser_plan.concrete(case)['steps']
                 report['reproduction'] = [step for index, step in enumerate(steps[:confirmed[-1]], 1)
                                           if index not in blocked]
-                report['actual'] = [{'step': index, 'check': steps[index - 1], **result['responses'][index - 1]}
-                                    for index in confirmed]
+                report['actual'] = browser_plan.confirmed_mismatches(case, steps, result)
                 report.pop('console_errors')
                 report.pop('screenshot_sha256')
             if public_data and report['requirement_id'] in public_data['requirement_ids']:

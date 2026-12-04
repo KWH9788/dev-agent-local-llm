@@ -14,6 +14,39 @@ from tests.fixtures.verification_fixture import NODE_FIXED,NODE_IMPLEMENTATION
 
 
 def manifest(runtime,variant):
+    if variant in ('editor-readback-current', 'editor-readback-stale'):
+        doc = document()
+        requirement = doc['content']['requirements'][0]
+        description = ('Initially, show "Narrow". The editor prefills the field with the current value. '
+                       'Apply shows Revise again.')
+        scenario = {'kind':'normal','steps':['Click Revise','Enter Wide','Click Apply'],
+                    'expected':'The display reads Wide after applying the change.'}
+        requirement.update(description=description,scenarios=[scenario])
+        source = files()
+        source['static/index.html'] = '''<!doctype html><main>
+<p>Narrow</p><button>Revise</button><section hidden><input aria-label="Span"><button>Apply</button></section>
+<script src="/static/js/main.js"></script></main>'''
+        source['static/js/main.js'] = '''
+const summary = document.querySelector('p'), panel = document.querySelector('section');
+const input = panel.querySelector('input'), open = document.querySelector('button');
+open.onclick = () => { input.value = summary.textContent; open.hidden = true; panel.hidden = false; };
+panel.querySelector('button').onclick = () => { summary.textContent = input.value; panel.hidden = true; open.hidden = false; };
+'''
+        if variant == 'editor-readback-stale':
+            source['static/js/main.js'] = source['static/js/main.js'].replace('input.value = summary.textContent', 'input.value = "Narrow"')
+        field = {'by':'input','value':'editable'}
+        filled = {'op':'expect','target':field,'property':'value','value':'Wide'}
+        revise, apply = [{'op':'click','target':browser_obligations.current_button(name)} for name in ('Revise','Apply')]
+        shown = {'op':'expect','target':{'by':'text','value':'Wide'},'property':'visible','value':True}
+        blocks = [[revise,{**filled,'value':'Narrow'}], [{'op':'fill','target':field,'value':'Wide'},filled], [apply,shown]]
+        candidate = {'id':'REQ-001:1','procedures':[
+            {'source_step':i,'rationale':text,'steps':steps}
+            for i,(text,steps) in enumerate(zip(scenario['steps'], blocks),1)]}
+        browser_obligations.require_initial_display(browser_obligations.approved_initial_display(description),candidate['procedures'])
+        readback = browser_obligations.approved_editor_readback(description,scenario,{1:'Revise',3:'Apply'})
+        browser_obligations.observe_editor_readback(description,scenario,candidate['procedures'],readback)
+        case = browser_model.compile_case(candidate,'REQ-001:1',scenario)
+        return bundle(doc,{'schema_version':6,'cases':[case]},source,IMPLEMENTATION)
     if variant in ('replacement-committed', 'replacement-appended'):
         doc = browser_storage_fixture.document()
         requirement = doc['content']['requirements'][0]

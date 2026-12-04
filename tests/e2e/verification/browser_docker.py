@@ -49,6 +49,8 @@ cases += [('python-3.12-stdlib', 'retained-display', set()),
           ('python-3.12-stdlib', 'changed-display', {'REQ-001:1'})]
 cases += [('python-3.12-stdlib', 'replacement-committed', set()),
           ('python-3.12-stdlib', 'replacement-appended', {'REQ-001:1'})]
+cases += [('python-3.12-stdlib', 'editor-readback-current', set()),
+          ('python-3.12-stdlib', 'editor-readback-stale', {'REQ-001:1'})]
 if os.environ.get('BROWSER_TEST_VARIANT'):
     cases=[c for c in cases if c[1]==os.environ['BROWSER_TEST_VARIANT']]
     assert cases,'Unknown internal browser test variant'
@@ -141,6 +143,11 @@ for index,(runtime,variant,expected_failures) in enumerate(cases):
         assert responses[-3]['op'] == 'reload' and responses[-2]['actual'] is True
         assert responses[-1]['actual'] == (0 if variant == 'replacement-committed' else 1)
         assert results[0]['mismatch_steps'] == ([] if variant == 'replacement-committed' else [len(responses)])
+    if variant in ('editor-readback-current', 'editor-readback-stale'):
+        responses = results[0]['responses']
+        assert responses[-3]['actual'] is True and responses[-2]['op'] == 'click'
+        assert responses[-1]['actual'] == ('Wide' if variant == 'editor-readback-current' else 'Narrow')
+        assert results[0]['mismatch_steps'] == ([] if variant == 'editor-readback-current' else [len(responses)])
     assert incomplete==expected_incomplete,(variant,incomplete,expected_incomplete)
     assert all(r['screenshot']['sha256'] for r in results)
     assert any(s['box'] for r in results for s in r['responses'])

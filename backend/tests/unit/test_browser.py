@@ -26,6 +26,56 @@ def observations(plan=PLAN):
 
 
 class BrowserPlanTests(unittest.TestCase):
+    def test_editor_readback_uses_committed_value_after_reopening(self):
+        description = ('Initially, show "Summary". Click Edit to open the editor. '
+                       'The editor prefills the field with the current value. Apply shows Edit again.')
+        scenario = {'kind':'normal','steps':['Click Edit','Enter Extended','Click Apply'],
+                    'expected':'The updated summary is shown. An Apply button is visible while editing.'}
+        edit = {'op':'click','target':browser_obligations.current_button('Edit')}
+        save = {'op':'click','target':browser_obligations.current_button('Apply')}
+        initial = {'op':'expect','target':{'by':'text','value':'Summary'},'property':'visible','value':True}
+        edited = {'op':'expect','target':{'by':'text','value':'Updated summary'},'property':'visible','value':True}
+        field = {'by':'input','value':'editable'}
+        fill = {'op':'fill','target':field,'value':'Extended'}
+        readback = {'op':'expect','target':field,'property':'value','value':'Extended'}
+        procedures = [{'steps':[initial,edit,initial]}, {'steps':[fill]}, {'steps':[save,edited]}]
+        untouched = copy.deepcopy(procedures)
+        buttons = browser_obligations.approved_editor_readback(description,scenario,{1:'Edit'})
+        self.assertEqual(buttons,('Edit','Apply'))
+        unsupported = description.replace('with the current value','with an empty value')
+        browser_obligations.observe_editor_readback(unsupported,scenario,untouched,
+            browser_obligations.approved_editor_readback(unsupported,scenario,{1:'Edit'}))
+        self.assertEqual(untouched,procedures)
+        for _ in range(2):
+            browser_obligations.observe_editor_readback(description,scenario,procedures,buttons)
+        self.assertEqual(procedures[0]['steps'][:2],[initial,edit])
+        self.assertNotIn(initial,procedures[0]['steps'][2:])
+        shown = {'op':'expect','target':save['target'],'property':'visible','value':True}
+        returned = {**shown,'target':edit['target']}
+        self.assertEqual(procedures[0]['steps'][-1],shown)
+        self.assertEqual(procedures[-1]['steps'],[save,edited,returned,edit,readback])
+
+    def test_repair_reports_unexecuted_interaction_with_the_confirmed_missing_target(self):
+        target = browser_obligations.current_button('Apply policy')
+        check = {'op':'expect','target':target,'property':'present','value':True}
+        click = {'op':'click','target':target}
+        fill = {'op':'fill','target':{'by':'input','value':'editable'},'value':'Reviewed'}
+        case = {'coverage':[{'source_step':1,'step_indices':[1,2,3]}]}
+        evidence = {'mismatch_steps':[1],'incomplete_steps':[3],
+                    'responses':[{'count':0,'actual':False},{'count':1,'actual':None},{'count':0,'actual':None}]}
+        actual, = browser_plan.confirmed_mismatches(case,[check,fill,click],evidence)
+        self.assertIs(actual['actual'],False)
+        self.assertEqual(actual['blocked_interaction'],{'step':3,'operation':click})
+        unrelated = {**click,'target':browser_obligations.current_button('Discard')}
+        different_procedure = {'coverage':[{'source_step':1,'step_indices':[1,2]},
+                                           {'source_step':2,'step_indices':[3]}]}
+        for plan, operations, result in (
+                (case,[check,fill,unrelated],evidence),
+                (case,[check,fill,click],{**evidence,'incomplete_steps':[]}),
+                (different_procedure,[check,fill,click],evidence)):
+            actual, = browser_plan.confirmed_mismatches(plan,operations,result)
+            self.assertNotIn('blocked_interaction',actual)
+
     def test_initial_display_is_observed_before_the_first_action(self):
         action = {'op': 'click', 'target': browser_obligations.current_button('Open cabinet')}
         display = browser_obligations.approved_initial_display('Initially, show "Cabinet secured".')
@@ -148,16 +198,27 @@ class BrowserPlanTests(unittest.TestCase):
         name = {'op':'expect','property':'accessible_name','target':{'by':'role','value':'textbox'},
                 'value':'Reference'}
         fill = {'op':'fill','target':editable,'value':'B'}
-        for controls, description, aligned in (
-            ([], 'Label the input Reference.', True),
-            ([{'role':'textbox'}], 'Label the input Reference.', False),
-            ([], 'Use a textbox labelled Reference.', False),
+        named_fill = {**fill,'target':{'by':'role','value':'textbox','name':'Reference'}}
+        other_fill = {**fill,'target':{'by':'label','value':'Other'}}
+        for controls, description, chosen_fill, aligned in (
+            ([], 'Label the input Reference.', fill, True),
+            ([], 'Label the input Reference.', named_fill, True),
+            ([], 'Label the input Reference.', other_fill, False),
+            ([{'role':'textbox'}], 'Label the input Reference.', fill, False),
+            ([], 'Use a textbox labelled Reference.', fill, False),
         ):
-            steps = copy.deepcopy([observed, name, fill])
+            steps = copy.deepcopy([observed, name, chosen_fill])
             browser_obligations.align_editable_observations(
                 [{'value':'Reference'}], [{'steps':steps}], description, {'controls':controls})
             expected = [editable, editable] if aligned else [observed['target'], name['target']]
             self.assertEqual([step['target'] for step in steps[:2]], expected)
+            self.assertEqual(steps[2]['target'],editable if aligned else chosen_fill['target'])
+        opener = {'op':'click','target':browser_obligations.current_button('Revise')}
+        hidden = {'op':'expect','property':'visible','target':editable,'value':False}
+        steps = copy.deepcopy([observed,hidden,opener,name,named_fill])
+        browser_obligations.align_editable_observations(
+            [{'value':'Reference'}], [{'steps':steps}], 'Label the input Reference.', {'controls':[]}, 'Revise')
+        self.assertEqual(steps[:3],[hidden,opener,{**observed,'target':editable}])
 
     def test_rejected_submission_reads_approved_display_before_and_after(self):
         description = "초기에는 '공개 범위 전체'를 표시한다."
