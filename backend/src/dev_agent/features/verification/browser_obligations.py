@@ -66,6 +66,10 @@ _INITIAL_DISPLAY = re.compile(rf'(?:처음에는|초기에는)\s+(?P<label>{_NAM
 _RETAINED_DISPLAY = re.compile(r'확정된\s+(?P<label>[^.!?,]+?)(?:과|와)\s+편집 상태가 유지된다')
 _SAVED_DISPLAY = re.compile(r'저장하면\s+(?P<label>[^.!?,]+?)(?:과|와)\s+[^.!?,]+? 버튼이 표시된다')
 _BUTTON_PROCEDURE = re.compile(rf'^(?P<label>{_NAME_LITERAL}|[^.!?,]+?)(?:을|를)\s+누른다[.!。]?$')
+_CLICK_PROCEDURE = re.compile(rf'^(?:click|press) (?:the )?(?P<label>{_NAME_LITERAL}|{_PLAIN_LABEL})(?: button)?[.!]?$', re.I)
+_SAVED_RECORD_ABSENCE = re.compile(r'\bno (?:[\w-]+ ){1,3}is saved[.!]?$', re.I)
+_BLANK_SUBMISSION = re.compile(r'\b(?:add|save|submit|create)\b[^.!?]*\b(?:blank|empty)\b', re.I)
+_LAYOUT_COUNT = re.compile(r'\b(?:one|two|three|number of|count of|\d+) (?:lists?|tables?|grids?)\b', re.I)
 
 
 def approved_control_names(description, procedures):
@@ -295,6 +299,71 @@ def clicks_button(step, name):
                                         for key, value in current_button(name).items())
 
 
+def approved_button_clicks(description, procedures, initial_names):
+    """Bind standalone, exact button procedures to their approved blocks."""
+    names = set(initial_names or [])
+    names.update(match['name'][1:-1] for match in re.finditer(
+        rf'(?P<name>{_NAME_LITERAL})\s*(?:button\b|버튼)', description, re.I))
+    return {source: name for source, procedure in enumerate(procedures, 1)
+            if (match := _BUTTON_PROCEDURE.fullmatch(procedure.strip()) or
+                _CLICK_PROCEDURE.fullmatch(procedure.strip()))
+            and (name := match['label'].strip(' "\'“”‘’')) in names}
+
+
+def record_buttons(description):
+    declaration = _ROW_BUTTON.search(description) or _OWN_BUTTONS.search(description)
+    if declaration is None:
+        return []
+    labels = [word.strip(' "\'“”‘’') for word in re.split(r'\s+and\s+', declaration[1])]
+    return [label for label in labels if 0 < len(label) <= 500]
+
+
+def procedure_findings(scenario, description, procedures, approved_clicks, control_names, ui_interface):
+    """Check action placement and distinguish record observations from layout."""
+    markers = record_buttons(description)
+    records_not_layout = markers and not _LAYOUT_COUNT.search(description + ' ' + scenario['expected'])
+    check_empty = (markers and scenario['kind'] == 'exception' and len(procedures) == 1
+                   and _BLANK_SUBMISSION.search(scenario['steps'][0])
+                   and _SAVED_RECORD_ABSENCE.search(scenario['expected'].strip()))
+    complete_initial = (ui_interface is not None and not ui_interface.get('truncated')
+                        and not ui_interface.get('discovery_errors_present'))
+    roles = {item['role'] for item in ui_interface['controls']} if complete_initial else None
+    initial_state = True
+    findings = []
+    for block in procedures:
+        source = block['source_step']
+        steps = block['steps']
+        reason = []
+        if (button := approved_clicks.get(source)) and not any(clicks_button(step, button) for step in steps):
+            reason.append(f'Click the approved button {button!r} inside this procedure before observing its effects.')
+        for step in steps:
+            if step['op'] != 'expect':
+                initial_state = False
+                continue
+            target = step['target']
+            prop = step['property']
+            if records_not_layout and prop == 'count' and target.get('by') == 'role' and target['value'] in _ITEM_ROLES:
+                reason.append('Count actual records or their approved per-record buttons. Do not count list/table containers.')
+            if initial_state and roles is not None and control_names and prop == 'accessible_name':
+                candidates = {'textbox', 'searchbox', 'spinbutton'} if target['by'] == 'input' else {target['value']}
+                if not roles.intersection(candidates):
+                    reason.append('The input is absent from the initial interface. Observe its name after the action that reveals it.')
+        if check_empty:
+            fills = [i for i, step in enumerate(steps) if step['op'] == 'fill' and step['value'] == '']
+            clicks = [i for i, step in enumerate(steps) if step['op'] == 'click']
+            if not fills or not clicks or fills[-1] >= clicks[-1] or not any(
+                step['op'] == 'expect' and step['property'] == 'count' and step['value'] == 0
+                and not step.get('within') and not step.get('has')
+                and step['target'].get('by') == 'role' and step['target'].get('value') == 'button'
+                and step['target'].get('name') in markers and not step['target'].get('bind')
+                for step in steps[clicks[-1] + 1:]
+            ):
+                reason.append('Fill an explicit empty string, submit it, and count zero approved per-record buttons afterward.')
+        if reason:
+            findings.append({'source_step': source, 'status': 'missing', 'reason': ' '.join(dict.fromkeys(reason))})
+    return findings
+
+
 def approved_editor_transitions(description, procedures):
     """Link a declared edit-to-submit transition to an explicit edit-and-save procedure."""
     return [{'source_step': index, 'open': match['open'], 'submit': match['submit'].strip(' "\'“”‘’')}
@@ -383,11 +452,7 @@ def empty_records_after_reload(text, approved_steps, description):
     """Use an explicitly per-record action as a witness for an empty collection."""
     if not _EMPTY_AFTER_RELOAD.search(text) or not _RELOAD_STEP.search(approved_steps[-1]):
         return None
-    controls = _ROW_BUTTON.search(description) or _OWN_BUTTONS.search(description)
-    if controls is None:
-        return None
-    markers = [name.strip(' "\'“”‘’') for name in re.split(r'\s+and\s+', controls[1])]
-    markers = [name for name in markers if 0 < len(name) <= 500]
+    markers = record_buttons(description)
     if markers:
         return {'source_step':len(approved_steps),'buttons':markers}
     return None
