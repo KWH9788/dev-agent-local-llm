@@ -26,6 +26,42 @@ def observations(plan=PLAN):
 
 
 class BrowserPlanTests(unittest.TestCase):
+    def test_explicit_button_procedure_and_dynamic_name_require_ordered_actions(self):
+        scenario = {'kind':'normal','steps':['Click Open settings','Set the weight'],
+                    'expected':'The settings can be edited.'}
+        approval = 'Label the weight input Weight.'
+        inventory = {'controls':[{'role':'button'}]}
+        clicks = browser_obligations.approved_button_clicks(approval,scenario['steps'],['Open settings'])
+        names = browser_obligations.approved_control_names(approval,scenario['steps'])
+        open_editor = {'op':'click','target':browser_obligations.current_button('Open settings')}
+        name = {'op':'expect','target':{'by':'input','value':'editable'},
+                'property':'accessible_name','value':'Weight'}
+        good = [{'source_step':1,'steps':[open_editor]}, {'source_step':2,'steps':[name]}]
+        misplaced = [{'source_step':1,'steps':[]}, {'source_step':2,'steps':[name,open_editor]}]
+        findings = browser_obligations.procedure_findings
+        self.assertEqual(clicks,{1:'Open settings'})
+        self.assertEqual(findings(scenario,approval,good,clicks,names,inventory),[])
+        self.assertEqual([row['source_step'] for row in findings(
+            scenario,approval,misplaced,clicks,names,inventory)],[1,2])
+        self.assertEqual([row['source_step'] for row in findings(
+            scenario,approval,misplaced,clicks,names,{**inventory,'truncated':True})],[1])
+
+    def test_blank_record_submission_observes_records_instead_of_list_container(self):
+        scenario = {'kind':'exception','steps':['Submit a blank item'],
+                    'expected':'A warning is visible and no item is saved.'}
+        approval = 'Each saved ticket is visible with its own Archive button.'
+        check = {'op':'expect','target':browser_obligations.current_button('Archive'),'property':'count','value':0}
+        fill = {'op':'fill','target':{'by':'input','value':'editable'},'value':''}
+        submit = {'op':'click','target':browser_obligations.current_button('File ticket')}
+        list_count = {**check,'target':{'by':'role','value':'list'}}
+        row = {'source_step':1,'steps':[fill,submit,check]}
+        findings = browser_obligations.procedure_findings
+        self.assertEqual(findings(scenario,approval,[row],{},[],None),[])
+        for wrong in ([submit,check],[fill,check,submit],[fill,submit,list_count]):
+            self.assertEqual(len(findings(scenario,approval,[{**row,'steps':wrong}],{},[],None)),1)
+        self.assertEqual(findings({**scenario,'kind':'normal','expected':'There are two lists.'},
+                                  approval,[{**row,'steps':[list_count]}],{},[],None),[])
+
     def test_empty_records_requires_same_item_marker_and_record_after_reload(self):
         scenario = {'steps':['Create an entry', 'Remove the entry and reload'],
                     'expected':'The list is empty after a reload.'}

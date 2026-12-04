@@ -98,6 +98,8 @@ name_observations 필드가 없는 스키마에서는 steps에 accessible_name �
 name_observations의 target과 모든 관련 fill/value/visible 조작에 {"by":"input","value":"editable"}을 사용한다.
 삭제·초기화 뒤 컬렉션이 비어 있어야 하면 새로고침 등 승인된 조작 이후에 해당 상태를 관측한다.
 빈 입력을 거부하는 안내는 저장된 항목이 없다는 증거가 아니다.
+각 항목에 승인된 전용 버튼이 있으면 빈 제출 예외는 빈 문자열을 입력하고 제출한 뒤
+현재 항목 버튼의 count=0으로 관측한다. 승인된 영역의 구조를 검사하는 경우에만 영역 자체의 수를 센다.
 empty_records_observation은 승인본이 각 항목의 버튼을 명시한 경우다. 실제 항목의 버튼을
 사용한 뒤 새로고침을 수행하고, 같은 현재 버튼과 삭제 직전에 보인 항목 문구의 개수를 모두 0으로 확인한다.
 after_observation으로 항목 문구를 검사할 때 by=text, property=count, value=0을 작성한다.
@@ -105,6 +107,9 @@ after_observation으로 항목 문구를 검사할 때 by=text, property=count, 
 각각 관측한다. 입력 필드에 남은 값만으로 확정값을 판단하지 않는다.
 retained_display_observation이 있으면 시스템이 초기 표시와 제출 뒤 같은 DOM 텍스트를 관측한다.
 지정 절차에서 승인 버튼을 누르고, 오류 문구와 편집 상태 유지도 별도로 확인한다.
+제출 뒤에만 오류를 확인하고 보존값이 편집 중에 계속 보인다는 조건을 추가하지 않는다.
+승인 설명이 편집 진입 시 현재 확정값을 채우도록 한다면 새 값 저장을 확인한 뒤
+승인된 진입 조작을 다시 실행하고 같은 입력에 새 값이 채워지는지 관측한다.
 approved_editor_transitions가 있으면 지정 절차에서 open 버튼, 변경값 입력, submit 버튼 순서로 조작한다.
 시스템이 편집 진입 직후 현재 submit 버튼 존재를 관측한다.
 '''
@@ -378,6 +383,7 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
             requirement=next(item for item in focused_document['content']['requirements'] if item['id']==scenario['requirement_id'])
             description=requirement.get('description','')
             approved_conditions=expected_conditions(scenario,description,ui_interface)
+            approved_clicks=browser_obligations.approved_button_clicks(description,scenario['steps'],initial_names)
             prefills=browser_obligations.approved_prefills(description,scenario['steps'])
             editor_transitions=browser_obligations.approved_editor_transitions(description,scenario['steps'])
             control_names=browser_obligations.approved_control_names(description,scenario['steps'])
@@ -562,6 +568,7 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                     'scenario':scenario,'approved_procedures':approved_procedures,'approved_expected_conditions':approved_conditions,
                     'previous_proposal':feedback}
                 if prefills:payload['approved_prefills']=prefills
+                if approved_clicks:payload['approved_button_clicks']=approved_clicks
                 if editor_transitions:payload['approved_editor_transitions']=editor_transitions
                 if control_names:payload['approved_control_names']=control_names
                 answer=request('proposal',proposal_prompt,payload,output)
@@ -617,6 +624,8 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                         for row in prefills if not browser_obligations.observes_prefill(
                             row,proposal['procedures'][row['source_step']-1]['steps']))
                     findings.extend(control_name_findings(control_names, proposal))
+                    findings.extend(browser_obligations.procedure_findings(
+                        scenario, description, proposal['procedures'], approved_clicks, control_names, ui_interface))
                     if findings:raise ReviewFindings(findings)
                     review_payload={'document':focused_document,'scenario_id':identifier,
                         'scenario':scenario,'approved_procedures':approved_procedures,
