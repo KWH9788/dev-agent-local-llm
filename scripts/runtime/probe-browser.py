@@ -75,6 +75,8 @@ def read(page,locator,spec,prop):
     if prop=='visible' and count==0:return False
     if count!=1:return None
     if prop!='visible' and not locator.is_visible():return '' if prop=='text' else None
+    if prop=='accessible_name':
+        return accessible_name(page, locator, spec['value'])
     if prop=='text':return locator.inner_text(timeout=500)[:8192]
     if prop=='value':return locator.input_value(timeout=500)[:8192]
     if prop=='visible':return locator.is_visible()
@@ -82,6 +84,29 @@ def read(page,locator,spec,prop):
     selected=target(page,{**spec,'checked':True}).count()
     unselected=target(page,{**spec,'checked':False}).count()
     return True if selected==1 else False if unselected==1 else None
+
+
+def accessible_name(page, locator, role):
+    """Read only the root name from the pinned Playwright snapshot, never the field value."""
+    root = locator.aria_snapshot(timeout=500).partition('\n')[0]
+    if not root.startswith('- '):
+        return None
+    key = root[2:]
+    if key.startswith("'"):
+        quoted = re.match(r"'(?:[^']|'')*'", key)
+        if quoted is None:
+            return None
+        key = quoted.group()[1:-1].replace("''", "'")
+    match = re.match(rf'{re.escape(role)}(?: ("(?:[^"\\]|\\.)*"|/.*?/))?(?= \[|:|$)', key)
+    if match is None:
+        return None
+    encoded = match.group(1)
+    name = json.loads(encoded) if encoded and encoded.startswith('"') else encoded or ''
+    # Snapshots can omit names. Recheck the observed name on the uniquely resolved control.
+    exact = page.get_by_role(role, name=name, exact=True)
+    if len(name) <= 8192 and locator.count() == 1 and locator.and_(exact).count() == 1:
+        return name
+    return None
 
 
 def main():

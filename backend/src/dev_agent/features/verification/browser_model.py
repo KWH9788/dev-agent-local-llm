@@ -14,6 +14,10 @@ PROMPT='''당신은 독립 UI 검증 에이전트다. 입력 document는 승인 
 이번 scenario_id/scenario 하나를 실제 브라우저로 확인할 case JSON을 작성한다.
 앱은 시나리오마다 새로 기동하고 인증 정보 없는 새 Chromium 문맥에서 /를 연다.
 승인된 UI 언어·표시명·업무 규칙·기대값을 바꾸거나 추측하지 않는다.
+승인본이 입력·선택 컨트롤의 접근성 이름이나 입력 라벨 자체를 요구하면 해당 시점의 절차에
+property="accessible_name"인 expect를 작성한다. 이름으로 찾는 visible/value 검사는 이 관측을 대신할 수 없다.
+형식 예시 {"op":"expect","target":{"by":"role","value":"searchbox"},"property":"accessible_name","value":"Search catalog"}.
+실제 계획의 역할과 범위는 승인 절차와 브라우저의 인터페이스 표지에서 고른다. 기대 이름은 승인본에서 가져온다.
 target은 by=role/label/text, value=역할 또는 라벨/텍스트다. role에는 선택적으로 name을 붙인다.
 checkbox/radio/switch 역할은 checked 불리언 필터를 지원한다. 그룹의 선택 상태는 이 필터와 count로
 실제 조건에 맞는 전체 대상을 관측할 수 있다. 특정 선택지 수를 추측하거나 검사 조건을 생략하지 않는다.
@@ -27,12 +31,12 @@ role/text/name은 exact 이름으로 찾는다. 같은 대상을 여럿 찾는 �
 승인본이 버튼으로 설명한 조작은 위 연결 규칙의 button 대상을 사용한다.
 checked는 checkbox/radio/switch 등 체크 가능한 역할의 상태이며 일반 button에는 사용하지 않는다.
 value는 입력·선택 컨트롤 값이고 제목·안내·출력 숫자의 표시 내용은 text로 확인한다.
-승인본이 접근 가능한 이름만 지정하고 HTML 역할을 지정하지 않았다면 by=label로 찾는다.
+accessible_name 대상은 name 없이 컨트롤 역할로 찾고, 필요하면 within으로 단일 영역을 지정한다.
 문단·generic 등 이름을 가질 수 없는 구조 역할에는 name을 붙이지 않는다. DOM 태그·역할을 추측하지 않는다.
 기본 op는 click/check/uncheck(target), fill/select/press(target,value), expect(target,property,value),
 http(request), reload다. {"op":"reload"}는 현재 페이지를 같은 브라우저에서 실제로 새로고침한다.
 승인된 유지·초기화 동작은 조작 후 reload를 실행하고 화면 값으로 판별한다. 임의 JS·CSS 선택자·셸·외부 URL은 실행할 수 없다.
-expect property는 text/value/visible/enabled/checked/count다. text/value의 값은 문자열,
+expect property는 text/value/visible/enabled/checked/count/accessible_name이다. text/value/accessible_name의 값은 문자열,
 by=text로 text를 검사할 때는 target.value에 기대 문자열을 한 번만 쓰고 step의 value는 생략한다.
 시스템이 같은 문자열을 명시적 text 기대값으로 펼친다. 이름이 바뀐 대상을 과거 text로
 찾지 않는다. 상태가 바뀌는 요소의 정체성은 role/label 또는 초기 버튼 연결로 보존한다.
@@ -86,6 +90,9 @@ REVIEW='''당신은 독립 UI 검사 계획의 내용 검토자다. 승인 docum
 구현 소스·생성 테스트·실제 실행 결과는 받지 않는다. 승인 절차와 기대값의 모든 조건이 실제 입력,
 조작 뒤 expect/http의 값·순서·관측으로 확인되는지 검토한다. 잘못된 값·누락·임의 추가를 지적한다.
 역할/라벨/표시명은 승인본과 맞아야 한다. 명세에 없는 복잡한 화면 구조나 선택자를 추측하지 않는다.
+승인본이 입력·선택 컨트롤의 이름 또는 라벨 자체를 확인하라고 명시하면 accessible_name으로 확인해야 한다.
+해당 조건에 visible/value만 있고 accessible_name이 없으면 누락으로 판정한다.
+accessible_name의 target 역할·영역과 기대 이름의 승인 근거를 대조한다.
 번호·coverage rationale만으로 승인하지 않는다. 복합 조건, 오류 후 데이터 유지, 초기화도 대조한다.
 permission의 public/restricted가 승인된 역할·권한과 맞는지 확인한다. 제한된 API는 직접 거부 검사가
 필요하고 공개 UI는 인증 없이 실제 사용해야 한다. 승인을 낮춰 public으로 분류하면 문제다.
@@ -287,6 +294,9 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
         definitions[name]=value
         return {'anyOf':[{'$ref':'#/$defs/'+name},{'$ref':'#/$defs/TextTarget'}]}
     input_target=role_subset('InputTarget',browser_plan.INPUT_ROLES)
+    accessible_target=copy.deepcopy(definitions['RoleTarget'])
+    accessible_target['properties']['value']['enum']=sorted(browser_plan.NAMEABLE_CONTROLS)
+    accessible_target['properties'].pop('name')
     fill_target=role_subset('FillTarget',browser_plan.INPUT_ROLES-{'listbox'})
     select_target=role_subset('SelectTarget',{'combobox','listbox'})
     check_target={'$ref':'#/$defs/CheckableTarget'}
@@ -297,6 +307,7 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
     definitions['Click']={'anyOf':[regular,check]}
     variants=[]
     for properties,value_type,target in ((['text'],'string',None),(['value'],'string',input_target),
+            (['accessible_name'],'string',accessible_target),
             (['visible','enabled'],'boolean',None),(['checked'],'boolean',check_target),(['count'],'integer',None)):
         variant=copy.deepcopy(expected)
         variant['properties']['property']={'type':'string','enum':properties}

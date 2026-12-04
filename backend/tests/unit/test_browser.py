@@ -26,6 +26,31 @@ def observations(plan=PLAN):
 
 
 class BrowserPlanTests(unittest.TestCase):
+    def test_accessible_name_requires_independent_control_lookup(self):
+        step = {'op':'expect','property':'accessible_name','value':'Amount',
+                'target':{'by':'role','value':'spinbutton'}}
+        self.assertEqual(browser_plan.Expect.model_validate(step).value, 'Amount')
+        for target in ({'by':'label','value':'Amount'}, {'by':'role','value':'spinbutton','name':'Amount'},
+                       {'by':'role','value':'heading'}):
+            with self.assertRaisesRegex(ValueError,'without a name filter'):
+                browser_plan.Expect.model_validate({**step,'target':target})
+
+    def test_planner_schema_and_review_preserve_accessible_name_observation(self):
+        plan = copy.deepcopy(PLAN)
+        check = {'op':'expect','property':'accessible_name','value':'Amount',
+                 'target':{'by':'role','value':'spinbutton'}}
+        plan['cases'][0]['steps'][1] = check
+        answers = [answer for case in plan['cases'] for answer in (model_proposal(case),review(case))]
+        with patch.object(code_model,'request_json', side_effect=answers) as request:
+            self.assertEqual(browser_model.generate(document()), plan)
+        schema = request.call_args_list[0].kwargs['schema']
+        variant = next(v for v in schema['$defs']['Expect']['anyOf']
+                       if v['properties']['property'].get('enum') == ['accessible_name'])
+        self.assertNotIn('name', variant['properties']['target']['properties'])
+        check_for_review = request.call_args_list[1].args[1]['case']['procedures'][0]['steps'][1]
+        self.assertEqual(check_for_review['property'], 'accessible_name')
+        self.assertEqual(check_for_review['value'], 'Amount')
+
     def test_public_data_case_requires_bound_transport_and_counts_missing_request_as_defect(self):
         plan=copy.deepcopy(PLAN)
         transport={'method':'GET','path':'/public/status','query':{'location':'ID'},'requirement_ids':['REQ-001']}

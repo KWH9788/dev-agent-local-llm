@@ -14,6 +14,28 @@ from tests.fixtures.verification_fixture import NODE_FIXED,NODE_IMPLEMENTATION
 
 
 def manifest(runtime,variant):
+    if variant.startswith('accessible-name-'):
+        doc = document()
+        expected = 'Share: "updates"'
+        actual = 'Share: "alerts"' if variant == 'accessible-name-mismatch' else expected
+        checkbox = '<input type="checkbox" aria-labelledby="consent">'
+        controls = {'accessible-name-missing': '', 'accessible-name-ambiguous': checkbox * 2}
+        source = files()
+        source['static/index.html'] = (
+            f'<!doctype html><main><section aria-label="Preferences">'
+            f'<span id="consent">{actual}</span>{controls.get(variant, checkbox)}</section>'
+            f'<input type="checkbox" aria-label="Outside preferences"></main>'
+        )
+        step = {'op':'expect', 'target':{'by':'role','value':'checkbox'},
+                'within':{'by':'role','value':'region','name':'Preferences'},
+                'property':'accessible_name','value':expected}
+        doc['content']['requirements'][0]['scenarios'] = [{
+            'kind':'normal','steps':['Open Preferences'],
+            'expected':f'The checkbox in Preferences has the accessible name {expected}.'}]
+        visible = {'op':'expect','target':step['within'],'property':'visible','value':True}
+        plan = {'schema_version':6,'cases':[{'id':'REQ-001:1','steps':[step,visible],
+            'coverage':[{'source_step':1,'step_indices':[1,2],'rationale':'Observe the preferences control name'}]}]}
+        return bundle(doc,plan,source,IMPLEMENTATION)
     if variant in ('storage-fixed','storage-volatile','storage-empty-editor','storage-uncommitted',
                    'storage-stale-view','editor-button-missing'):
         source=browser_storage_fixture.files()
