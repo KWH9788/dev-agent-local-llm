@@ -47,6 +47,64 @@ class BrowserPlanTests(unittest.TestCase):
             candidate = {'procedures':[first,{'steps':steps}]}
             self.assertEqual(browser_model.observation_findings([condition],candidate),expected)
 
+    def test_dynamic_editable_reads_use_same_lookup_as_proposed_fill(self):
+        editable = {'by':'input','value':'editable'}
+        observed = {'op':'expect','property':'value','target':{'by':'label','value':'Reference'},'value':'A'}
+        name = {'op':'expect','property':'accessible_name','target':{'by':'role','value':'textbox'},
+                'value':'Reference'}
+        fill = {'op':'fill','target':editable,'value':'B'}
+        for controls, description, aligned in (
+            ([], 'Label the input Reference.', True),
+            ([{'role':'textbox'}], 'Label the input Reference.', False),
+            ([], 'Use a textbox labelled Reference.', False),
+        ):
+            steps = copy.deepcopy([observed, name, fill])
+            browser_obligations.align_editable_observations(
+                [{'value':'Reference'}], [{'steps':steps}], description, {'controls':controls})
+            expected = [editable, editable] if aligned else [observed['target'], name['target']]
+            self.assertEqual([step['target'] for step in steps[:2]], expected)
+
+    def test_rejected_submission_reads_approved_display_before_and_after(self):
+        description = "초기에는 '공개 범위 전체'를 표시한다."
+        scenario = {'steps': ['범위 편집을 누른다', '이름을 비운다', '변경 저장을 누른다'],
+                    'expected': '이름을 확인하세요. 확정된 공개 범위 전체와 편집 상태가 유지된다.'}
+        conditions = browser_model.expected_conditions(scenario, description)
+        obligation = conditions[1]['retained_display_observation']
+        button = browser_obligations.current_button('변경 저장')
+        blocks = [{'steps': []},
+                  {'steps': [{'op': 'fill', 'target': {'by': 'input', 'value': 'editable'}, 'value': ''}]},
+                  {'steps': [{'op': 'click', 'target': button}]}]
+        browser_obligations.observe_retained_display(obligation, blocks)
+        self.assertEqual(blocks[0]['steps'][0]['property'], 'visible')
+        self.assertEqual(blocks[2]['steps'][-1], {'op': 'expect', 'property': 'count', 'value': 1,
+                                                 'target': {'by': 'text', 'value': '공개 범위 전체'}})
+        self.assertTrue(browser_obligations.observes_retained_display(
+            obligation, blocks, [{'source_step': 3, 'step_index': 2}]))
+        self.assertFalse(browser_obligations.observes_retained_display(
+            obligation, blocks, [{'source_step': 1, 'step_index': 1}]))
+        bad = copy.deepcopy(blocks)
+        bad[2]['steps'][0]['target']['name'] = '창 닫기'
+        with self.assertRaisesRegex(ValueError, 'approved submission button'):
+            browser_obligations.observe_retained_display(obligation, bad)
+        self.assertNotIn('retained_display_observation', browser_model.expected_conditions(
+            scenario, "초기에는 '공개 범위 일부'를 표시한다.")[1])
+
+    def test_editor_transition_requires_current_submit_after_approved_open(self):
+        description = 'Revise puts the selected name in Category and enables an Apply update button.'
+        obligation, = browser_obligations.approved_editor_transitions(
+            description, ['Make a category', 'Revise it and save a different name'])
+        opening, submit = [{'op': 'click', 'target': browser_obligations.current_button(name)}
+                           for name in ('Revise', 'Apply update')]
+        fill = {'op': 'fill', 'target': {'by': 'input', 'value': 'editable'}, 'value': 'New category'}
+        for bad in ([opening, submit], [fill, submit], [submit, opening, fill]):
+            with self.assertRaisesRegex(ValueError, 'approved editor'):
+                browser_obligations.observe_editor_transition(obligation, bad)
+        steps = [opening, fill, submit]
+        browser_obligations.observe_editor_transition(obligation, steps)
+        self.assertEqual(steps[1], {'op': 'expect', 'target': submit['target'],
+                                    'property': 'present', 'value': True})
+        self.assertEqual(browser_obligations.approved_editor_transitions(description, ['Inspect changes']), [])
+
     def test_accessible_name_requires_independent_control_lookup(self):
         step = {'op':'expect','property':'accessible_name','value':'Amount',
                 'target':{'by':'role','value':'spinbutton'}}

@@ -33,6 +33,11 @@ _PREFILL = re.compile(r'\b(?:presents|prefills|fills) (?:its|the selected (?:row
 _ROW_ACTION = re.compile(r'\bclick (?:the )?(?P<button>[^,.]+?) in (?:the )?(?P<record>[^,.]+?) '
                          r'(?:row|item|entry),\s*(?:then\s+)?(?:enter|type|fill)\b', re.I)
 _EDITOR_BUTTON = re.compile(r'\s+and (?:an? |the )?([^.!?,;]+?) button\b', re.I)
+_EDIT_TRANSITION = re.compile(
+    r'(?:^|(?<=[.!?])\s+)(?P<open>[A-Z][a-z]+) puts the selected '
+    r'(?:name|title|value|label) in [^.!?,;]+? and (?:enables|shows|displays) '
+    r'(?:an? |the )?(?P<submit>[^.!?,;]+?) button\b',
+)
 _BLOCK_STORAGE = re.compile(r'^block (?:browser storage|localStorage) writes\b', re.I)
 _CORRUPT_STORAGE = re.compile(r'^corrupt [^.!?;]+\b(?:browser storage|localStorage)\b', re.I)
 _SUBSTRING_QUERY = re.compile(
@@ -57,6 +62,10 @@ _EXACT_CONTROL_NAME = re.compile(
     rf'(?P<name>{_NAME_LITERAL})',
     re.I,
 )
+_INITIAL_DISPLAY = re.compile(rf'(?:처음에는|초기에는)\s+(?P<label>{_NAME_LITERAL})[^.!?。]*표시한다')
+_RETAINED_DISPLAY = re.compile(r'확정된\s+(?P<label>[^.!?,]+?)(?:과|와)\s+편집 상태가 유지된다')
+_SAVED_DISPLAY = re.compile(r'저장하면\s+(?P<label>[^.!?,]+?)(?:과|와)\s+[^.!?,]+? 버튼이 표시된다')
+_BUTTON_PROCEDURE = re.compile(rf'^(?P<label>{_NAME_LITERAL}|[^.!?,]+?)(?:을|를)\s+누른다[.!。]?$')
 
 
 def approved_control_names(description, procedures):
@@ -96,6 +105,34 @@ def observes_control_name(obligation, steps, cited_steps):
         elif target.get('name') == name or (target.get('by') == 'label' and target.get('value') == name):
             return False
     return False
+
+
+def align_editable_observations(obligations, procedures, description, ui_interface):
+    """Use the proposal's unique editable fill locator for observations of that approved input."""
+    roles = ('textbox', 'searchbox', 'spinbutton')
+    if (len(obligations) != 1 or not ui_interface or ui_interface.get('truncated')
+            or ui_interface.get('discovery_errors_present')
+            or any(control['role'] in roles for control in ui_interface['controls'])
+            or re.search(r'\b(?:textbox|searchbox|spinbutton|numeric input|search field)\b|숫자\s*입력|검색\s*입력',
+                         description, re.I)):
+        return
+    steps = [step for block in procedures for step in block['steps']]
+    fills = [step['target'] for step in steps if step['op'] == 'fill']
+    editable = {'by': 'input', 'value': 'editable'}
+    if not fills or any(target != editable for target in fills):
+        return
+    name = obligations[0]['value']
+    for step in steps:
+        if step['op'] != 'expect' or step.get('within') or step.get('has'):
+            continue
+        target = step['target']
+        if (step['property'] == 'accessible_name' and step['value'] == name
+                and target.get('value') in roles) or (
+                step['property'] in ('value', 'visible', 'enabled')
+                and (target.get('by') == 'label' and target.get('value') == name
+                     or target.get('by') == 'role' and target.get('name') == name
+                     and target.get('value') in roles)):
+            step['target'] = editable.copy()
 
 
 def explicitly_event_scoped(text):
@@ -249,6 +286,77 @@ def observe_editor_button(description, procedure, obligation, steps):
     steps.insert(clicks[0], {'op': 'expect', 'target': target, 'property': 'present', 'value': True})
 
 
+def current_button(name):
+    return {'by': 'role', 'value': 'button', 'name': name}
+
+
+def clicks_button(step, name):
+    return step['op'] == 'click' and all(step['target'].get(key) == value
+                                        for key, value in current_button(name).items())
+
+
+def approved_editor_transitions(description, procedures):
+    """Link a declared edit-to-submit transition to an explicit edit-and-save procedure."""
+    return [{'source_step': index, 'open': match['open'], 'submit': match['submit'].strip(' "\'“”‘’')}
+            for match in _EDIT_TRANSITION.finditer(description)
+            for index, step in enumerate(procedures, 1)
+            if re.match(rf'^{re.escape(match["open"])}\b[^.!?]*\band save\b', step, re.I)]
+
+
+def observe_editor_transition(obligation, steps):
+    opens = [index for index, step in enumerate(steps) if clicks_button(step, obligation['open'])]
+    submits = [index for index, step in enumerate(steps) if clicks_button(step, obligation['submit'])]
+    if len(opens) != 1 or len(submits) != 1 or not any(
+        step['op'] == 'fill' for step in steps[opens[0] + 1:submits[0]]
+    ):
+        raise ValueError('Open the approved editor, enter the replacement, and click its approved submission button.')
+    if steps[submits[0]]['target'].get('bind') is not None:
+        raise ValueError('Find the editor submission button by its current name.')
+    check = {'op': 'expect', 'target': current_button(obligation['submit']), 'property': 'present', 'value': True}
+    steps.insert(opens[0] + 1, check)
+
+
+def retained_display(text, procedures, description):
+    initial = _INITIAL_DISPLAY.search(description)
+    retained = _RETAINED_DISPLAY.search(text)
+    submit = _BUTTON_PROCEDURE.fullmatch(procedures[-1].strip())
+    if (initial and retained and submit and initial['label'][1:-1] == retained['label']
+            and len(retained['label']) <= 500
+            and any(re.search(r'(?:비운다|비워 둔다)[.!。]?$', step) for step in procedures[:-1])):
+        return {'source_step': len(procedures), 'target_text': retained['label'],
+                'submit': submit['label'].strip(' "\'“”‘’')}
+    return None
+
+
+def observe_retained_display(obligation, procedures):
+    source = obligation['source_step']
+    steps = procedures[source - 1]['steps']
+    prior_actions = [step for block in procedures[:source - 1] for step in block['steps'] if step['op'] != 'expect']
+    actions = [step for step in steps if step['op'] != 'expect']
+    if (not prior_actions or prior_actions[-1]['op'] != 'fill' or prior_actions[-1]['value'] != ''
+            or len(actions) != 1 or not clicks_button(actions[0], obligation['submit'])):
+        raise ValueError('Clear the approved input, then click the approved submission button before observing retained state.')
+    target = {'by': 'text', 'value': obligation['target_text']}
+    baseline = {'op': 'expect', 'target': target, 'property': 'visible', 'value': True}
+    check = {'op': 'expect', 'target': target, 'property': 'count', 'value': 1}
+    if baseline not in procedures[0]['steps'][:1]:
+        procedures[0]['steps'].insert(0, baseline)
+    if check not in steps[steps.index(actions[0]) + 1:]:
+        steps.append(check)
+
+
+def observes_retained_display(obligation, procedures, references):
+    source = obligation['source_step']
+    steps = procedures[source - 1]['steps']
+    target = {'by': 'text', 'value': obligation['target_text']}
+    return any(
+        ref['source_step'] == source and (step := steps[ref['step_index'] - 1])['op'] == 'expect'
+        and step['target'] == target and not step.get('within') and step['property'] == 'count' and step['value'] == 1
+        and any(clicks_button(action, obligation['submit']) for action in steps[:ref['step_index'] - 1])
+        for ref in references
+    )
+
+
 def empty_collection(text, approved_steps, description):
     match = _EMPTY.fullmatch(text.rstrip('.!。！'))
     if match is None:
@@ -326,6 +434,11 @@ def observes_empty_records(obligation, procedures, references):
 
 
 def explicit_visibility(text, approved_steps, description):
+    saved = _SAVED_DISPLAY.search(text)
+    if saved and len(saved['label']) <= 500 and _BUTTON_PROCEDURE.fullmatch(approved_steps[-1].strip()):
+        return {'target_text': saved['label'], 'property': 'visible', 'value': True,
+                'within_roles': [], 'source_step': len(approved_steps), 'after_reload': False,
+                'previous_visibility_steps': []}
     match = _VISIBLE.fullmatch(text.rstrip('.!。！'))
     if match is None:
         return None
