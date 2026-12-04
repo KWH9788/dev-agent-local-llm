@@ -236,7 +236,12 @@ def main():
                             literal=json.dumps(spec['value'],ensure_ascii=False)
                             locator=locator.or_(scope.locator(f':text-is({literal})'))
                         if step.get('has') is not None:
-                            locator=locator.filter(has=target(page,step['has']))
+                            child = step['has']
+                            descendant = target(page,child)
+                            if spec.get('value') == 'row' and child.get('value') in ('cell','gridcell'):
+                                # Playwright can classify an implicit <th> as a cell when scope is missing.
+                                descendant = descendant.and_(page.locator('td, [role="cell"], [role="gridcell"]'))
+                            locator = locator.filter(has=descendant)
                         if op=='expect':
                             deadline=time.monotonic()+3
                             while True:

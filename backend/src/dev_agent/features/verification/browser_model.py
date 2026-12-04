@@ -91,7 +91,11 @@ approved_expected_conditions의 원문을 가리킨다. 각 지적 조건을 해
 negative_observation이 있으면 명확한 승인 문구에서 도출한 관측 조건이다. 같은 표시 문구의 관측을
 지정된 속성·값·영역에서 수행한다. source_step이 주어지면 그 절차 조작 뒤, after_reload면 reload 뒤 확인한다.
 collection_observation은 지정 절차에서 컨테이너 내부의 업무 항목 count=0을 뜻한다. row_buttons가
-있으면 승인된 이름 하나를 정확히 has에 사용한다. 목록·표 자체가 없는지 확인하는 관측은 추가하지 않는다.
+있으면 승인된 이름 하나를 정확히 has에 사용한다. 표·그리드의 제목 행을 제외하려면 데이터 셀을 has에 사용한다.
+목록·표 자체가 없는지 확인하는 관측은 추가하지 않는다.
+observed_label이 있어도 그 이름의 컨테이너를 count=0으로 확인하지 않는다. 빈 컬렉션을 확인하는 관측은 항목 수 검사 한 개다.
+빈 값을 제출한 뒤의 결과는 제출 뒤에 관측한다. 제출 전 between_actions에서 오류 표시를 요구하지 않는다.
+replacement_observations는 지정 절차의 새 값 표시와 이전 값 부재 검사다. 두 관측 모두 해당 조작 뒤에 작성한다.
 after_click이 지정되면 버튼을 누른 뒤 관측한다. visible_observation은 지정 절차 후반에 문구를
 지정된 영역에서 visible=true로 확인한다. after_reload가 true이면 reload 뒤에 관측한다.
 approved_prefills가 있으면 지정 절차에서 해당 버튼을 누르고 같은 입력을 수정하기 전에 승인된 value를 관측한다.
@@ -140,6 +144,7 @@ accessible_name의 target 역할·영역과 기대 이름의 승인 근거를 �
 같은 컨트롤을 이름이나 라벨로 다시 찾거나, 다른 컨트롤을 조작해 승인 절차를 대신하면 contradictory로 판정한다.
 approved_control_names의 각 관측을 해당 source_step의 checked_steps에서 직접 인용한다.
 empty_records_observation은 새로고침 뒤 버튼 개수와 항목 문구 개수 관측을 모두 인용한다.
+replacement_observations의 새 값 표시와 이전 값 부재를 지정 절차에서 각각 인용한다.
 retained_display_observation은 제출 직후 같은 DOM 텍스트 개수 관측을 오류 문구와 편집 상태 관측과 함께 인용한다.
 번호·coverage rationale만으로 승인하지 않는다. 복합 조건, 오류 후 데이터 유지, 초기화도 대조한다.
 permission의 public/restricted가 승인된 역할·권한과 맞는지 확인한다. 제한된 API는 직접 거부 검사가
@@ -417,13 +422,13 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
             focused_document=copy.deepcopy(document)
             requirement=next(item for item in focused_document['content']['requirements'] if item['id']==scenario['requirement_id'])
             description=requirement.get('description','')
-            approved_conditions=expected_conditions(scenario,description,ui_interface)
             approved_clicks=browser_obligations.approved_button_clicks(description,scenario['steps'],initial_names)
             # Mixed browser/API and fixture-driven flows keep their original contract.
             direct_http = scenario.get('http_checks') or re.search(
                 r'\b(?:API|HTTP|401|403|404)\b', ' '.join([*scenario['steps'],scenario['expected']]), re.I)
             screen_actions = ({} if direct_http or linked_lookup else
                               browser_obligations.approved_screen_actions(description,scenario['steps'],initial_names))
+            approved_conditions=expected_conditions(scenario,description,ui_interface,screen_actions)
             approved_clicks.update({source:actions[0]['name'] for source,actions in screen_actions.items()
                                     if actions[0]['op']=='click'})
             public_button=browser_obligations.approved_public_button(scenario,initial_names)
@@ -469,6 +474,9 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                                      'required':list(properties),'additionalProperties':False}
                 visible = [browser_obligations.text_observation_schema(row['visible_observation'])
                            for row in approved_conditions if row.get('visible_observation', {}).get('source_step') == i]
+                visible.extend(browser_obligations.text_observation_schema(item)
+                               for row in approved_conditions for item in row.get('replacement_observations', [])
+                               if item['source_step'] == i)
                 if visible and observation is default_observation:
                     observation = visible.pop(0)
                 entry={'type':'object','properties':{
@@ -696,7 +704,13 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                     findings=[{'condition_index':row['condition_index'],'status':'missing',
                             'reason':('After reload, count zero instances of the clicked per-record button and the previously visible record text.'
                                       if 'empty_records_observation' in row else
-                                      'Observe the scoped row count after the approved action without asserting that the collection itself is absent.'
+                                      'Observe both the new text and absence of the old text after the approved action.'
+                                      if 'replacement_observations' in row else
+                                      'Keep the approved message in after_observation, after submitting. '
+                                      'Remove it from before_click or between_actions. Keep the item count after submission.'
+                                      if 'collection_observation' in row and row.get('visible_observation',{}).get('after_button')
+                                      and browser_obligations.premature_visibility(row['visible_observation'],proposal['procedures']) else
+                                      'Observe the scoped item count after the approved action. Remove any zero count of the collection itself, including by its observed label.'
                                       if 'collection_observation' in row else
                                       'Use the approved observation at its required time and keep the same observed scope for related checks.')}
                             for row in approved_conditions if row['condition_index'] in missing]
@@ -977,7 +991,7 @@ def initial_button_names(ui_interface):
                    if c['role']=='button' and (c['aria_label'] or c['label'] or c['visible_text'])})
 
 
-def expected_conditions(scenario,description='',ui_interface=None):
+def expected_conditions(scenario,description='',ui_interface=None,screen_actions=None):
     # Preserve approval text even when a direct negative observation can be derived.
     parts=[text.strip() for text in re.split(r'(?<=[.!?。！？;；])\s+|\n+',scenario['expected']) if text.strip()]
     if not 1<=len(parts)<=100:raise ValueError('Expected result exceeds the bounded review partition limit')
@@ -986,18 +1000,35 @@ def expected_conditions(scenario,description='',ui_interface=None):
         condition={'condition_index':index,'approved_text':text}
         if browser_obligations.explicitly_event_scoped(text):
             condition['scope']='specific'
+        collection = browser_obligations.empty_collection(text,scenario['steps'],description)
+        visibility_text = re.split(r'\s+and\s+',text,maxsplit=1,flags=re.I)[0] if collection else text
         observations = {
             'negative_observation': browser_obligations.from_approval(text,scenario['steps']),
-            'collection_observation': browser_obligations.empty_collection(text,scenario['steps'],description),
-            'visible_observation': browser_obligations.explicit_visibility(text,scenario['steps'],description),
+            'collection_observation': collection,
+            'visible_observation': browser_obligations.explicit_visibility(visibility_text,scenario['steps'],description),
         }
         for kind, obligation in observations.items():
             if obligation is not None:
                 obligation['within_roles'] = browser_interface.observation_roles(obligation['within_roles'], ui_interface)
                 scope = browser_interface.unique_region(obligation['within_roles'], ui_interface)
+                if kind == 'collection_observation' and not obligation['row_buttons'] and scope is None:
+                    continue
                 if scope is not None:
                     obligation['observed_scope'] = scope
+                    if kind == 'collection_observation':
+                        label = browser_interface.unique_region_label(scope, ui_interface)
+                        if label:
+                            obligation['observed_label'] = label
                 condition[kind] = obligation
+        if 'collection_observation' in condition and 'visible_observation' in condition:
+            source = collection['source_step']
+            actions = (screen_actions or {}).get(source, [])
+            if [action['op'] for action in actions] == ['fill','click'] and actions[0]['value'] == '':
+                condition['visible_observation']['after_button'] = actions[1]['name']
+        replacement = browser_obligations.replacement_observations(text,screen_actions or {})
+        if replacement:
+            condition['scope']='specific'
+            condition['replacement_observations']=replacement
         empty_records = browser_obligations.empty_records_after_reload(text,scenario['steps'],description)
         if empty_records is not None:
             condition['empty_records_observation'] = empty_records
@@ -1010,6 +1041,9 @@ def expected_conditions(scenario,description='',ui_interface=None):
 
 
 def observes_condition(condition,procedures,references):
+    if 'replacement_observations' in condition:
+        return all(browser_obligations.has_observation(item,procedures,references)
+                   for item in condition['replacement_observations'])
     if 'retained_display_observation' in condition:
         return browser_obligations.observes_retained_display(
             condition['retained_display_observation'],procedures,references)
@@ -1018,11 +1052,15 @@ def observes_condition(condition,procedures,references):
     if 'collection_observation' in condition:
         obligation=condition['collection_observation']
         steps=procedures[obligation['source_step']-1]['steps']
-        return any(ref['source_step']==obligation['source_step']
+        if not any(ref['source_step']==obligation['source_step']
                    and browser_obligations.observes_empty_after_action(obligation,steps,ref['step_index']-1)
-                   for ref in references)
+                   for ref in references):
+            return False
     if 'visible_observation' in condition:
-        return browser_obligations.has_observation(condition['visible_observation'],procedures,references)
+        observation = condition['visible_observation']
+        return (not ('collection_observation' in condition and
+                     browser_obligations.premature_visibility(observation,procedures))
+                and browser_obligations.has_observation(observation,procedures,references))
     negative = condition.get('negative_observation', {})
     if 'observed_scope' in negative:
         return browser_obligations.has_observation(negative,procedures,references)
@@ -1118,7 +1156,7 @@ def validate_review(review,proposal,scenario,approved_conditions=None,control_na
             obligation=approved.get('negative_observation')
             if not observes_condition(approved,proposal['procedures'],row['observations']):
                 problems.append({'condition_index':row['condition_index'],'status':'missing',
-                                 'reason':'Cite the approved collection count, retained display or visible-state observation at the required time.'})
+                                 'reason':'Cite each required screen observation at the approved checkpoint.'})
             elif obligation and not browser_obligations.has_observation(obligation,proposal['procedures'],row['observations']):
                 problems.append({'condition_index':row['condition_index'],'status':'missing',
                                  'reason':'Cite the approved negative observation with its exact target, expected value, scope and timing. Observe earlier visibility when the approval establishes it.'})

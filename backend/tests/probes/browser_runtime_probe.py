@@ -325,6 +325,24 @@ document.querySelector('#apply').onclick = () => {
         plan = {'schema_version': 6, 'cases': [case]}
         doc['content']['requirements'][0]['scenarios'] = [{'kind': 'normal', 'steps': ['Show Amber badge in active badges.', 'Click Dismiss.'],
             'expected': 'Remove Amber badge from active badges. The archived badge stays visible.'}]
+    elif variant.startswith('inventory-table-'):
+        source['static/index.html'] = '''<!doctype html><html><body>
+<table><thead><tr><th>Stock code</th></tr></thead><tbody><tr><td>W-42</td></tr></tbody></table>
+<button id="clear">Clear stock</button><script src="/static/js/main.js"></script></body></html>'''
+        effect = {'inventory-table-empty': "table.tBodies[0].replaceChildren()",
+                  'inventory-table-retained': "table.tBodies[0].rows[0].cells[0].textContent='W-43'",
+                  'inventory-table-missing': "table.remove()",
+                  'inventory-table-ambiguous': "table.after(table.cloneNode(true))"}[variant]
+        js = f"document.querySelector('#clear').onclick=()=>{{const table=document.querySelector('table');{effect};}};"
+        scenario = {'kind':'normal','steps':['Click Clear stock'],'expected':'The inventory table is empty.'}
+        doc['content']['requirements'][0]['scenarios'] = [scenario]
+        region = {'by':'role','value':'table'}
+        rows = {'op':'expect','target':{'by':'role','value':'row'},'within':region,
+                'has':{'by':'role','value':'cell'},'property':'count','value':0}
+        cases = [{'id':'REQ-001:1','steps':[{**rows,'value':1},
+                  {'op':'click','target':{'by':'role','value':'button','name':'Clear stock'}},rows],
+                  'coverage':[{'source_step':1,'step_indices':[1,2,3],'rationale':'Observe only data rows'}]}]
+        plan = {'schema_version':6,'cases':cases}
     elif variant in ('empty-collection', 'retained-collection', 'missing-collection'):
         source['static/index.html'] = '''<!doctype html><html><body>
 <ul id="active"><li>Review needed <button>Read</button></li></ul>
