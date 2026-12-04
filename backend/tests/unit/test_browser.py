@@ -26,6 +26,26 @@ def observations(plan=PLAN):
 
 
 class BrowserPlanTests(unittest.TestCase):
+    def test_repair_model_receives_confirmed_observations_instead_of_full_case_results(self):
+        case = browser_plan.concrete(PLAN['cases'][0])
+        findings = browser_plan.confirmed_mismatches(case,case['steps'],{
+            'mismatch_steps':[5], 'incomplete_steps':[],
+            'responses':[{'actual':'0','count':1} for step in case['steps']],
+        })
+        actions = [{'step':4,**case['steps'][3]}]
+        defect = {'scenario_id':case['id'],'expected':'The applied value is 2.','test_version':'plan',
+                  'reproduction':case['steps'],'actual':[{'actual':'0'}],
+                  'confirmed_observations':findings,'reproduction_actions':actions,
+                  'preview_request_id':'preview','preview_observation_step':5}
+        focused = code_model.browser_repair_report(defect)
+        self.assertEqual(focused['actual'],findings)
+        self.assertEqual(focused['reproduction'],actions)
+        self.assertEqual(focused['preview_observation_step'],5)
+        self.assertEqual(focused['test_version'],'plan')
+        self.assertEqual(defect['reproduction'],case['steps'])
+        legacy = {'scenario_id':case['id'],'actual':[{'actual':'0'}]}
+        self.assertEqual(code_model.browser_repair_report(legacy),legacy)
+
     def test_editor_readback_uses_committed_value_after_reopening(self):
         description = ('Initially, show "Summary". Click Edit to open the editor. '
                        'The editor prefills the field with the current value. Apply shows Edit again.')
