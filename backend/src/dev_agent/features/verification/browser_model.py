@@ -63,6 +63,11 @@ procedures는 승인 steps마다 source_step(1부터), steps, observation, ratio
 approved_procedures의 approved_text가 각 블록이 수행할 원문이다. 첫 절차에 화면 열기와 조작이 함께
 있으면 초기 화면 관측 후 그 조작까지 같은 블록에서 수행한다. 초기 관측만으로 첫 절차를 대체하지 않는다.
 복합 절차의 모든 조작·반복을 그 블록에서 끝내며 뒤 절차로 밀거나 마지막 절차를 누락하지 않는다.
+approved_screen_actions가 지정된 블록은 각 조작을 지정 순서대로 한 번씩 수행한다.
+fill의 field는 승인된 입력의 이름이며 target을 선택하는 근거다. 작업을 대체하는 reload나 http를 추가하지 않는다.
+첫 클릭에 before가 있으면 before_click에서 승인된 시작 상태를 화면으로 먼저 관측한다.
+between_actions가 있으면 연속 조작 사이의 관측을 그 순서로 담는다. 각 배열은 해당 조작 직후의 expect만 담고,
+중간 관측이 필요 없는 간격에는 빈 배열을 사용한다.
 steps에는 마지막 관측 이전의 조작과 중간 기대 검사를 실제 실행 순서대로 작성한다. observation에는
 이 절차의 마지막 expect 또는 http 한 개를 작성한다. 스키마에 after_observation이 있으면 같은 조작
 뒤의 추가 기대 관측을 그 배열에 모두 작성한다. 관측만 필요한 절차는 steps를 빈 배열로 둘 수 있다.
@@ -148,6 +153,7 @@ reason에 실제 대상·값·순서와 승인 조건의 일치/누락/모순을
 case.procedures는 승인 절차 source_step별 블록이며 각 steps는 실제 실행 순서의 조작과 기대 검사다.
 approved_procedures의 각 approved_text와 같은 번호 블록을 직접 대조한다. 초기 상태 관측만 있는
 블록이 승인된 조작·반복·초기화를 대신할 수 없다. 다른 블록에 조작이 있어도 이 절차 누락은 missing이다.
+조작의 시작 상태가 승인 절차에 명시되면 조작 전 실제 화면 관측을 인용한다. 조작 뒤 관측으로 대체할 수 없다.
 bind="initial" 버튼은 초기 exact role/name으로 연결한 동일 DOM 요소다. name은 이후 표시 상태가
 아니므로 변경된 버튼 text 기대값과 초기 name이 다르다는 이유로 모순이라 하지 않는다.
 앞 expect 후에 다음 조작과 expect로 이어진다. 각 expect의 target/property/value가 해당 시점의
@@ -280,6 +286,23 @@ earlier_success와 earlier_error는 보류된 첫 요청이 승인 절차에서 
 두 번째 요청의 성공은 이 분류에 영향을 주지 않는다. 보류 해제 전후의 최신 값과 출처 검사를 검토한다.
 """
 
+
+def screen_action_schema(action, definitions, initial_names):
+    if action['op'] == 'click':
+        target = browser_obligations.role_schema(('button',), [action['name']])
+        target['properties']['bind'] = ({'enum':[None,'initial']} if action['name'] in (initial_names or ())
+                                        else {'type':'null'})
+        target['required'].append('bind')
+        properties = {'op':{'type':'string','const':'click'}, 'target':target,
+                      'within':definitions['Click']['anyOf'][0]['properties']['within']}
+        return {'type':'object','properties':properties,'required':['op','target'],'additionalProperties':False}
+    if action['op'] == 'fill':
+        schema = definitions['Fill']
+        return {**schema, 'properties':{**schema['properties'],
+                                        'value':{'type':'string','const':action['value']}}}
+    return {'$ref':'#/$defs/Reload'}
+
+
 def generate(document,audit=None,ui_interface=None,allow_storage=False,public_data=None):
     proposal_prompt=PROMPT+STORAGE if allow_storage else PROMPT
     review_prompt=REVIEW+STORAGE if allow_storage else REVIEW
@@ -396,6 +419,13 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
             description=requirement.get('description','')
             approved_conditions=expected_conditions(scenario,description,ui_interface)
             approved_clicks=browser_obligations.approved_button_clicks(description,scenario['steps'],initial_names)
+            # Mixed browser/API and fixture-driven flows keep their original contract.
+            direct_http = scenario.get('http_checks') or re.search(
+                r'\b(?:API|HTTP|401|403|404)\b', ' '.join([*scenario['steps'],scenario['expected']]), re.I)
+            screen_actions = ({} if direct_http or linked_lookup else
+                              browser_obligations.approved_screen_actions(description,scenario['steps'],initial_names))
+            approved_clicks.update({source:actions[0]['name'] for source,actions in screen_actions.items()
+                                    if actions[0]['op']=='click'})
             public_button=browser_obligations.approved_public_button(scenario,initial_names)
             if public_button and 1 not in approved_clicks:
                 approved_clicks[1]=public_button
@@ -422,7 +452,9 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
             setups = {i: action for i, text in enumerate(scenario['steps'], 1)
                       if allow_storage and (action := browser_obligations.storage_setup(text))}
             for i in range(1,len(scenario['steps'])+1):
-                default_observation={'anyOf':[{'$ref':'#/$defs/Expect'},{'$ref':'#/$defs/Http'}]}
+                actions = screen_actions.get(i)
+                default_observation=({'$ref':'#/$defs/Expect'} if actions else
+                                     {'anyOf':[{'$ref':'#/$defs/Expect'},{'$ref':'#/$defs/Http'}]})
                 observation=browser_obligations.final_observation_schema(approved_conditions,i,default_observation)
                 if len(collections)==1 and collections[0]['source_step']==i:
                     observation=browser_obligations.collection_observation_schema(collections[0])
@@ -450,22 +482,23 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                         'type':'object', 'properties':{'op': {'type':'string','const':setups[i]}},
                         'required':['op'], 'additionalProperties':False,
                     }])
-                elif not linked_lookup and i in approved_clicks:
-                    name = approved_clicks[i]
-                    button_target = browser_obligations.role_schema(('button',), [name])
-                    bind = {'type':'null'}
-                    if name in (initial_names or ()):
-                        bind = {'enum':[None,'initial']}
-                    button_target['properties']['bind'] = bind
-                    button_target['required'].append('bind')
-                    entry['properties']['steps'].update(minItems=1,prefixItems=[{
-                        'type':'object','properties':{
-                            'op':{'type':'string','const':'click'},'target':button_target},
-                        'required':['op','target'],'additionalProperties':False}])
-                    entry['properties']['before_click']={
-                        'type':'array','maxItems':39,'items':{'$ref':'#/$defs/Expect'}}
-                    if readback and i==len(scenario['steps']):
-                        entry['properties']['steps']['items']={'$ref':'#/$defs/Expect'}
+                elif not linked_lookup and (actions or i in approved_clicks):
+                    action = actions[0] if actions else {'op':'click','name':approved_clicks[i]}
+                    sequence = [screen_action_schema(item,definitions,initial_names) for item in actions or [action]]
+                    entry['properties']['steps'].update(minItems=len(sequence),prefixItems=sequence)
+                    expect = {'$ref':'#/$defs/Expect'}
+                    if action['op']=='click':
+                        entry['properties']['before_click']={
+                            'type':'array','maxItems':39,'items':expect}
+                        if action.get('before'):
+                            entry['properties']['before_click']['minItems']=1
+                            entry['required'].append('before_click')
+                    if actions or readback and i==len(scenario['steps']):
+                        entry['properties']['steps']['items']=expect
+                    if len(sequence)>1:
+                        gaps=len(sequence)-1
+                        entry['properties']['between_actions']={'type':'array','minItems':gaps,'maxItems':gaps,
+                            'items':{'type':'array','maxItems':39,'items':expect}}
                 if visible:
                     entry['properties']['after_observation'] = {
                         'type':'array', 'minItems':len(visible), 'maxItems':len(visible), 'items':False,
@@ -606,6 +639,7 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                     'previous_proposal':feedback}
                 if prefills:payload['approved_prefills']=prefills
                 if approved_clicks:payload['approved_button_clicks']=approved_clicks
+                if screen_actions:payload['approved_screen_actions']=screen_actions
                 if initial_display:payload['approved_initial_display']=initial_display
                 if readback:payload['approved_readback']={'open':readback[0],'submit':readback[1]}
                 if editor_transitions:payload['approved_editor_transitions']=editor_transitions
@@ -624,7 +658,10 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                             raise ValueError('Model both the earlier held response and the latest response')
                         bound=bind_required_public_data(answer,sample_observation,lookup_observation_slots,
                                                         approved_expected=scenario['expected'],description=description)
-                    proposal=expand_observations(bound,structured_names,approved_clicks if not linked_lookup else {})
+                    proposal=expand_observations(bound,structured_names,approved_clicks if not linked_lookup else {},
+                                                 screen_actions)
+                    findings = browser_obligations.screen_action_findings(screen_actions,proposal['procedures'])
+                    if findings:raise ReviewFindings(findings)
                     browser_obligations.align_editable_observations(
                         control_names, proposal['procedures'], description, ui_interface, approved_clicks.get(1))
                     browser_obligations.require_initial_display(initial_display,proposal['procedures'])
@@ -841,13 +878,13 @@ def bind_required_public_data(answer,sample_observation=False,lookup_observation
     return {**{key:value for key,value in answer.items() if key!='required_public_data'},'procedures':procedures}
 
 
-def expand_observations(answer,control_names=(),approved_clicks=None):
+def expand_observations(answer,control_names=(),approved_clicks=None,screen_actions=None):
     """Put approved-name and end-of-procedure observations in execution order."""
     if not isinstance(answer.get('procedures'), list):
         raise ValueError('The browser proposal needs an ordered list of procedures')
     procedures = []
     for index, block in enumerate(answer['procedures'], 1):
-        if (not isinstance(block, dict) or set(block) - {'after_observation','name_observations','before_click'} != {'source_step', 'rationale', 'steps', 'observation'}
+        if (not isinstance(block, dict) or set(block) - {'after_observation','name_observations','before_click','between_actions'} != {'source_step', 'rationale', 'steps', 'observation'}
                 or not isinstance(block['steps'], list) or not isinstance(block['observation'], dict)
                 or block['observation'].get('op') not in ('expect', 'http')):
             raise ValueError(f'Procedure {index} needs an observation field with its final expect or http check')
@@ -863,12 +900,12 @@ def expand_observations(answer,control_names=(),approved_clicks=None):
                 or not isinstance(leading,list)
                 or any(not isinstance(step,dict) or step.get('op')!='expect' for step in leading)):
             raise ValueError(f'Procedure {index} allows only observations before its approved opening click')
+        insertions = {}
         if 'name_observations' in block:
             names = [row['value'] for row in control_names if row['source_step']==index]
             checks = block['name_observations']
             if not names or not isinstance(checks,list) or len(checks)!=len(names):
                 raise ValueError(f'Procedure {index} needs one name observation per approved name')
-            insertions = {}
             for name, check in zip(names,checks):
                 if (not isinstance(check,dict) or set(check)-{'within'}!={'after_step','target'}
                         or type(check['after_step']) is not int or not 0<=check['after_step']<=len(steps)):
@@ -877,6 +914,16 @@ def expand_observations(answer,control_names=(),approved_clicks=None):
                 if check.get('within') is not None:
                     observation['within']=check['within']
                 insertions.setdefault(check['after_step'],[]).append(observation)
+        if 'between_actions' in block:
+            count = len((screen_actions or {}).get(index, ()))
+            gaps = block['between_actions']
+            if (count < 2 or len(steps) < count or not isinstance(gaps,list) or len(gaps) != count-1
+                    or any(not isinstance(gap,list) or any(
+                        not isinstance(step,dict) or step.get('op') != 'expect' for step in gap) for gap in gaps)):
+                raise ValueError(f'Procedure {index} needs observations in the gaps between approved actions')
+            for position, gap in enumerate(gaps,1):
+                insertions.setdefault(position,[]).extend(gap)
+        if insertions:
             steps = [*insertions.get(0,[])]
             for position, step in enumerate(block['steps'],1):
                 steps.extend((step,*insertions.get(position,[])))

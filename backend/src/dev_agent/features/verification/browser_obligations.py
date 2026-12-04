@@ -68,6 +68,12 @@ _RETAINED_DISPLAY = re.compile(r'확정된\s+(?P<label>[^.!?,]+?)(?:과|와)\s+�
 _SAVED_DISPLAY = re.compile(r'저장하면\s+(?P<label>[^.!?,]+?)(?:과|와)\s+[^.!?,]+? 버튼이 표시된다')
 _BUTTON_PROCEDURE = re.compile(rf'^(?P<label>{_NAME_LITERAL}|[^.!?,]+?)(?:을|를)\s+누른다[.!。]?$')
 _CLICK_PROCEDURE = re.compile(rf'^(?:click|press) (?:the )?(?P<label>{_NAME_LITERAL}|{_PLAIN_LABEL})(?: button)?[.!]?$', re.I)
+_CLICK_CONTEXT = re.compile(r'\s+(?:again|(?P<state>on the initially [\w -]+ screen))\s*$', re.I)
+_PUBLIC_CONTEXT = re.compile(r'^without (?:signing in|logging in|credentials),\s+', re.I)
+_ORDERED_ACTION = re.compile(r'\s+(?:and(?: then)?|then)\s+(?=(?:click|press|reload|refresh)\b)', re.I)
+_RELOAD_ACTION = re.compile(r'(?:reload|refresh)(?: the page)?', re.I)
+_LITERAL_INPUT = re.compile(rf'enter (?P<value>{_NAME_LITERAL}|[\w-]+) (?:in|into) (?P<field>{_NAME_LITERAL}|{_PLAIN_LABEL})', re.I)
+_EMPTY_INPUT = re.compile(rf'leave (?P<field>{_NAME_LITERAL}|{_PLAIN_LABEL}) empty', re.I)
 _SAVED_RECORD_ABSENCE = re.compile(r'\bno (?:[\w-]+ ){1,3}is saved[.!]?$', re.I)
 _BLANK_SUBMISSION = re.compile(r'\b(?:add|save|submit|create)\b[^.!?]*\b(?:blank|empty)\b', re.I)
 _LAYOUT_COUNT = re.compile(r'\b(?:one|two|three|number of|count of|\d+) (?:lists?|tables?|grids?)\b', re.I)
@@ -321,15 +327,86 @@ def clicks_button(step, name):
                                         for key, value in current_button(name).items())
 
 
-def approved_button_clicks(description, procedures, initial_names):
-    """Bind standalone, exact button procedures to their approved blocks."""
+def approved_button_names(description, initial_names):
     names = set(initial_names or [])
     names.update(match['name'][1:-1] for match in re.finditer(
         rf'(?P<name>{_NAME_LITERAL})\s*(?:button\b|버튼)', description, re.I))
-    return {source: name for source, procedure in enumerate(procedures, 1)
-            if (match := _BUTTON_PROCEDURE.fullmatch(procedure.strip()) or
-                _CLICK_PROCEDURE.fullmatch(procedure.strip()))
-            and (name := match['label'].strip(' "\'“”‘’')) in names}
+    return names
+
+
+def explicit_button(text, names):
+    match = _BUTTON_PROCEDURE.fullmatch(text) or _CLICK_PROCEDURE.fullmatch(text)
+    if match:
+        label = match['label'].strip(' "\'“”‘’')
+        if label in names:
+            return label
+    return None
+
+
+def approved_button_clicks(description, procedures, initial_names):
+    """Bind standalone, exact button procedures to their approved blocks."""
+    names = approved_button_names(description, initial_names)
+    return {source: label for source, procedure in enumerate(procedures, 1)
+            if (label := explicit_button(procedure.strip(), names))}
+
+
+def approved_screen_actions(description, procedures, initial_names):
+    """Extract only complete sequences with explicit controls, literals or reloads."""
+    names = approved_button_names(description, initial_names)
+    result = {}
+    for source, text in enumerate(procedures, 1):
+        text = _PUBLIC_CONTEXT.sub('', text.strip()).rstrip('.!。')
+        actions = []
+        for clause in _ORDERED_ACTION.split(text):
+            name = explicit_button(clause, names)
+            context = _CLICK_CONTEXT.search(clause) if name is None else None
+            if context:
+                name = explicit_button(clause[:context.start()], names)
+            if name:
+                action = {'op':'click','name':name}
+                if context and context['state']:
+                    if actions:
+                        break
+                    action['before'] = context['state']
+                actions.append(action)
+            elif _RELOAD_ACTION.fullmatch(clause):
+                actions.append({'op':'reload'})
+            elif match := _LITERAL_INPUT.fullmatch(clause):
+                actions.append({'op':'fill','field':match['field'],'value':match['value'].strip(' "\'“”‘’')})
+            elif match := _EMPTY_INPUT.fullmatch(clause):
+                actions.append({'op':'fill','field':match['field'],'value':''})
+            else:
+                break
+        else:
+            if actions:
+                result[source] = actions
+    return result
+
+
+def screen_action_findings(approved, procedures):
+    findings = []
+    for block in procedures:
+        source = block['source_step']
+        if type(source) is not int or source not in approved:
+            continue
+        expected = approved[source]
+        steps = [step for step in block['steps'] if isinstance(step,dict)]
+        actual = [step for step in steps if step.get('op') != 'expect']
+        matches = len(expected) == len(actual) and all(
+            action['op'] == step.get('op')
+            and (action['op'] != 'click' or isinstance(step.get('target'),dict) and all(
+                (step.get('target') or {}).get(key) == value
+                for key,value in current_button(action['name']).items()))
+            and (action['op'] != 'fill' or step.get('value') == action['value'])
+            for action,step in zip(expected,actual))
+        if not matches:
+            findings.append({'source_step':source,'status':'contradictory',
+                             'reason':f'Perform the approved actions once each in order: {expected}. '
+                                      'Use screen observations between or after actions as approved.'})
+        elif expected[0].get('before') and steps[0]['op'] != 'expect':
+            findings.append({'source_step':source,'status':'missing',
+                             'reason':f'Observe the approved starting state before clicking: {expected[0]["before"]}.'})
+    return findings
 
 
 def approved_public_button(scenario, initial_names):
