@@ -44,8 +44,11 @@ if phase == "serve":
                           'previous_proposal','ui_interface'}
                 expected_clicks = {'REQ-001:1':{'3':'Reset'}, 'REQ-001:2':{'2':'Reset'}}
                 if payload['scenario_id'] in expected_clicks:
-                    fields.add('approved_button_clicks')
-                    assert payload['approved_button_clicks'] == expected_clicks[payload['scenario_id']]
+                    fields.update(('approved_button_clicks','approved_screen_actions'))
+                    clicks = expected_clicks[payload['scenario_id']]
+                    assert payload['approved_button_clicks'] == clicks
+                    assert payload['approved_screen_actions'] == {
+                        source:[{'op':'click','name':label}] for source,label in clicks.items()}
                 assert set(payload) == fields
                 assert payload['approved_procedures']==[{'source_step':i,'approved_text':text}
                     for i,text in enumerate(payload['scenario']['steps'],1)]
