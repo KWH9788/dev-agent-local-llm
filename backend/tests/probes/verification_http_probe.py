@@ -40,7 +40,13 @@ if phase == "serve":
                 result = {"check_ids": [check["id"] for check in payload["scenario"]["http_checks"]]}
             elif '독립 UI 검증 에이전트' in body['messages'][0]['content']:
                 from tests.fixtures.browser_fixture import PLAN as UI_PLAN,model_proposal
-                assert set(payload)=={'document','scenario_id','scenario','approved_procedures','approved_expected_conditions','previous_proposal','ui_interface'}
+                fields = {'document','scenario_id','scenario','approved_procedures','approved_expected_conditions',
+                          'previous_proposal','ui_interface'}
+                expected_clicks = {'REQ-001:1':{'3':'Reset'}, 'REQ-001:2':{'2':'Reset'}}
+                if payload['scenario_id'] in expected_clicks:
+                    fields.add('approved_button_clicks')
+                    assert payload['approved_button_clicks'] == expected_clicks[payload['scenario_id']]
+                assert set(payload) == fields
                 assert payload['approved_procedures']==[{'source_step':i,'approved_text':text}
                     for i,text in enumerate(payload['scenario']['steps'],1)]
                 assert payload['ui_interface']['controls'] and 'files' not in payload
