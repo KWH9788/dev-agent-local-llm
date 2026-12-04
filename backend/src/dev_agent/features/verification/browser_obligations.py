@@ -38,6 +38,59 @@ _EXPLICIT_EMPTY_LOOKUP = re.compile(
     r'\b(?:lookup|search|query|request)\b[^.!?\n]*\b(?:returns?|yields?)\s+(?:an?\s+empty\s+result|no\s+(?:results|records|observations))\b'
     r'|결과가\s*없는[^.!?\n]*조회', re.IGNORECASE,
 )
+_CONTROL = r'input|field|checkbox|radio(?: button)?|switch|select|combobox|listbox'
+_NAME_LITERAL = r'(?:"[^"\n]+"|“[^”\n]+”|\x27[^\x27\n]+\x27|‘[^’\n]+’)'
+_PLAIN_LABEL = r'(?-i:[A-Z])[\w:-]*(?: (?!and\b|or\b|if\b|when\b|using\b)[\w:-]+){0,5}'
+_LABEL_CONTROL = re.compile(
+    rf'(?:^|(?<=[.!?])\s+)Label the (?P<subject>(?:[\w-]+ )*?(?:{_CONTROL}))\s+'
+    rf'(?P<name>{_NAME_LITERAL}|{_PLAIN_LABEL})(?=\s*[.!?]|\s*$)',
+    re.I,
+)
+_EXACT_CONTROL_NAME = re.compile(
+    rf'(?:\b(?:{_CONTROL}) (?:has|must have) (?:the |an )?accessible name\s+(?:exactly\s+)?'
+    rf'|(?:입력(?:란|창)?|체크박스|라디오 버튼|스위치|선택란)의\s+접근\s*가능한\s*이름은\s*(?:정확히\s*)?)'
+    rf'(?P<name>{_NAME_LITERAL})',
+    re.I,
+)
+
+
+def approved_control_names(description, procedures):
+    """Bind an explicit control declaration to the first approved procedure that uses it."""
+    obligations = []
+    for pattern in (_LABEL_CONTROL, _EXACT_CONTROL_NAME):
+        for match in pattern.finditer(description):
+            name = match['name'].strip()
+            if re.fullmatch(_NAME_LITERAL, name):
+                name = name[1:-1]
+            if not name.strip():
+                continue
+            references = [name]
+            if 'subject' in match.groupdict():
+                subject = re.sub(rf'(?:^|\s+)(?:{_CONTROL})$', '', match['subject'], flags=re.I)
+                if subject:
+                    references.append(subject)
+            for source, text in enumerate(procedures, 1):
+                if any(re.search(rf'(?<!\w){re.escape(ref)}(?:을|를|에|이|가|은|는)?(?!\w)', text, re.I)
+                       for ref in references):
+                    obligation = {'source_step': source, 'value': name, 'approved_text': match[0].strip()}
+                    if obligation not in obligations:
+                        obligations.append(obligation)
+                    break
+    return obligations
+
+
+def observes_control_name(obligation, steps, cited_steps):
+    """Check the actual name independently before an operation relying on that name."""
+    name = obligation['value']
+    for index, step in enumerate(steps, 1):
+        target = step.get('target', {})
+        if step['op'] == 'expect':
+            if (index in cited_steps and step['property'] == 'accessible_name' and step['value'] == name
+                    and target.get('by') == 'role' and target.get('name') is None):
+                return True
+        elif target.get('name') == name or (target.get('by') == 'label' and target.get('value') == name):
+            return False
+    return False
 
 
 def explicitly_empty_lookup(approved_steps):
