@@ -84,8 +84,15 @@ collection_observation은 지정 절차에서 컨테이너 내부의 업무 항�
 after_click이 지정되면 버튼을 누른 뒤 관측한다. visible_observation은 지정 절차 후반에 문구를
 지정된 영역에서 visible=true로 확인한다. after_reload가 true이면 reload 뒤에 관측한다.
 approved_prefills가 있으면 지정 절차에서 해당 버튼을 누르고 같은 입력을 수정하기 전에 승인된 value를 관측한다.
-approved_control_names가 있으면 source_step에서 승인된 value를 accessible_name으로 관측한다.
-컨트롤이 나타난 뒤, 해당 이름에 의존하는 조작 전에 역할과 필요한 영역으로 조회한다.
+approved_control_names가 있고 스키마에 name_observations가 있으면 해당 source_step에 승인 순서대로 작성한다.
+after_step은 그 절차의 steps에서 컨트롤이 나타난 직후의 삽입 위치다. 0이면 steps 앞이다.
+이름에 의존하는 조작 전에 관측한다. target은 이름 없는 컨트롤 역할이고 within은 필요한 단일 영역이다.
+시스템이 승인된 이름을 비교한다. steps에는 같은 이름 관측을 중복 작성하지 않는다.
+name_observations 필드가 없는 스키마에서는 steps에 accessible_name 관측을 작성한다.
+앞선 절차에서 같은 컨트롤의 값이나 표시 여부를 확인할 때도 승인 이름으로 조회하지 않는다.
+초기 화면에 없던 입력이 나중에 표시되면 승인된 입력 방식에 맞는 역할을 고른다.
+삭제·초기화 뒤 컬렉션이 비어 있어야 하면 새로고침 등 승인된 조작 이후에 해당 상태를 관측한다.
+빈 입력을 거부하는 안내는 저장된 항목이 없다는 증거가 아니다.
 '''
 
 REVIEW='''당신은 독립 UI 검사 계획의 내용 검토자다. 승인 document와 단일 scenario/case만 받는다.
@@ -134,6 +141,12 @@ expect/http 순번이다. 각 조건의 대상·값·시점이 확인돼야 cove
 지속 조건은 초기 관측 한 번으로 확인할 수 없다. 필요한 각 시점의 검사가 빠지면 missing이다.
 조건마다 scope도 판정한다. 시나리오 전체에 걸쳐 같은 상태를 유지해야 하는 불변 조건은 throughout,
 특정 시점·조작 후 또는 서로 다른 상태의 조건은 specific이다. 조건부 유지와 값의 변화는 specific이다.
+여러 절차의 서로 다른 결과를 한 구획에서 검토할 때 각 조작 직후에만 확인하는 결과의 scope는
+specific이다. 새로고침 후 상태를 확인하는 조건도 그 시점의 관측이다. throughout를 선택할 때
+같은 상태가 처음부터 모든 조작 뒤에도 유지되어야 한다는 근거를 승인 원문에서 설명한다.
+approved_expected_conditions의 scope가 specific이면 원문이 각 관측 시점을 명시한 것이다.
+항목이 남지 않아야 하는 조건은 컬렉션 또는 승인상 저장 항목을 식별하는 실제 표지의 관측을 인용한다.
+다른 조작의 오류 메시지나 빈 입력 안내로 대신하면 missing이다.
 throughout의 observations는 지속돼야 할 expect 템플릿을 인용한다. 같은 target/property/value의
 검사가 초기와 모든 조작 뒤에 있어야 한다. 표시명으로 바뀌는 요소는 동일 초기 연결을 사용한다.
 명세에 지속 조건이 있는데 specific으로 바꿔 검사를 생략하지 않는다.
@@ -344,6 +357,8 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
             approved_conditions=expected_conditions(scenario,description,ui_interface)
             prefills=browser_obligations.approved_prefills(description,scenario['steps'])
             control_names=browser_obligations.approved_control_names(description,scenario['steps'])
+            # Public response fixtures rewrite the action sequence before observations are expanded.
+            structured_names=control_names if not linked_lookup else ()
             query = browser_obligations.storage_query_target(description, [
                 step for related in requirement['scenarios'] if related['kind'] == 'normal'
                 for step in related['steps']
@@ -381,6 +396,16 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                         'prefixItems':visible,
                     }
                     entry['required'].append('after_observation')
+                name_count=sum(row['source_step']==i for row in structured_names)
+                if name_count:
+                    entry['properties']['name_observations']={
+                        'type':'array','minItems':name_count,'maxItems':name_count,
+                        'items':{'type':'object','properties':{
+                            'after_step':{'type':'integer','minimum':0,'maximum':39},
+                            'target':accessible_target,
+                            'within':expected['properties']['within']},
+                            'required':['after_step','target'],'additionalProperties':False}}
+                    entry['required'].append('name_observations')
                 if linked_lookup and observation is default_observation:
                     lookup_observation_slots.add(i)
                 entries.append(entry)
@@ -498,7 +523,7 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                             raise ValueError('Model both the earlier held response and the latest response')
                         bound=bind_required_public_data(answer,sample_observation,lookup_observation_slots,
                                                         approved_expected=scenario['expected'],description=description)
-                    proposal=expand_observations(bound)
+                    proposal=expand_observations(bound,structured_names)
                     for prefill in prefills:
                         index = prefill['source_step'] - 1
                         steps = proposal['procedures'][index]['steps']
@@ -697,13 +722,13 @@ def bind_required_public_data(answer,sample_observation=False,lookup_observation
     return {**{key:value for key,value in answer.items() if key!='required_public_data'},'procedures':procedures}
 
 
-def expand_observations(answer):
-    """Append the recorded end-of-procedure observations in execution order."""
+def expand_observations(answer,control_names=()):
+    """Put approved-name and end-of-procedure observations in execution order."""
     if not isinstance(answer.get('procedures'), list):
         raise ValueError('The browser proposal needs an ordered list of procedures')
     procedures = []
     for index, block in enumerate(answer['procedures'], 1):
-        if (not isinstance(block, dict) or set(block) - {'after_observation'} != {'source_step', 'rationale', 'steps', 'observation'}
+        if (not isinstance(block, dict) or set(block) - {'after_observation','name_observations'} != {'source_step', 'rationale', 'steps', 'observation'}
                 or not isinstance(block['steps'], list) or not isinstance(block['observation'], dict)
                 or block['observation'].get('op') not in ('expect', 'http')):
             raise ValueError(f'Procedure {index} needs an observation field with its final expect or http check')
@@ -711,8 +736,26 @@ def expand_observations(answer):
         if not isinstance(additional, list) or any(not isinstance(step, dict) or step.get('op') != 'expect'
                                                    for step in additional):
             raise ValueError(f'Procedure {index} requires expect checks for its additional observations')
+        steps = block['steps']
+        if 'name_observations' in block:
+            names = [row['value'] for row in control_names if row['source_step']==index]
+            checks = block['name_observations']
+            if not names or not isinstance(checks,list) or len(checks)!=len(names):
+                raise ValueError(f'Procedure {index} needs one name observation per approved name')
+            insertions = {}
+            for name, check in zip(names,checks):
+                if (not isinstance(check,dict) or set(check)-{'within'}!={'after_step','target'}
+                        or type(check['after_step']) is not int or not 0<=check['after_step']<=len(steps)):
+                    raise ValueError(f'Procedure {index} name observation needs a position within its steps')
+                observation={'op':'expect','property':'accessible_name','value':name,'target':check['target']}
+                if check.get('within') is not None:
+                    observation['within']=check['within']
+                insertions.setdefault(check['after_step'],[]).append(observation)
+            steps = [*insertions.get(0,[])]
+            for position, step in enumerate(block['steps'],1):
+                steps.extend((step,*insertions.get(position,[])))
         procedures.append({'source_step': block['source_step'], 'rationale': block['rationale'],
-                           'steps': [*block['steps'], block['observation'], *additional]})
+                           'steps': [*steps, block['observation'], *additional]})
     return {**answer, 'procedures': procedures}
 
 
@@ -743,6 +786,8 @@ def review_schema(proposal,scenario,public_data_outcomes=()):
     for row in expected_conditions(scenario):
         entry=copy.deepcopy(condition)
         entry['properties']['condition_index']={'type':'integer','const':row['condition_index']}
+        if 'scope' in row:
+            entry['properties']['scope']={'type':'string','const':row['scope']}
         conditions.append(entry)
     result={'type':'object','properties':{'procedures':{'type':'array','minItems':len(entries),'maxItems':len(entries),
         'prefixItems':entries,'items':False},'expected_conditions':{'type':'array','minItems':len(conditions),
@@ -766,6 +811,8 @@ def expected_conditions(scenario,description='',ui_interface=None):
     conditions=[]
     for index, text in enumerate(parts, 1):
         condition={'condition_index':index,'approved_text':text}
+        if browser_obligations.explicitly_event_scoped(text):
+            condition['scope']='specific'
         observations = {
             'negative_observation': browser_obligations.from_approval(text,scenario['steps']),
             'collection_observation': browser_obligations.empty_collection(text,scenario['steps'],description),
@@ -876,6 +923,9 @@ def validate_review(review,proposal,scenario,approved_conditions=None,control_na
             if not 1<=index<=len(block) or block[index-1]['op'] not in ('expect','http'):
                 raise ValueError('Expected conditions must cite actual expected observations')
         if row['status']!='covered':problems.append(row)
+        elif 'scope' in approved and row['scope']!=approved['scope']:
+            problems.append({'condition_index':row['condition_index'],'status':'contradictory',
+                             'reason':'Cite the observations at the explicitly approved event checkpoints.'})
         elif not row['observations']:
             problems.append({'condition_index':row['condition_index'],'status':'missing',
                              'reason':'Add an observation that directly checks this approved outcome at its stated time.'})

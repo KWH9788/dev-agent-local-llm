@@ -81,8 +81,30 @@ class BrowserPlanTests(unittest.TestCase):
         bad_review = copy.deepcopy(good_review)
         bad_review['procedures'][1]['checked_steps'].remove(1)
         answer = model_proposal(case)
-        with patch.object(code_model, 'request_json', side_effect=[answer, bad_review, answer, good_review]):
+        del answer['procedures'][1]['steps'][0]
+        answer['procedures'][1]['name_observations'] = [{'after_step':0,'target':check['target']}]
+        with patch.object(code_model, 'request_json', side_effect=[answer, bad_review, answer, good_review]) as request:
             self.assertEqual(browser_model.generate(approved)['cases'], [case])
+        entries = request.call_args_list[0].kwargs['schema']['anyOf'][0]['properties']['procedures']['prefixItems']
+        self.assertNotIn('name_observations',entries[0]['properties'])
+        self.assertIn('name_observations',entries[1]['required'])
+        self.assertEqual(entries[1]['properties']['name_observations']['minItems'],1)
+
+    def test_structured_name_check_is_inserted_after_the_selected_action(self):
+        target = {'by':'role','value':'textbox'}
+        opening = {'op':'click','target':{'by':'role','value':'button','name':'Open'}}
+        typing = {'op':'fill','target':target,'value':'sample'}
+        end = {'op':'expect','target':target,'property':'value','value':'sample'}
+        check = {'after_step':1,'target':target,'within':{'by':'role','value':'dialog'}}
+        answer = {'procedures':[{'source_step':1,'rationale':'Open and enter a sample',
+                                 'steps':[opening,typing],'name_observations':[check],'observation':end}]}
+        names = [{'source_step':1,'value':'Reference'}]
+        steps = browser_model.expand_observations(answer,names)['procedures'][0]['steps']
+        self.assertEqual(steps,[opening,{'op':'expect','target':target,'within':check['within'],
+                                       'property':'accessible_name','value':'Reference'},typing,end])
+        check['after_step'] = 3
+        with self.assertRaisesRegex(ValueError, 'position within its steps'):
+            browser_model.expand_observations(answer,names)
 
     def test_control_name_obligations_require_an_explicit_name_and_relevant_procedure(self):
         names = browser_obligations.approved_control_names
@@ -95,6 +117,27 @@ class BrowserPlanTests(unittest.TestCase):
         self.assertEqual(names('Label the recipient field with the selected contact name.', ['Enter a recipient']), [])
         self.assertEqual(names('Label the recipient field Delivery recipient.', ['Enter a recipient'])[0]['value'],
                          'Delivery recipient')
+
+    def test_review_distinguishes_explicit_event_checkpoints_from_invariants(self):
+        case = PLAN['cases'][0]
+        candidate = proposal(case)
+        scenario = copy.deepcopy(document()['content']['requirements'][0]['scenarios'][0])
+        scenario['expected'] = ('The confirmation appears after submission, the draft survives refresh, '
+                                'and the notification disappears after deletion.')
+        fields = browser_model.review_schema(candidate,scenario)['properties']['expected_conditions']['prefixItems']
+        self.assertEqual(fields[0]['properties']['scope']['const'],'specific')
+        assessment = review(case)
+        assessment['expected_conditions'] = assessment['expected_conditions'][:1]
+        browser_model.validate_review(assessment,candidate,scenario)
+        assessment['expected_conditions'][0]['scope'] = 'throughout'
+        with self.assertRaisesRegex(ValueError,'event checkpoints'):
+            browser_model.validate_review(assessment,candidate,scenario)
+        for expected in ('The warning is always visible after submission.',
+                         'The warning is always visible, and the draft survives refresh.',
+                         'The drawer opens and the warning appears after saving.'):
+            scenario['expected'] = expected
+            fields = browser_model.review_schema(candidate,scenario)['properties']['expected_conditions']['prefixItems']
+            self.assertEqual(fields[0]['properties']['scope']['enum'],['specific','throughout'])
 
     def test_public_data_case_requires_bound_transport_and_counts_missing_request_as_defect(self):
         plan=copy.deepcopy(PLAN)
