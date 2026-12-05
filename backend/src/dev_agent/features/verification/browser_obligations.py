@@ -180,7 +180,8 @@ def explicitly_event_scoped(text):
     """Identify clauses with explicit checkpoints and leave mixed timing to content review."""
     if re.search(r'["“”]|\b(?:always|every|throughout|continuously|at all times)\b', text, re.I):
         return False
-    event = r'(?:an? |the )?(?:creation|submission|saving|deletion|reload(?:ing)?|refresh(?:ing)?)'
+    event = (r'(?:clicking [^,]+|the (?:first|second|third) click|'
+             r'(?:an? |the )?(?:creation|submission|saving|deletion|reload(?:ing)?|refresh(?:ing)?))')
     condition = text.strip().rstrip('.!?')
     if re.match(rf'^after {event},\s+', condition, re.I):
         return ',' not in condition.split(',', 1)[1] and not re.search(
@@ -1029,7 +1030,30 @@ def empty_record_references(obligation, procedures, references):
     return []
 
 
-def explicit_visibility(text, approved_steps, description):
+def explicit_visibility(text, approved_steps, description, screen_actions=None):
+    event = re.fullmatch(r'After (?:clicking (?P<button>[^,;!?]+)|the (?P<ordinal>first|second|third) click),'
+                         r'\s*(?P<result>.+)', text.strip(), re.I)
+    if event:
+        approved = screen_actions or {}
+        clicks = [(source,index) for source, actions in sorted(approved.items())
+                  for index,step in enumerate(actions) if step['op']=='click']
+        if event['ordinal']:
+            ordinal = ('first','second','third').index(event['ordinal'].lower())
+            if len(approved) != len(approved_steps) or ordinal >= len(clicks):
+                return None
+            clicks = [clicks[ordinal]]
+        else:
+            label = event['button'].strip(' "\'“”‘’')
+            clicks = [(source,index) for source,index in clicks if approved[source][index]['name']==label]
+        if len(clicks) != 1:
+            return None
+        source, index = clicks[0]
+        if index != len(approved[source])-1:
+            return None
+        output = explicit_visibility(event['result'], [approved_steps[source-1]], description)
+        if output is None or output['after_reload']:
+            return None
+        return {**output,'source_step':source,'after_button':approved[source][index]['name']}
     saved = _SAVED_DISPLAY.search(text)
     submit = _BUTTON_PROCEDURE.fullmatch(approved_steps[-1].strip())
     if saved and len(saved['label']) <= 500 and submit:

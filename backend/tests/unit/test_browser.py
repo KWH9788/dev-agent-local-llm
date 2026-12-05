@@ -1427,6 +1427,45 @@ class BrowserPlanTests(unittest.TestCase):
         for steps, missing in (([submit,message,row_count],[]), ([message,submit,message,row_count],[1])):
             self.assertEqual(browser_model.observation_findings(conditions,{'procedures':[{'steps':steps}]}),missing)
 
+    def test_click_scoped_visibility_requires_the_approved_result_in_its_procedure(self):
+        description = ('The "Northern route" button shows "North dispatch". '
+                       'The "Central route" button shows "Central dispatch".')
+        scenario = {'kind':'normal','steps':['Click Northern route','Click Central route'],
+                    'expected':('After clicking Northern route, North dispatch is visible. '
+                                'After clicking Central route, Central dispatch is visible.')}
+        actions = browser_obligations.approved_screen_actions(description,scenario['steps'],[])
+        conditions = browser_model.expected_conditions(scenario,description,screen_actions=actions)
+        self.assertEqual([(row['visible_observation']['source_step'],row['visible_observation']['target_text'])
+                          for row in conditions],[(1,'North dispatch'),(2,'Central dispatch')])
+        doc = document()
+        doc['content']['requirements'][0].update(description=description,scenarios=[scenario])
+        with patch.object(code_model,'request_json',return_value={'error':'Stop after emitting the schema'}) as client:
+            with self.assertRaises(model.ModelError):
+                browser_model.generate(doc)
+        entries = client.call_args.kwargs['schema']['anyOf'][0]['properties']['procedures']['prefixItems']
+        self.assertEqual([entry['properties']['observation']['properties']['target']['properties']['value']['const']
+                          for entry in entries],['North dispatch','Central dispatch'])
+        north = {'op':'click','target':browser_obligations.current_button('Northern route')}
+        central = {'op':'click','target':browser_obligations.current_button('Central route')}
+        result = {'op':'expect','target':{'by':'text','value':'North dispatch'},'property':'visible','value':True}
+        second = {**result,'target':{'by':'text','value':'Central dispatch'}}
+        for steps, missing in (([north,result],[]),([result,north],[1]),
+                               ([north,{**result,'target':north['target']}],[1])):
+            plan = {'procedures':[{'steps':steps},{'steps':[central,second]}]}
+            self.assertEqual(browser_model.observation_findings(conditions,plan),missing)
+        repeated = {**actions,2:[actions[1][0]]}
+        self.assertNotIn('visible_observation',browser_model.expected_conditions(
+            scenario,description,screen_actions=repeated)[0])
+        repeated_scenario = {**scenario,'steps':['Click Northern route','Click Northern route again'],
+                             'expected':'After the second click, North dispatch is visible.'}
+        condition, = browser_model.expected_conditions(repeated_scenario,description,screen_actions=repeated)
+        self.assertEqual(condition['visible_observation']['source_step'],2)
+        for last, missing in (([north,result],[]),([result,north],[1]),([north],[1])):
+            self.assertEqual(browser_model.observation_findings([condition],
+                {'procedures':[{'steps':[north,result]},{'steps':last}]}),missing)
+        self.assertNotIn('visible_observation',browser_model.expected_conditions(
+            repeated_scenario,description,screen_actions={2:repeated[2]})[0])
+
     def test_replacement_conditions_require_both_values_after_each_checkpoint(self):
         scenario = {'steps':['Enter Slate in Finish and click Add sample',
                              'Enter Pearl in Finish and click Apply finish',

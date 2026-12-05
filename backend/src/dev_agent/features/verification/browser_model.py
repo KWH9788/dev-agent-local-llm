@@ -1103,7 +1103,8 @@ def expected_conditions(scenario,description='',ui_interface=None,screen_actions
         observations = {
             'negative_observation': browser_obligations.from_approval(text,scenario['steps']),
             'collection_observation': collection,
-            'visible_observation': browser_obligations.explicit_visibility(visibility_text,scenario['steps'],description),
+            'visible_observation': browser_obligations.explicit_visibility(
+                visibility_text,scenario['steps'],description,screen_actions),
         }
         for kind, obligation in observations.items():
             if obligation is not None:
