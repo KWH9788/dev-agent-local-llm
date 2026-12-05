@@ -654,7 +654,38 @@ def observe_editor_transition(obligation, steps):
     steps.insert(opens[0] + 1, check)
 
 
-def observe_persisted_replacement(description, approved_steps, procedures, transitions, creation_visible=False):
+def approved_edit_checkpoints(description, expected, actions, transitions):
+    """Bind the phases only when the complete approved outcome has known checkpoints."""
+    if len(transitions) != 1 or not re.search(r'\bSaving replaces (?:that|the selected)\b',description,re.I):
+        return None
+    edit = transitions[0]
+    source = edit['source_step']
+    create, replace, reload = (actions.get(i, []) for i in (source-1,source,source+1))
+    if ([step['op'] for step in create] != ['fill','click']
+            or [step['op'] for step in replace] != ['click','fill','click']
+            or [step['op'] for step in reload] != ['reload']
+            or replace[0].get('before')
+            or create[0]['field'] != edit['field'] or replace[1]['field'] != edit['field']):
+        return None
+    outcomes = re.split(r'[.!?;]\s+|,\s*(?:and\s+)?',expected.strip().rstrip('.!?'))
+    if (len(outcomes) not in (2,3) or not re.fullmatch(
+            r'the original (?:name|title|value|label) (?:appears|is visible) after creation',outcomes[0],re.I)
+            or not re.fullmatch(r'the replacement survives (?:a |the )?(?:reload|refresh)',outcomes[1],re.I)
+            or len(outcomes)==3 and not _EMPTY_AFTER_RELOAD.fullmatch(outcomes[2])):
+        return None
+    buttons = record_buttons(description)
+    result = {'create':source-1,'edit':source,'reload':source+1,'buttons':buttons}
+    if len(outcomes) == 3:
+        delete = actions.get(source+2, [])
+        if ([step['op'] for step in delete] != ['click','reload'] or delete[0]['name'] not in buttons
+                or delete[0].get('before')):
+            return None
+        result['delete'] = source+2
+    return result
+
+
+def observe_persisted_replacement(description, approved_steps, procedures, transitions, creation_visible=False,
+                                  checkpoints=None):
     """Read both sides of a replacement after the approved standalone reload."""
     if len(transitions) != 1 or not re.search(r'\bSaving replaces (?:that|the selected)\b', description, re.I):
         return
@@ -679,6 +710,18 @@ def observe_persisted_replacement(description, approved_steps, procedures, trans
     visible = {'op': 'expect', 'target': old, 'property': 'visible', 'value': True}
     after_create = previous[previous.index(original[0]) + 1:]
     after_reload = [i for i, step in enumerate(reload_steps) if step['op'] != 'expect']
+    if checkpoints:
+        block = procedures[checkpoints['create']-1]['steps']
+        create = max(i for i,step in enumerate(block) if step['op']=='click')
+        markers = [{'op':'expect','target':current_button(name),'property':'present','value':True}
+                   for name in checkpoints['buttons']]
+        block[create+1:create+1] = [check for check in markers if check not in block[create+1:]]
+        fill = next(i for i,step in enumerate(edit) if step is replacement[0])
+        lookup = {key:replacement[0][key] for key in ('target','within') if key in replacement[0]}
+        prefill = {'op':'expect',**lookup,'property':'value','value':original[0]['value']}
+        if prefill not in edit[:fill]:
+            edit.insert(fill,prefill)
+        creation_visible = True
     if creation_visible and not any(step['op']=='reload' for step in after_create):
         block = next(item['steps'] for item in earlier if any(step is original[0] for step in item['steps']))
         fills = next(i for i,step in enumerate(block) if step is original[0])
@@ -696,12 +739,19 @@ def observe_persisted_replacement(description, approved_steps, procedures, trans
                for step in edit[:submit] if step['op']=='expect'):
             raise ValueError('Observe original text absence after clicking the approved save button, not in between_actions.')
         absent = {'op':'expect','target':old,'property':'count','value':0}
-        if absent not in edit[submit+1:]:
-            edit.append(absent)
+        checks = [{**visible,'target':new},absent] if checkpoints else [absent]
+        edit.extend(check for check in checks if check not in edit[submit+1:])
     tail = reload_steps[after_reload[0] + 1:]
     for check in ({**visible, 'target': new}, {'op': 'expect', 'target': old, 'property': 'count', 'value': 0}):
         if check not in tail:
             reload_steps.append(check)
+    if checkpoints and 'delete' in checkpoints:
+        deletion = procedures[checkpoints['delete']-1]['steps']
+        action = next(step for step in deletion if step['op']=='click')
+        deletion.extend([
+            {'op':'expect','target':action['target'],'property':'count','value':0},
+            {'op':'expect','target':new,'property':'count','value':0},
+        ])
 
 
 def retained_display(text, procedures, description):
@@ -807,6 +857,11 @@ def empty_records_after_reload(text, approved_steps, description):
 
 
 def observes_empty_records(obligation, procedures, references):
+    return bool(empty_record_references(obligation, procedures, references))
+
+
+def empty_record_references(obligation, procedures, references):
+    """Identify the two observations that demonstrate the approved empty collection."""
     source = obligation['source_step']
     steps = procedures[source - 1]['steps']
     for ref in references:
@@ -836,14 +891,15 @@ def observes_empty_records(obligation, procedures, references):
                               if step['op']=='expect' and step['property']=='visible' and step['value'] is True
                               and step['target'].get('by')=='text' and any(
                                   op['op']=='fill' and op['value']==step['target']['value'] for op in earlier[:markers[-1]])), None)
-        if active_record is not None and any(
-            row['source_step']==source and row['step_index']-1>reload
-            and (step:=steps[row['step_index']-1])['op']=='expect'
-            and step['property']=='count' and step['value']==0 and step['target']==active_record
-            and not step.get('within') for row in references
-        ):
-            return True
-    return False
+        if active_record is not None:
+            for row in references:
+                if row['source_step']!=source or row['step_index']-1<=reload:
+                    continue
+                step = steps[row['step_index']-1]
+                if (step['op']=='expect' and step['property']=='count' and step['value']==0
+                        and step['target']==active_record and not step.get('within')):
+                    return [ref,row]
+    return []
 
 
 def explicit_visibility(text, approved_steps, description):

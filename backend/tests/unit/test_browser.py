@@ -133,6 +133,18 @@ class BrowserPlanTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 browser_model.expand_observations({'procedures':[invalid]},approved_clicks={1:'Open cabinet'})
 
+    def test_compiler_managed_procedures_accept_actions_without_model_observations(self):
+        action = {'op':'reload'}
+        check = {'op':'expect','target':{'by':'text','value':'Saved tag'},'property':'visible','value':True}
+        block = {'source_step':1,'rationale':'Reload the page','steps':[action],'observation':None}
+        managed = {1}
+        plan = browser_model.expand_observations({'procedures':[block]},managed_observations=managed)
+        self.assertEqual(plan['procedures'][0]['steps'],[action])
+        for invalid in ({**block,'observation':check}, {**block,'steps':[action,check]},
+                        {**block,'between_actions':[[check]]}, {**block,'after_observation':[check]}):
+            with self.assertRaisesRegex(ValueError,'compiler-managed observations'):
+                browser_model.expand_observations({'procedures':[invalid]},managed_observations=managed)
+
     def test_persisted_replacement_observes_old_and_new_only_after_reload(self):
         field = {'by':'label','value':'Location'}
         old_target = {'by':'text','value':'Shelf B'}
@@ -175,6 +187,55 @@ class BrowserPlanTests(unittest.TestCase):
         update.insert(1,absent)
         with self.assertRaisesRegex(ValueError,'after clicking'):
             apply(description,procedures,plan,[transition],creation_visible=True)
+
+    def test_single_record_edit_checkpoints_use_the_operated_input_and_committed_values(self):
+        description = ('Label the tag input Asset tag. Provide an Add asset button. Each saved tag is visible '
+                       'with its own Revise and Delete buttons. Revise puts the selected label in Asset tag '
+                       'and enables an Apply label button. Saving replaces the selected label.')
+        procedures = ['Create one tag','Revise it and save a different label','Reload the page',
+                      'Delete the remaining tag and reload again']
+        expected = ('The original label is visible after creation. The replacement survives a refresh. '
+                    'Deletion leaves the list empty after a refresh.')
+        actions = browser_obligations.approved_screen_actions(description,procedures,[])
+        transitions = browser_obligations.approved_editor_transitions(description,procedures)
+        checkpoints = browser_obligations.approved_edit_checkpoints(description, expected, actions, transitions)
+        self.assertEqual(checkpoints,{'create':1,'edit':2,'reload':3,'buttons':['Revise','Delete'],'delete':4})
+        self.assertIsNone(browser_obligations.approved_edit_checkpoints(
+            description, expected + ' The list is visible while editing.',actions,transitions))
+        field = {'by':'input','value':'editable'}
+        old = {'by':'text','value':'Pier'}
+        new = {'by':'text','value':'Shed'}
+        def fill(value):
+            return {'op':'fill','target':field,'value':value}
+        def click(name):
+            return {'op':'click','target':browser_obligations.current_button(name)}
+        def observe(target,prop,value):
+            return {'op':'expect','target':target,'property':prop,'value':value}
+        create = [fill('Pier'),click('Add asset'),observe(old,'visible',True)]
+        edit = [click('Revise'),fill('Shed'),click('Apply label'),observe(new,'visible',True)]
+        reload = [{'op':'reload'},observe(new,'visible',True)]
+        delete = [click('Delete'),{'op':'reload'}]
+        blocks = [{'source_step':i,'steps':steps} for i,steps in enumerate((create,edit,reload,delete),1)]
+        browser_obligations.observe_editor_transition(transitions[0],edit)
+        browser_obligations.observe_persisted_replacement(
+            description,procedures,blocks,transitions,creation_visible=True,checkpoints=checkpoints)
+        self.assertEqual(create[2:4],[observe(browser_obligations.current_button(name),'present',True)
+                                     for name in ('Revise','Delete')])
+        self.assertEqual(edit[2],observe(field,'value','Pier'))
+        self.assertEqual(edit[-1],observe(old,'count',0))
+        self.assertEqual(reload[-1],observe(old,'count',0))
+        self.assertEqual(delete[2:],[observe(delete[0]['target'],'count',0),observe(new,'count',0)])
+        scenario = {'kind':'normal','steps':procedures,'expected':expected}
+        conditions = browser_model.expected_conditions(scenario,description)
+        linked = browser_model.link_empty_record_evidence(conditions,blocks,4)
+        self.assertEqual(linked[-1]['required_observations'],[{'source_step':4,'step_index':3},
+                                                             {'source_step':4,'step_index':4}])
+        review = browser_model.review_schema({'procedures':blocks},scenario,approved_conditions=linked)
+        covered,failed = review['properties']['expected_conditions']['prefixItems'][-1]['anyOf']
+        citations = covered['properties']['observations']
+        self.assertEqual(citations['minItems'],2)
+        self.assertEqual([ref['properties']['step_index']['const'] for ref in citations['prefixItems']],[3,4])
+        self.assertIn('missing',failed['properties']['status']['enum'])
 
     def test_explicit_button_procedure_and_dynamic_name_require_ordered_actions(self):
         scenario = {'kind':'normal','steps':['Click Open settings','Set the weight'],

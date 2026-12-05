@@ -47,7 +47,8 @@ panel.querySelector('button').onclick = () => { summary.textContent = input.valu
         browser_obligations.observe_editor_readback(description,scenario,candidate['procedures'],readback)
         case = browser_model.compile_case(candidate,'REQ-001:1',scenario)
         return bundle(doc,{'schema_version':6,'cases':[case]},source,IMPLEMENTATION)
-    if variant in ('replacement-committed', 'replacement-appended'):
+    checkpoints_variant = variant in ('replacement-checkpoints','replacement-stale-prefill')
+    if variant in ('replacement-committed', 'replacement-appended') or checkpoints_variant:
         doc = browser_storage_fixture.document()
         requirement = doc['content']['requirements'][0]
         requirement['description'] = 'Saving replaces the selected location.'
@@ -61,6 +62,23 @@ panel.querySelector('button').onclick = () => { summary.textContent = input.valu
             " row.textContent = value; return row; }));")
         if variant == 'replacement-appended':
             script = script.replace('[name, ...records.slice(1)]', '[...records, name]')
+        if checkpoints_variant:
+            requirement['description'] = ('Label the item input Item. Provide an Add button. '
+                'Each saved item is visible with its own Edit and Delete buttons. '
+                'Edit puts the selected name in Item and enables a Rename button. Saving replaces the selected name.')
+            scenario.update(steps=['Create one item','Edit it and save a different name','Reload the page'],
+                            expected='The original name is visible after creation. The replacement survives a reload.')
+            for button in ('edit','delete','rename'):
+                source['static/index.html'] = source['static/index.html'].replace(
+                    f'<button id="{button}">',f'<button id="{button}" hidden>')
+            script = script.replace('function render() {', '''function render() {
+  document.querySelector('#edit').hidden = !records.length;
+  document.querySelector('#delete').hidden = !records.length;
+  document.querySelector('#rename').hidden = true;''')
+            script = script.replace("item.value = records[0] || '';",
+                "item.value = records[0] || ''; document.querySelector('#rename').hidden = false;")
+            if variant == 'replacement-stale-prefill':
+                script = script.replace("item.value = records[0] || '';", "item.value = '';")
         source['static/main.js'] = script
         field = {'by':'label','value':'Item'}
         add, edit, rename = [{'op':'click','target':browser_obligations.current_button(name)}
@@ -75,8 +93,17 @@ panel.querySelector('button').onclick = () => { summary.textContent = input.valu
         candidate = {'id':'REQ-001:1','procedures':[
             {'source_step':i,'rationale':text,'steps':steps}
             for i,(text,steps) in enumerate(zip(scenario['steps'], procedures),1)]}
+        transitions = [{'source_step':2}]
+        checkpoints = None
+        if checkpoints_variant:
+            description = requirement['description']
+            transitions = browser_obligations.approved_editor_transitions(description,scenario['steps'])
+            actions = browser_obligations.approved_screen_actions(description,scenario['steps'],['Add'])
+            checkpoints = browser_obligations.approved_edit_checkpoints(description,scenario['expected'],actions,transitions)
+            assert checkpoints
+            browser_obligations.observe_editor_transition(transitions[0],procedures[1])
         browser_obligations.observe_persisted_replacement(
-            requirement['description'],scenario['steps'],candidate['procedures'],[{'source_step':2}])
+            requirement['description'],scenario['steps'],candidate['procedures'],transitions,checkpoints=checkpoints)
         case = browser_model.compile_case(candidate,'REQ-001:1',scenario)
         return bundle(doc,{'schema_version':6,'cases':[case]},source,browser_storage_fixture.STORAGE_IMPLEMENTATION)
     if variant in ('retained-display', 'changed-display'):
