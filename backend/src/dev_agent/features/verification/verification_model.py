@@ -66,7 +66,8 @@ def generate(document, interface=None, audit=None, ui_interface=None, allow_stor
     if interface in ('browser-ui','browser-static'):
         from dev_agent.features.verification import browser_model
         options={'public_data':public_data} if public_data else {}
-        return browser_model.generate(document,audit=audit,ui_interface=ui_interface,allow_storage=allow_storage,**options)
+        return browser_model.generate(document,audit=audit,ui_interface=ui_interface,allow_storage=allow_storage,
+                                      interface=interface,**options)
     source = verification_plan.scenarios(document)
     if any(scenario.get("http_checks") for scenario in source.values()):
         plan = verification_plan.validate(verification_plan.approved_plan(document), document)

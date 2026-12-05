@@ -340,11 +340,18 @@ required_observations는 시스템이 확인한 필수 관측 참조다. covered
 '''
 
 
-def generate(document,audit=None,ui_interface=None,allow_storage=False,public_data=None):
+STATIC_SCREEN = '''
+이 시나리오는 브라우저 화면에서만 확인한다. URL이나 API 동작을 추정하지 않는다.
+조작은 현재 브라우저에서 실행하고 각 절차의 마지막 관측은 화면 expect로 작성한다.
+'''
+
+
+def generate(document,audit=None,ui_interface=None,allow_storage=False,public_data=None,interface=None):
     proposal_prompt=PROMPT+STORAGE if allow_storage else PROMPT
     review_prompt=REVIEW+STORAGE if allow_storage else REVIEW
     protocol=verification_plan.digest([proposal_prompt,review_prompt,INTERFACE,EDIT_CHECKPOINTS,
                                        SUBMISSION_CHECKPOINT,RETAINED_EDIT_CHECKPOINT,REQUIRED_OBSERVATIONS]+
+                                      ([STATIC_SCREEN] if interface=='browser-static' else [])+
                                       ([PUBLIC_DATA,PUBLIC_DATA_REVIEW,OVERLAP,OVERLAP_REVIEW] if public_data else []))
     def request(stage,prompt,payload,schema):
         begin=time.monotonic()
@@ -459,6 +466,12 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
             # Mixed browser/API and fixture-driven flows keep their original contract.
             direct_http = scenario.get('http_checks') or re.search(
                 r'\b(?:API|HTTP|401|403|404)\b', ' '.join([*scenario['steps'],scenario['expected']]), re.I)
+            screen_only = interface == 'browser-static' and not direct_http and not linked_lookup
+            step_items = schema['properties']['steps']['items']
+            if screen_only:
+                step_items = copy.deepcopy(step_items)
+                step_items['oneOf'].remove({'$ref':'#/$defs/Http'})
+                del step_items['discriminator']['mapping']['http']
             screen_actions = ({} if direct_http or linked_lookup else
                               browser_obligations.approved_screen_actions(description,scenario['steps'],initial_names))
             approved_conditions=expected_conditions(scenario,description,ui_interface,screen_actions)
@@ -508,7 +521,7 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                       if allow_storage and (action := browser_obligations.storage_setup(text))}
             for i in range(1,len(scenario['steps'])+1):
                 actions = screen_actions.get(i)
-                default_observation=({'$ref':'#/$defs/Expect'} if actions else
+                default_observation=({'$ref':'#/$defs/Expect'} if actions or screen_only else
                                      {'anyOf':[{'$ref':'#/$defs/Expect'},{'$ref':'#/$defs/Http'}]})
                 observation=browser_obligations.final_observation_schema(approved_conditions,i,default_observation)
                 if len(collections)==1 and collections[0]['source_step']==i:
@@ -532,7 +545,7 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                 entry={'type':'object','properties':{
                     'source_step':{'type':'integer','const':i},
                     'rationale':{'type':'string','minLength':1,'maxLength':2000},
-                    'steps':{'type':'array','maxItems':39,'items':schema['properties']['steps']['items']},
+                    'steps':{'type':'array','maxItems':39,'items':step_items},
                     'observation':observation},
                     'required':['source_step','rationale','steps','observation'],'additionalProperties':False}
                 if i in setups:
@@ -713,6 +726,8 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                 instructions=EDIT_CHECKPOINTS if edit_checkpoints else SUBMISSION_CHECKPOINT if submission else ''
                 if retained_edit:
                     instructions=RETAINED_EDIT_CHECKPOINT
+                if screen_only:
+                    instructions += STATIC_SCREEN
                 answer=request('proposal',proposal_prompt+instructions,payload,output)
                 if set(answer)=={'error'} and isinstance(answer['error'],str):
                     raise model.ModelError('unsupported_browser_verification: '+answer['error'][:2000])
@@ -761,6 +776,8 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                             browser_obligations.observe_retained_display(
                                 condition['retained_display_observation'], proposal['procedures'])
                     case=compile_case(proposal,identifier,scenario)
+                    if screen_only and any(step['op']=='http' for step in case['steps']):
+                        raise ValueError('Static screen verification requires browser actions and screen observations')
                     if initial_names is not None:
                         for step in case['steps']:
                             target=step.get('target',{})
