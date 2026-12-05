@@ -99,9 +99,9 @@ export default function Delivery({ projectId, generation, available, disabled, o
         onSaved={load} onApprove={observations => act('/approval', {
           request_id: newRequestId(), preview_id: preview.id, verification_id: state.verification_id,
           confirmed: true, observations,
-        })}>
-        <details className="preview-management">
-          <summary>미리보기 관리</summary>
+        })} management={
+        <section aria-label="미리보기 관리">
+          <p>{preview?.status === 'ready' ? '실행 중' : preview ? '준비 중' : '종료됨'}</p>
           {preview?.status === 'ready' && <>
             <p><a href={url()} target="_blank" rel="noopener noreferrer">새 화면에서 앱 열기</a></p>
             <p className="muted">{browserStorage
@@ -114,8 +114,9 @@ export default function Delivery({ projectId, generation, available, disabled, o
             ? <button type="button" className="secondary" disabled={busy} onClick={() => act(`/previews/${preview.id}/stop`, {})}>미리보기 종료</button>
             : <button type="button" disabled={!state || !available || disabled || busy}
               onClick={() => act('/previews', { request_id: newRequestId() })}>미리보기 시작</button>}
-          {preview?.status === 'ready' && available && <form onSubmit={submitFeedback}>
-            <h3>미리보기 개선 요청</h3>
+          {state?.previews[0]?.error && <p className="failure">{state.previews[0].error}</p>}
+        </section>} error={error}>
+          {preview?.status === 'ready' && available && <details><summary>개선 요청</summary><form onSubmit={submitFeedback}>
             <label>요청 유형<select value={feedbackKind} disabled={busy} onChange={event => setFeedbackKind(event.target.value)}>
               <option value="defect">승인된 동작과 다른 문제</option>
               <option value="requirements_change">요구사항 변경</option>
@@ -125,12 +126,9 @@ export default function Delivery({ projectId, generation, available, disabled, o
               onChange={event => setFeedbackNote(event.target.value)} /></label>
             {!preview.requests && <p className="muted">앱을 열면 동작 기록이 반영된 뒤 제출할 수 있습니다.</p>}
             <button type="submit" disabled={disabled || busy || !preview.requests || !feedbackNote.trim() || (feedbackKind === 'defect' && feedbackPending)}>개선 요청 제출</button>
-          </form>}
+          </form></details>}
           {feedbackError && <p role="alert" className="failure">{feedbackError}</p>}
           {feedbackHistory}
-          {state?.previews[0]?.error && <p className="failure">{state.previews[0].error}</p>}
-        </details>
-        {error && <p role="alert" className="failure">{error}</p>}
       </PreviewPanel>
     </>}
   </section>;
