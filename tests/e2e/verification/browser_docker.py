@@ -56,6 +56,8 @@ cases += [('python-3.12-stdlib', 'retained-display', set()),
           ('python-3.12-stdlib', 'changed-display', {'REQ-001:1'})]
 cases += [('python-3.12-stdlib', 'replacement-committed', set()),
           ('python-3.12-stdlib', 'replacement-appended', {'REQ-001:1'})]
+cases += [('python-3.12-stdlib', 'replacement-checkpoints', set()),
+          ('python-3.12-stdlib', 'replacement-stale-prefill', {'REQ-001:1'})]
 cases += [('python-3.12-stdlib', 'editor-readback-current', set()),
           ('python-3.12-stdlib', 'editor-readback-stale', {'REQ-001:1'})]
 if os.environ.get('BROWSER_TEST_VARIANT'):
@@ -162,6 +164,12 @@ for index,(runtime,variant,expected_failures) in enumerate(cases):
         assert responses[-3]['op'] == 'reload' and responses[-2]['actual'] is True
         assert responses[-1]['actual'] == (0 if variant == 'replacement-committed' else 1)
         assert results[0]['mismatch_steps'] == ([] if variant == 'replacement-committed' else [len(responses)])
+    if variant in ('replacement-checkpoints','replacement-stale-prefill'):
+        responses = results[0]['responses']
+        assert [row['actual'] for row in responses[2:4]] == [True,True]
+        assert responses[7]['actual'] == ('Quartz' if variant=='replacement-checkpoints' else '')
+        assert results[0]['mismatch_steps'] == ([] if variant=='replacement-checkpoints' else [8])
+        assert responses[-1]['actual'] == 0
     if variant in ('editor-readback-current', 'editor-readback-stale'):
         responses = results[0]['responses']
         assert responses[-3]['actual'] is True and responses[-2]['op'] == 'click'
