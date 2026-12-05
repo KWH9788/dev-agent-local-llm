@@ -91,7 +91,7 @@ if phase == "serve":
                         defect, = payload['defects']
                         assert defect['kind']=='execution' and defect['stage']=='build'
                         assert f"missing local script '/{script}'" in defect['actual']
-                        files = {script: files[script]}
+                        result = {'changes': {script: files[script].splitlines()}}
                     else:
                         assert body["messages"][0]["content"] == code_model.BROWSER_REPAIR_PROMPT
                         for defect in payload['defects']:
@@ -103,7 +103,13 @@ if phase == "serve":
                                 step = case['steps'][action['step'] - 1]
                                 assert step['op'] != 'expect'
                                 assert {key:value for key,value in action.items() if key != 'step'} == step
-                    result={'changes':{name:text.splitlines() for name,text in files.items()}}
+                        broken = ui_files(broken=True)[script].splitlines()
+                        fixed = files[script].splitlines()
+                        assert payload['files'][script] == '\n'.join(f'{i}\t{line}' for i,line in enumerate(broken,1))
+                        edits = [{'path':script,'start_line':i,'end_line':i,'lines':[current]}
+                                 for i,(previous,current) in enumerate(zip(broken,fixed,strict=True),1) if previous!=current]
+                        assert len(edits) == 1
+                        result = {'diagnosis':'The Add handler does not update the amount.','edits':edits}
                     data=json.dumps({'model':code_model.MODEL,'choices':[{'finish_reason':'stop','message':{'content':json.dumps(result)}}]}).encode()
                     self.send_response(200);self.send_header('Content-Type','application/json');self.end_headers();self.wfile.write(data)
                     return

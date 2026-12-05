@@ -129,6 +129,38 @@ class AssetTests(unittest.TestCase):
         with patch.object(code_model,'request_json',return_value={'changes':{'app.py':['changed host']}}):
             with self.assertRaises(model.ModelError):code_model.repair_artifact({},files,impl,[])
 
+    def test_confirmed_ui_repair_replaces_only_the_original_line_ranges(self):
+        files = self.files()
+        implementation = {'runtime':'python-3.12-stdlib','reason':'Browser UI','interface':'browser-static'}
+        path = 'static/styles/main.css'
+        original = '/* Shipment status */\r\n.card { color: green; }\r\n.summary { color: green; }\r\n'
+        files[path] = original
+        report = {'scenario_id':'REQ-001:1','confirmed_observations':[{'step':2}],'reproduction_actions':[]}
+        edit={'path':path,'start_line':3,'end_line':3,'lines':['.summary { color: blue; }']}
+        other={**edit,'start_line':2,'end_line':2,'lines':['.card {','  color: green;','}']}
+        reply={'diagnosis':'The summary uses the card color.','edits':[other,edit]}
+        with patch.object(code_model,'request_json',return_value=reply) as client:
+            result, selected = code_model.repair_artifact({},files,implementation,[report])
+        self.assertEqual(result[path],'/* Shipment status */\r\n.card {\r\n  color: green;\r\n}\r\n.summary { color: blue; }\r\n')
+        self.assertEqual(selected,implementation)
+        self.assertEqual(files[path],original)
+        self.assertEqual({name:text for name,text in result.items() if name not in (path,'app.py')},
+                         {name:text for name,text in files.items() if name not in (path,'app.py')})
+        schema = client.call_args.kwargs['schema']['anyOf'][0]['properties']['edits']['items']
+        self.assertIn(path,schema['properties']['path']['enum'])
+        self.assertNotIn('app.py',schema['properties']['path']['enum'])
+        self.assertEqual(client.call_args.args[1]['files'][path].splitlines()[-1], '3\t.summary { color: green; }')
+        for invalid in ({**edit,'start_line':0}, {**edit,'end_line':4}, {**edit,'lines':['.summary { color: green; }']},
+                        {**edit,'lines':['first\nsecond']}, {**edit,'path':'app.py'}, {**edit,'path':'static/new.css'}):
+            with patch.object(code_model,'request_json',return_value={**reply,'edits':[invalid]}):
+                with self.assertRaisesRegex(model.ModelError,'invalid_generated_files'):
+                    code_model.repair_artifact({},files,implementation,[report])
+            self.assertEqual(files[path],original)
+        with patch.object(code_model,'request_json',return_value={**reply,'edits':[edit,{**edit,'start_line':2}]}):
+            with self.assertRaisesRegex(model.ModelError,'invalid_generated_files'):
+                code_model.repair_artifact({},files,implementation,[report])
+        self.assertEqual(files[path],original)
+
     def test_unchanged_model_files_do_not_update_an_existing_static_host(self):
         files = self.files()
         implementation = {'runtime': 'python-3.12-stdlib', 'reason': 'Browser UI',
