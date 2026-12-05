@@ -4,6 +4,7 @@ from email.message import Message
 import http.client
 import importlib
 import json
+import os
 from pathlib import Path
 import socket
 import sys
@@ -70,6 +71,30 @@ class AdapterTests(unittest.TestCase):
 
 
 class PreviewTests(unittest.TestCase):
+    def test_preview_embedding_is_opt_in_to_one_distinct_loopback_origin(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(gateway, "ROOT", Path(tmp)):
+            with patch.dict(os.environ, {}, clear=True):
+                self.assertEqual(gateway.settings()[-1], "'none'")
+            allowed = "http://127.0.0.1:18546"
+            with patch.dict(os.environ, {"PREVIEW_FRAME_ANCESTOR": allowed}, clear=True):
+                self.assertEqual(gateway.settings()[-1], allowed)
+            for settings in ({"PREVIEW_FRAME_ANCESTOR": "*"},
+                             {"PREVIEW_FRAME_ANCESTOR": "http://127.0.0.1:8089"},
+                             {"PREVIEW_FRAME_ANCESTOR": "http://127.0.0.1:18546; default-src *"},
+                             {"PREVIEW_FRAME_ANCESTOR": allowed, "BIND_ADDRESS": "0.0.0.0"}):
+                with self.subTest(settings=settings), patch.dict(os.environ, settings, clear=True):
+                    with self.assertRaises(ValueError):
+                        gateway.settings()
+
+    def test_worker_forwards_configured_ancestor_to_the_preview(self):
+        identifier = str(uuid4())
+        origin = "http://127.0.0.1:18546"
+        with (patch.object(gateway.stop, "is_set", side_effect=[False, True]),
+              patch.object(gateway, "cli", return_value=identifier),
+              patch.object(gateway, "serve") as serve):
+            gateway.work(Path("/workspace"), "127.0.0.1", 18549, None, origin)
+        serve.assert_called_once_with(identifier, Path("/workspace") / identifier, "127.0.0.1", 18549, None, origin)
+
     def test_preview_route_is_bound_to_generation_and_visible_to_the_browser(self):
         generation = str(uuid4())
         app = f"""<!doctype html><p id="result">Loading</p><script>

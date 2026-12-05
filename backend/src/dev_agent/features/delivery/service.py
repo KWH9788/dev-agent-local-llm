@@ -38,6 +38,12 @@ def initialize(db):
         verification_id uuid NOT NULL REFERENCES verification_session(id) ON DELETE CASCADE,
         plan_sha256 text NOT NULL, files_sha256 jsonb NOT NULL, observations jsonb NOT NULL,
         confirmed_by text NOT NULL DEFAULT 'initial-user', confirmed_at timestamptz NOT NULL DEFAULT now())""")
+    db.execute("""CREATE TABLE IF NOT EXISTS preview_observation (
+        generation_id uuid NOT NULL REFERENCES code_generation(id) ON DELETE CASCADE,
+        scenario_id text NOT NULL, preview_id uuid NOT NULL REFERENCES app_preview(id) ON DELETE CASCADE,
+        result text NOT NULL CHECK(result IN ('passed','failed','unchecked')),
+        note text NOT NULL, updated_at timestamptz NOT NULL DEFAULT now(),
+        PRIMARY KEY (generation_id,scenario_id))""")
     preview_feedback.initialize(db)
 
 
@@ -57,6 +63,13 @@ class Observation(BaseModel):
     scenario_id: str
     passed: bool
     note: str = Field(min_length=1, max_length=2000)
+
+
+class PreviewObservation(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    preview_id: UUID
+    result: Literal['passed', 'failed', 'unchecked']
+    note: str = Field(max_length=2000)
 
 
 class Approval(Request):
@@ -119,7 +132,10 @@ def review(project_id: int, generation_id: UUID):
         current = next((a for a in approvals if source and session
                         and a['files_sha256'] == source['files_sha256'] and a['verification_id'] == session['id']
                         and a['plan_sha256'] == session['plan_sha256']), None)
-        return {'previews': [execution.public(p) for p in previews], 'approvals': approvals,
+        observations = db.execute(
+            'SELECT * FROM preview_observation WHERE generation_id=%s ORDER BY scenario_id', (generation_id,)
+        ).fetchall()
+        return {'observations': observations, 'previews': [execution.public(p) for p in previews], 'approvals': approvals,
                 'feedback': preview_feedback.history(db, generation_id),
                 'blockers': blockers, 'verification_id': session['id'] if session else None,
                 'scenarios': verification_plan.scenarios(source['document']) if source else {},
@@ -209,6 +225,30 @@ def stop_preview(project_id: int, generation_id: UUID, preview_id: UUID):
         if not row:
             raise HTTPException(404, '미리보기가 없습니다.')
         return execution.public(row)
+
+
+@router.put('/observations/{scenario_id}')
+def save_observation(project_id: int, generation_id: UUID, scenario_id: str, data: PreviewObservation):
+    if '\x00' in data.note:
+        raise HTTPException(422, '확인 메모에 사용할 수 없는 문자가 있습니다.')
+    with interview.connection() as db:
+        interview.acquire(db)
+        try:
+            source = verification.current(db, project_id, generation_id)
+            if scenario_id not in verification_plan.scenarios(source['document']):
+                raise HTTPException(404, '승인된 확인 항목이 없습니다.')
+            recover(db)
+            preview = db.execute("""SELECT 1 FROM app_preview WHERE id=%s AND generation_id=%s
+                AND status='ready' AND requests>0""", (data.preview_id, generation_id)).fetchone()
+            if not preview:
+                raise HTTPException(409, '이 생성본의 미리보기에서 앱을 열고 확인하세요.')
+            return db.execute("""INSERT INTO preview_observation (generation_id,scenario_id,preview_id,result,note)
+                VALUES (%s,%s,%s,%s,%s) ON CONFLICT (generation_id,scenario_id) DO UPDATE
+                SET preview_id=EXCLUDED.preview_id,result=EXCLUDED.result,note=EXCLUDED.note,updated_at=now()
+                RETURNING *""", (generation_id, scenario_id, data.preview_id, data.result,
+                                 data.note.strip() if data.result != 'unchecked' else '')).fetchone()
+        finally:
+            db.execute('SELECT pg_advisory_unlock(%s)', (interview.LOCK,))
 
 
 @router.post('/approval')

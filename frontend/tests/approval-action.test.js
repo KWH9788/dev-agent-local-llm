@@ -28,7 +28,7 @@ test('approval controls remain discoverable and enforce the server review and ex
       assert.match(markup, /type="checkbox" disabled=""/);
     });
     await t.test('a ready draft requires explicit confirmation of its displayed version', () => {
-      assert.deepEqual(button(render()), { disabled: true, text: '이 요구사항으로 생성' });
+      assert.deepEqual(button(render()), { disabled: true, text: '이 버전 승인하고 코드 생성 요청' });
       assert.doesNotMatch(render(), /checked=""/);
       assert.equal(button(render({ confirmed: true })).disabled, false);
       assert.match(render(), /v4의 요구사항/);

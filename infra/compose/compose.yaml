@@ -62,6 +62,7 @@ services:
       context: ../../frontend
       args:
         UI_HOME: ${UI_HOME:-projects}
+        PREVIEW_FRAME_ANCESTOR: ${PREVIEW_FRAME_ANCESTOR:-}
         APP_REVISION: ${APP_REVISION:-unknown}
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:${HTTP_PORT:-8080}:80"

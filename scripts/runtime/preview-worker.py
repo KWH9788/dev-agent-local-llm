@@ -39,7 +39,7 @@ def settings():
     if path.exists():
         for line in path.read_text().splitlines():
             key,sep,value=line.partition('=')
-            if sep and key in ('BIND_ADDRESS','PREVIEW_PORT','PREVIEW_WORLD_BANK_GENERATION'):
+            if sep and key in ('BIND_ADDRESS','PREVIEW_PORT','PREVIEW_WORLD_BANK_GENERATION','PREVIEW_FRAME_ANCESTOR'):
                 values[key]=value.strip().strip('\"\'')
     bind=os.environ.get('BIND_ADDRESS',values.get('BIND_ADDRESS','127.0.0.1'))
     ipaddress.ip_address(bind)
@@ -47,10 +47,15 @@ def settings():
     if not 1024<=port<=65535:
         raise ValueError('Invalid PREVIEW_PORT')
     world_bank=os.environ.get('PREVIEW_WORLD_BANK_GENERATION',values.get('PREVIEW_WORLD_BANK_GENERATION',''))
-    return bind,port,str(UUID(world_bank)) if world_bank else None
+    ancestor=os.environ.get('PREVIEW_FRAME_ANCESTOR',values.get('PREVIEW_FRAME_ANCESTOR',''))
+    if ancestor:
+        match=re.fullmatch(r'http://127[.]0[.]0[.]1:([0-9]{4,5})',ancestor)
+        if not match or not 1024<=int(match[1])<=65535 or int(match[1])==port or bind!='127.0.0.1':
+            raise ValueError('PREVIEW_FRAME_ANCESTOR requires a distinct loopback test origin')
+    return bind,port,str(UUID(world_bank)) if world_bank else None,ancestor or "'none'"
 
 
-def serve(identifier, output, bind, port, world_bank_generation=None):
+def serve(identifier, output, bind, port, world_bank_generation=None, frame_ancestor="'none'"):
     artifact=cli('claim',identifier)
     if not artifact:
         return
@@ -164,7 +169,7 @@ def serve(identifier, output, bind, port, world_bank_generation=None):
                     if storage:
                         sandbox+=' allow-same-origin'
                         self.send_header('Origin-Agent-Cluster','?1')
-                    self.send_header('Content-Security-Policy',sandbox+"; default-src 'none'; script-src 'unsafe-inline' 'self'; style-src 'unsafe-inline' 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; worker-src 'none'; frame-ancestors 'none'")
+                    self.send_header('Content-Security-Policy',sandbox+"; default-src 'none'; script-src 'unsafe-inline' 'self'; style-src 'unsafe-inline' 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; worker-src 'none'; frame-ancestors "+frame_ancestor)
                     self.end_headers()
                     if self.command!='HEAD':
                         self.wfile.write(raw)
@@ -208,7 +213,7 @@ def serve(identifier, output, bind, port, world_bank_generation=None):
 def main():
     os.chdir(ROOT)
     os.umask(0o077)
-    bind,port,world_bank_generation=settings()
+    config=settings()
     output=Path(sys.argv[1]).resolve()
     output.mkdir(parents=True,exist_ok=True)
     signal.signal(signal.SIGTERM,lambda *_:stop.set())
@@ -217,17 +222,17 @@ def main():
     os.environ['DEV_AGENT_COMMAND_CHANNEL']=channel
     try:
         run(COMMAND+['--start',channel])
-        work(output,bind,port,world_bank_generation)
+        work(output,*config)
     finally:
         subprocess.run(COMMAND+['--stop',channel],input=b'',stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=5)
 
 
-def work(output,bind,port,world_bank_generation):
+def work(output,bind,port,world_bank_generation,frame_ancestor):
     while not stop.is_set():
         identifier=cli('next')
         if identifier:
             UUID(identifier)
-            serve(identifier,output/identifier,bind,port,world_bank_generation)
+            serve(identifier,output/identifier,bind,port,world_bank_generation,frame_ancestor)
 
 
 if __name__=='__main__':
