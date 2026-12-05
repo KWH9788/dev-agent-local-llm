@@ -13,8 +13,10 @@ function fitSize(width, height) {
   };
 }
 
-export default function PreviewPanel({ state, preview, base, disabled, busy, onSaved, onApprove, children }) {
+export default function PreviewPanel({ state, preview, base, disabled, busy, onSaved, onApprove, management, error, children }) {
   const [open, setOpen] = useState(false);
+  const [view, setView] = useState('scenario');
+  const [index, setIndex] = useState(0);
   const [size, setSize] = useState({ width: 360, height: 560 });
   const [drafts, setDrafts] = useState({});
   const panel = useRef(null);
@@ -100,16 +102,35 @@ export default function PreviewPanel({ state, preview, base, disabled, busy, onS
     style={{ '--panel-width': `${size.width}px`, '--panel-height': `${size.height}px` }}>
     {open && <div className="preview-panel-header">
         <button ref={handle} className="secondary preview-handle" aria-label="확인 패널 이동, 방향키 사용 가능" {...movement}>⠿ 확인 항목</button>
+        {view === 'scenario' && <button onClick={() => setView('management')}>관리</button>}
         <button className="secondary" onClick={() => toggle(false)}>접기</button>
       </div>}
       <div className="preview-panel-content" hidden={!open}>
-        {children}
-        {!scenarios.length && <p>이 생성본에서 확인할 승인 시나리오가 없습니다.</p>}
-        {scenarios.map(([id, scenario]) => <ScenarioObservation key={id}
-          id={id} scenario={scenario} saved={saved.get(id)} edit={drafts[id]} preview={preview} base={base}
-          disabled={disabled || !canRecord} onEdit={value => updateDraft(id, value)} onSaved={onSaved} />)}
-        <FinalApproval state={state} saved={saved} scenarios={scenarios} base={base} onApprove={onApprove}
-          disabled={disabled || busy || !canRecord || Object.keys(drafts).length > 0} />
+        {error && <p role="alert">{error}</p>}
+        {view !== 'scenario' && <button onClick={() => setView('scenario')}>확인 항목으로 돌아가기</button>}
+        {view === 'management' && management}
+        {view === 'scenario' && <>
+          {scenarios.length === 0 && <p>확인할 항목이 없습니다.</p>}
+          {scenarios.slice(index, index + 1).map(([id, scenario]) => <React.Fragment key={id}>
+            <h3>확인 항목 {index + 1} / {scenarios.length}</h3>
+            <ScenarioObservation id={id} scenario={scenario} saved={saved.get(id)} edit={drafts[id]} preview={preview} base={base}
+              disabled={disabled || !canRecord} onEdit={value => updateDraft(id, value)} onSaved={onSaved} />
+            {index > 0 && <button onClick={() => setIndex(index - 1)}>이전 항목</button>}
+            {index + 1 < scenarios.length && <button onClick={() => setIndex(index + 1)}>{saved.get(id) ? '다음 항목' : '건너뛰기'}</button>}
+          </React.Fragment>)}
+          <button onClick={() => setView('results')}>확인 결과 보기</button>
+        </>}
+        {view === 'results' && <>
+          <h3>확인 결과</h3>
+          {scenarios.map(([id, scenario], i) => <article key={id}>
+            <button onClick={() => { setIndex(i); setView('scenario'); }}>확인 항목 {i + 1} · {results[saved.get(id)?.result ?? 'unchecked']}</button>
+            <Markdown>{scenario.expected}</Markdown>
+            {saved.get(id)?.note && <p>{saved.get(id).note}</p>}
+          </article>)}
+          {children}
+          <FinalApproval state={state} saved={saved} scenarios={scenarios} base={base} onApprove={onApprove}
+            disabled={disabled || busy || !canRecord || Object.keys(drafts).length > 0} />
+        </>}
       </div>
       {open && <div className="preview-panel-corners">
         {['left', 'right'].map(corner => <button key={corner} type="button" className={`secondary resize-corner resize-corner-${corner}`}
@@ -134,13 +155,12 @@ function ScenarioObservation({ id, scenario, saved, edit, preview, base, disable
   const [error, setError] = useState('');
   const value = edit ?? { result: saved?.result ?? 'unchecked', note: saved?.note ?? '' };
 
-  async function submit(event) {
-    event.preventDefault();
-    if (disabled || busy || !edit) return;
+  async function submit(observation) {
+    if (disabled || busy) return;
     setBusy(true);
     setError('');
     try {
-      await api(`${base}/observations/${encodeURIComponent(id)}`, jsonRequest('PUT', { ...value, preview_id: preview.id }));
+      await api(`${base}/observations/${encodeURIComponent(id)}`, jsonRequest('PUT', { ...observation, preview_id: preview.id }));
       if (await onSaved()) onEdit(null);
       else setError('저장한 결과를 불러오지 못했습니다. 다시 확인해 주세요.');
     } catch (failure) {
@@ -149,16 +169,14 @@ function ScenarioObservation({ id, scenario, saved, edit, preview, base, disable
       setBusy(false);
     }
   }
-  return <form className="scenario-observation" onSubmit={submit}>
-    <strong>{id}</strong>
+  return <form className="scenario-observation" onSubmit={event => { event.preventDefault(); submit(value); }}>
     <ol>{scenario.steps.map((step, index) => <li key={index}><Markdown>{step}</Markdown></li>)}</ol>
     <strong>기대 결과</strong><Markdown>{scenario.expected}</Markdown>
-    <label>직접 확인 결과<select value={value.result} disabled={disabled || busy} onChange={event => onEdit({ ...value, result: event.target.value })}>
-      {Object.entries(results).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-    </select></label>
+    {['passed', 'failed'].map(result => <button key={result} type="button" aria-pressed={saved?.result === result}
+      disabled={disabled || busy} onClick={() => submit({ ...value, result })}>{results[result]}</button>)}
     {value.result !== 'unchecked' && <label>메모 (최종 승인에 필요)<textarea rows={2} maxLength={2000} value={value.note} disabled={disabled || busy}
       onChange={event => onEdit({ ...value, note: event.target.value })} /></label>}
-    <button disabled={disabled || busy || !edit}>확인 결과 저장</button>
+    {edit && <button disabled={disabled || busy}>메모 저장</button>}
     {saved && !edit && <p role="status">저장됨 · {results[saved.result]}</p>}
     {error && <p className="failure" role="alert">{error}</p>}
   </form>;
@@ -177,6 +195,7 @@ function FinalApproval({ state, saved, scenarios, base, disabled, onApprove }) {
   return <section className="preview-approval" aria-label="최종 승인">
     <h3>최종 승인</h3>
     {state.blockers.map(message => <p className="failure" key={message}>{message}</p>)}
+    {state.blockers.length > 0 && <a href={base.replace(/\/delivery$/, '/verifications')} target="_blank" rel="noopener noreferrer">검사 기록 보기</a>}
     {state.approved ? <p>이 코드·검사 버전의 최종 승인이 기록됐습니다.</p> : <>
       {observations.length > 0 && !allRecorded
         && <p className="muted">모든 확인 항목에 ‘예상대로 동작함’과 메모를 저장하면 승인할 수 있습니다.</p>}

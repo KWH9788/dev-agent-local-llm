@@ -33,7 +33,7 @@ with sync_playwright() as playwright:
         assert started.value.ok, started.value.text()
         identifier = started.value.json()['id']
         product.get_by_role('button', name='확인 항목 ▸').click()
-        product.get_by_text('미리보기 관리', exact=True).click()
+        product.get_by_role('button',name='관리',exact=True).click()
         link = product.get_by_role('link', name='새 화면에서 앱 열기')
         expect(link).to_be_visible(timeout=45000)
         resource = product.request.get(delivery).json()

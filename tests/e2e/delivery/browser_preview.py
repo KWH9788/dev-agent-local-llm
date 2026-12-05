@@ -18,7 +18,8 @@ with sync_playwright() as p:
         page.get_by_role('button',name='미리보기 열기',exact=True).click()
         expect(page.get_by_role('heading',name='웹앱 미리보기')).to_be_visible()
         page.get_by_role('button',name='확인 항목 ▸').click()
-        page.get_by_text('미리보기 관리',exact=True).click()
+        page.get_by_role('button',name='확인 결과 보기').click()
+        page.get_by_text('개선 요청',exact=True).click()
 
     try:
         fixed=os.environ.get('FIXED_GENERATION')
@@ -27,7 +28,7 @@ with sync_playwright() as p:
             page.get_by_role('button',name='수정본 미리보기로 이동').click()
             product = page
             product.get_by_role('button',name='확인 항목 ▸').click()
-            product.get_by_text('미리보기 관리',exact=True).click()
+            product.get_by_role('button',name='관리',exact=True).click()
             panel = product.get_by_role('complementary',name='확인 항목')
             with product.expect_popup() as preview:
                 panel.get_by_role('link',name='새 화면에서 앱 열기').click()
@@ -64,22 +65,24 @@ with sync_playwright() as p:
             approval = panel.get_by_role('region',name='최종 승인',exact=True)
             confirmation = approval.get_by_role('checkbox')
             approve = approval.get_by_role('button',name='최종 승인',exact=True)
+            panel.get_by_text('확인 항목으로 돌아가기').click()
+            panel.get_by_text('확인 결과 보기').click()
+            expect(panel.get_by_role('button',name='미확인',exact=False)).to_have_count(3)
+            expect(panel.get_by_text('개선 요청',exact=True)).to_be_visible()
             expect(confirmation).to_be_disabled()
-            observations = panel.locator('.scenario-observation')
-            assert observations.count() == 3
-            for observation in observations.all():
-                result = observation.get_by_label('직접 확인 결과')
-                expect(result).to_be_enabled()
-                result.select_option('passed')
-                observation.get_by_label('메모',exact=False).fill('합성 검사에서 현재 미리보기 조작 결과를 확인했습니다.')
-                observation.get_by_role('button',name='확인 결과 저장').click()
+            panel.get_by_text('확인 항목으로 돌아가기').click()
+            for index in range(3):
+                observation = panel.locator('.scenario-observation')
+                expect(observation).to_have_count(1)
+                observation.get_by_role('button',name='예상대로 동작함').click()
                 expect(observation.get_by_text('저장됨 · 예상대로 동작함')).to_be_visible()
+                observation.get_by_label('메모',exact=False).fill('저장 전 변경')
+                observation.get_by_role('button',name='메모 저장').click()
+                expect(observation.get_by_text('저장됨 · 예상대로 동작함')).to_be_visible()
+                if index < 2:
+                    panel.get_by_text('다음 항목',exact=True).click()
+            panel.get_by_text('확인 결과 보기').click()
             expect(approve).to_be_disabled()
-            confirmation.check()
-            observations.first.get_by_label('메모',exact=False).fill('저장 전 변경')
-            expect(approve).to_be_disabled()
-            observations.first.get_by_role('button',name='확인 결과 저장').click()
-            expect(observations.first.get_by_text('저장됨 · 예상대로 동작함')).to_be_visible()
             confirmation.check()
             with product.expect_response(lambda response: response.url.endswith('/delivery/approval')
                                          and response.request.method == 'POST') as response:
