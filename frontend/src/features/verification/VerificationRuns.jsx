@@ -4,8 +4,9 @@ import { newRequestId } from '../../shared/request-id.js';
 
 const labels = { queued: '독립 검사 대기', running: '독립 검사 중', repair_queued: '자동 수정 대기', repairing: '코드 수정 중', passed: '자동 검사 통과 · 직접 확인 필요', held: '보류 · 확인 필요' };
 
-export default function VerificationRuns({ projectId, generation, available, disabled }) {
+export default function VerificationRuns({ projectId, generation, available, disabled, summaryOnly = false }) {
   const base = `/api/projects/${projectId}/generations/${generation.id}/verifications`;
+  const [loaded, setLoaded] = useState(false);
   const [record, setRecord] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -16,7 +17,7 @@ export default function VerificationRuns({ projectId, generation, available, dis
     try {
       const data = await api(base);
       const detail = data.verifications[0] ? await api(`${base}/${data.verifications[0].id}`) : null;
-      if (current === revision.current) { setRecord(detail); setError(''); }
+      if (current === revision.current) { setRecord(detail); setLoaded(true); setError(''); }
     } catch (failure) { if (current === revision.current) setError(failure.message); }
   }, [base]);
   useEffect(() => {
@@ -44,6 +45,15 @@ export default function VerificationRuns({ projectId, generation, available, dis
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (failure) { setError(failure.message); }
   }
+  if (summaryOnly) return <section aria-label="이전 생성본 검사">
+    <h3>이전 생성본 검사</h3>
+    {error ? <p role="alert">{error}</p> : record ? <>
+      <p>{labels[record.status]}</p>
+      {record.help && <p>{record.help}</p>}
+      {record.error && <p>{record.error}</p>}
+      <button className="secondary" onClick={download}>검사 기록 다운로드</button>
+    </> : <p>{loaded ? '등록된 검사 기록이 없습니다.' : '검사 기록을 확인하고 있습니다.'}</p>}
+  </section>;
   return <section aria-label="독립 검증">
     <h4>독립 검증과 자동 수정</h4>
     <p className="muted">승인된 정상·예외·권한 시나리오를 별도로 검사합니다. 실패하면 같은 검사로 재검증하며 동일 문제의 자동 수정은 최대 3회입니다.</p>

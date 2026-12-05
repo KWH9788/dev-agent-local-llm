@@ -71,6 +71,25 @@ export default function CodeGeneration({ projectId, document, available, disable
       available={available} disabled={disabled} onRevise={onRevise} onOpenGeneration={onPreview} workspace />
       : <p role="status">미리보기의 생성본을 확인하고 있습니다.</p>;
   }
+  const latest = rows[0];
+  if (latest?.status === 'failed') {
+    const previous = rows.find(row => row.status === 'completed');
+    return <section aria-label="최신 생성 결과">
+      <h2>최신 생성 실패</h2>
+      <p>승인 문서 v{document.version} · 생성본 {latest.id.slice(0, 8)}</p>
+      <p className="failure">{failureMessages[latest.error] ?? '코드 생성을 완료하지 못했습니다.'}</p>
+      {error && <p role="alert">{error}</p>}
+      {previous && available ? <>
+        <VerificationRuns key={previous.id} projectId={projectId} generation={previous} available={available}
+          disabled={disabled || pending || sending} summaryOnly />
+        <Delivery key={previous.id} projectId={projectId} generation={previous} available={available}
+          disabled={disabled || pending || sending} onRevise={onRevise} onOpenGeneration={onPreview}
+          launchLabel={`이전 버전 미리보기 열기 · 생성본 ${previous.id.slice(0, 8)}`}
+          onPreview={() => onPreview(previous.id)} />
+      </> : <p>이 승인 문서에서 열 수 있는 이전 생성본이 없습니다.</p>}
+      <button className="secondary" disabled={!available || disabled || pending || sending} onClick={start}>코드 생성 다시 요청</button>
+    </section>;
+  }
   return <div className="approval-action">
     <h3>코드 생성</h3>
     <p className="muted">승인 문서에 따라 Python 또는 Node 표준 라이브러리 환경으로 앱·테스트와 HTML·CSS·JS 화면을 생성합니다. 현재는 메모리 내 상태를 지원합니다.</p>
