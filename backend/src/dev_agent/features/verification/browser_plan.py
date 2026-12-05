@@ -365,7 +365,7 @@ def screenshot(value):
 
 
 def confirmed_mismatches(case, steps, result):
-    """Link a missing target to the blocked interaction in the same approved procedure."""
+    """Link an absent or disabled target to the blocked action in its approved procedure."""
     findings = []
     incomplete = set(result['incomplete_steps'])
     procedure = {index: entry['source_step'] for entry in case['coverage'] for index in entry['step_indices']}
@@ -373,8 +373,9 @@ def confirmed_mismatches(case, steps, result):
         check = steps[index - 1]
         response = result['responses'][index - 1]
         finding = {'step': index, 'check': check, **response}
-        if (check['op'] == 'expect' and check['property'] in ('present', 'visible')
-                and check['value'] is True and response['count'] == 0):
+        if check['op'] == 'expect' and check['value'] is True and (
+                (check['property'] in ('present', 'visible') and response['count'] == 0)
+                or (check['property'] == 'enabled' and response['count'] == 1 and response['actual'] is False)):
             skipped = ('expect', 'fill') if check['target'].get('value') == 'button' else ('expect',)
             following = next(((i, step) for i, step in enumerate(steps[index:], index + 1)
                               if step['op'] not in skipped), None)
@@ -384,7 +385,7 @@ def confirmed_mismatches(case, steps, result):
                         and procedure[index] == procedure.get(number)
                         and action['op'] in ('click', 'fill', 'press', 'select', 'check', 'uncheck')
                         and action['target'] == check['target'] and action.get('within') == check.get('within')
-                        and not check.get('has')):
+                        and not check.get('has') and (check['property'] != 'enabled' or action['op'] == 'click')):
                     finding['blocked_interaction'] = {'step': number, 'operation': action}
         findings.append(finding)
     return findings
