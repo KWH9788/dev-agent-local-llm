@@ -1218,6 +1218,27 @@ class BrowserPlanTests(unittest.TestCase):
         self.assertEqual(client.call_count, 2)
         self.assertEqual(client.call_args.args[1]['previous_proposal']['case'], missing)
 
+    def test_truncated_browser_response_retries_with_same_approval_and_schema(self):
+        answers = [answer for case in PLAN['cases'] for answer in (model_proposal(case), review(case))]
+        for stage, index in (('proposal', 0), ('review', 1)):
+            with self.subTest(stage=stage):
+                events = []
+                replies = [*answers[:index], model.ModelError('response_truncated'), *answers]
+                with patch.object(code_model, 'request_json', side_effect=replies) as client:
+                    self.assertEqual(browser_model.generate(document(), audit=events.append), PLAN)
+                failure, retry = client.call_args_list[index:index+2]
+                self.assertEqual(retry.args[1]['document'], failure.args[1]['document'])
+                self.assertEqual(retry.kwargs['schema'], client.call_args_list[0].kwargs['schema'])
+                self.assertIn('response_truncated', retry.args[0])
+                self.assertEqual(events[index]['stage'], stage+'_error')
+                self.assertEqual(events[index]['payload'], {'error':'response_truncated'})
+        for errors in (['response_truncated','response_truncated'], ['unavailable']):
+            with self.subTest(errors=errors), patch.object(code_model, 'request_json',
+                    side_effect=[model.ModelError(error) for error in errors]) as client:
+                with self.assertRaisesRegex(model.ModelError, '^'+errors[-1]+'$'):
+                    browser_model.generate(document())
+                self.assertEqual(client.call_count, len(errors))
+
     def test_public_data_plan_retries_a_proposal_without_request_observation(self):
         proposal=model_proposal(PLAN['cases'][0])
         transport={'method':'GET','path':'/public/tides','query':{'port':'code'},'requirement_ids':['REQ-001']}
@@ -1225,6 +1246,7 @@ class BrowserPlanTests(unittest.TestCase):
             with self.assertRaisesRegex(model.ModelError,'required_public_data'):
                 browser_model.generate(document(),public_data=transport)
         self.assertEqual(client.call_count,2)
+
         payload=client.call_args.args[1]
         self.assertEqual(payload['public_data_transport'],transport)
         self.assertIn('required_public_data',payload['previous_proposal']['error'])
@@ -1244,6 +1266,30 @@ class BrowserPlanTests(unittest.TestCase):
         for texts in ([],[' '],['731',' 731 ']):
             with self.subTest(texts=texts), self.assertRaisesRegex(ValueError,'distinct visible texts'):
                 browser_model.bind_required_public_data({**lookup,'required_public_data':{**fixture,'screen_text':texts}})
+
+    def test_public_data_schema_filters_operations_in_both_response_branches(self):
+        from dev_agent.features import official_docs
+
+        doc = document()
+        doc['content']['requirements'][0]['scenarios'] = [{
+            'kind':'normal','steps':['Select a region and click Read.', 'Reload the page.'],
+            'expected':'The observation and source are visible.'}]
+        transport = {'method':'GET','path':official_docs.OBSERVATIONS_PATH,
+                     'query':{'country':'code','year':'date','indicator':'code'},'requirement_ids':['REQ-001']}
+        with patch.object(code_model,'request_json',return_value={'error':'Inspect schema only'}) as client:
+            with self.assertRaisesRegex(model.ModelError, 'unsupported_browser_verification'):
+                browser_model.generate(doc,public_data=transport)
+        response, local, _ = client.call_args.kwargs['schema']['anyOf']
+        self.assertEqual(local['properties']['required_public_data'],{'type':'null'})
+        for branch in (response,local):
+            first, second = branch['properties']['procedures']['prefixItems']
+            for block, may_reload in ((first,False),(second,True)):
+                with self.subTest(branch=branch is local,may_reload=may_reload):
+                    props = block['properties']
+                    allowed = props['steps']['items']['discriminator']['mapping']
+                    self.assertNotIn('http',allowed)
+                    self.assertEqual('reload' in allowed,may_reload)
+                    self.assertNotIn('#/$defs/Http',json.dumps(props['observation']))
 
     def test_overlapping_public_lookups_check_the_same_result_across_release(self):
         self.assertTrue(browser_obligations.reversed_responses('두 번째 응답을 먼저 도착시킨다'))

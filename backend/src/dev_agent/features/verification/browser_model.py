@@ -354,11 +354,18 @@ screen_checkpoints의 초기 항목은 첫 클릭 전에 확인한다. 이후 �
 클릭을 추가하거나 시점을 건너뛰지 않는다.
 '''
 
+TRUNCATED_RESPONSE = """
+이 시나리오의 이전 응답은 response_truncated로 끝났다. 각 근거는 한 문장으로 작성하고 중복 조작·관측을
+제거한다. 서로 다른 시점의 필수 관측과 승인된 조건을 모두 유지한다. 스키마에 맞는 JSON 객체 하나만 출력한다.
+"""
+
+
 def generate(document,audit=None,ui_interface=None,allow_storage=False,public_data=None,interface=None):
     proposal_prompt=PROMPT+STORAGE if allow_storage else PROMPT
     review_prompt=REVIEW+STORAGE if allow_storage else REVIEW
     protocol=verification_plan.digest([proposal_prompt,review_prompt,INTERFACE,EDIT_CHECKPOINTS,
-                                       SUBMISSION_CHECKPOINT,RETAINED_EDIT_CHECKPOINT,REQUIRED_OBSERVATIONS,SCREEN_CHECKPOINTS]+
+                                       SUBMISSION_CHECKPOINT,RETAINED_EDIT_CHECKPOINT,REQUIRED_OBSERVATIONS,SCREEN_CHECKPOINTS,
+                                       TRUNCATED_RESPONSE]+
                                       ([STATIC_SCREEN] if interface=='browser-static' else [])+
                                       ([PUBLIC_DATA,PUBLIC_DATA_REVIEW,OVERLAP,OVERLAP_REVIEW] if public_data else []))
     def request(stage,prompt,payload,schema):
@@ -371,7 +378,13 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
             prompt+=PUBLIC_DATA if stage=='proposal' else PUBLIC_DATA_REVIEW
             if reversed_responses:
                 prompt+=OVERLAP if stage=='proposal' else OVERLAP_REVIEW
-        answer=code_model.request_json(prompt,payload,schema=schema)
+        try:
+            answer=code_model.request_json(prompt,payload,schema=schema)
+        except model.ModelError as error:
+            if audit and str(error)=='response_truncated':
+                audit({'stage':stage+'_error','scenario_id':payload['scenario_id'],'protocol_sha256':protocol,
+                       'elapsed_seconds':round(time.monotonic()-begin,3),'payload':{'error':str(error)}})
+            raise
         if audit:audit({'stage':stage,'scenario_id':payload['scenario_id'],'protocol_sha256':protocol,
             'elapsed_seconds':round(time.monotonic()-begin,3),'payload':answer})
         return answer
@@ -475,8 +488,10 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
             direct_http = scenario.get('http_checks') or re.search(
                 r'\b(?:API|HTTP|401|403|404)\b', ' '.join([*scenario['steps'],scenario['expected']]), re.I)
             screen_only = interface == 'browser-static' and not direct_http and not linked_lookup
+            screen_observation = screen_only or (
+                sample_observation and scenario['kind']!='permission' and not scenario.get('http_checks'))
             step_items = schema['properties']['steps']['items']
-            if screen_only:
+            if screen_observation:
                 step_items = copy.deepcopy(step_items)
                 step_items['oneOf'].remove({'$ref':'#/$defs/Http'})
                 del step_items['discriminator']['mapping']['http']
@@ -551,7 +566,7 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                       if allow_storage and (action := browser_obligations.storage_setup(text))}
             for i in range(1,len(scenario['steps'])+1):
                 actions = screen_actions.get(i)
-                default_observation=({'$ref':'#/$defs/Expect'} if actions or screen_only else
+                default_observation=({'$ref':'#/$defs/Expect'} if actions or screen_observation else
                                      {'anyOf':[{'$ref':'#/$defs/Expect'},{'$ref':'#/$defs/Http'}]})
                 observation=browser_obligations.final_observation_schema(approved_conditions,i,default_observation)
                 if len(collections)==1 and collections[0]['source_step']==i:
@@ -695,21 +710,6 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                             scenario['steps'][i-1]) in (None,kind)]
                         if slots:
                             variants[kind]={'source_step':{'type':'integer','enum':slots},'earlier':response,'latest':latest}
-                local_only=copy.deepcopy(focused)
-                local_only['required'].append('required_public_data')
-                local_only['properties']['required_public_data']={'type':'null'}
-                focus_variants.append(local_only)
-                for i in lookup_observation_slots:
-                    props=entries[i-1]['properties']
-                    props['observation']=({'type':'null'} if len(entries)==1 else
-                                          {'anyOf':[props['observation'],{'type':'null'}]})
-                if sample_observation and scenario['kind']!='permission' and not scenario.get('http_checks'):
-                    for entry in entries:
-                        steps_schema=entry['properties']['steps']
-                        items=copy.deepcopy(steps_schema['items'])
-                        items['oneOf'].remove({'$ref':'#/$defs/Http'})
-                        del items['discriminator']['mapping']['http']
-                        steps_schema['items']=items
                 for entry,approved_step in zip(entries,scenario['steps']):
                     if re.search(r'\b(?:reload|refresh)\w*\b|새로\s*고침|다시\s*(?:열|불러)',approved_step,re.IGNORECASE):
                         continue
@@ -718,6 +718,14 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                     items['oneOf'].remove({'$ref':'#/$defs/Reload'})
                     del items['discriminator']['mapping']['reload']
                     steps_schema['items']=items
+                local_only=copy.deepcopy(focused)
+                local_only['required'].append('required_public_data')
+                local_only['properties']['required_public_data']={'type':'null'}
+                focus_variants.append(local_only)
+                for i in lookup_observation_slots:
+                    props=entries[i-1]['properties']
+                    props['observation']=({'type':'null'} if len(entries)==1 else
+                                          {'anyOf':[props['observation'],{'type':'null'}]})
                 focused['required'].append('required_public_data')
                 response_schemas={kind:{'type':'object','additionalProperties':False,
                                         'required':list(fields),'properties':fields} for kind,fields in variants.items()}
@@ -744,6 +752,7 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                     if variant['properties']['property'].get('enum')!=['accessible_name']]}}
             output={'$defs':proposal_definitions,'anyOf':[*focus_variants,error_schema]}
             feedback=None
+            compact_retry=''
             for attempt in range(2):
                 payload={'document':focused_document,'scenario_id':identifier,
                     'scenario':scenario,'approved_procedures':approved_procedures,'approved_expected_conditions':approved_conditions,
@@ -763,10 +772,10 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                     instructions += STATIC_SCREEN
                 if any('screen_checkpoints' in condition for condition in approved_conditions):
                     instructions += SCREEN_CHECKPOINTS
-                answer=request('proposal',proposal_prompt+instructions,payload,output)
-                if set(answer)=={'error'} and isinstance(answer['error'],str):
-                    raise model.ModelError('unsupported_browser_verification: '+answer['error'][:2000])
                 try:
+                    answer=request('proposal',proposal_prompt+instructions+compact_retry,payload,output)
+                    if set(answer)=={'error'} and isinstance(answer['error'],str):
+                        raise model.ModelError('unsupported_browser_verification: '+answer['error'][:2000])
                     bound=answer
                     if linked_lookup:
                         if 'required_public_data' not in answer:
@@ -863,7 +872,7 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                         'scenario':scenario,'approved_procedures':approved_procedures,
                         'approved_expected_conditions':review_conditions or approved_conditions,'case':review_case(proposal)}
                     if control_names:review_payload['approved_control_names']=control_names
-                    review=request('review',review_prompt+(REQUIRED_OBSERVATIONS if review_conditions else ''),review_payload,
+                    review=request('review',review_prompt+(REQUIRED_OBSERVATIONS if review_conditions else '')+compact_retry,review_payload,
                         review_schema(proposal,scenario,outcome_schemas,review_conditions or approved_conditions))
                     if linked_lookup:
                         outcome=review.get('public_data_outcome')
@@ -879,6 +888,11 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                         browser_obligations.storage_readback(case, approved_conditions, query)
                         browser_plan.validate({'schema_version':6,'cases':[{**case,'id':scenario['requirement_id']+':1'}]},
                                               partial, allow_storage=allow_storage,public_data=public_data)
+                except model.ModelError as error:
+                    if attempt or str(error)!='response_truncated':
+                        raise
+                    compact_retry=TRUNCATED_RESPONSE
+                    continue
                 except ValueError as error:
                     if attempt==1:raise
                     feedback={'case':answer,'error':str(error)[:4000]}
