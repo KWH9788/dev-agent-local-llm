@@ -390,6 +390,17 @@ def confirmed_mismatches(case, steps, result):
     return findings
 
 
+def verified_checkpoints(steps, result):
+    """Keep recent successful screen observations before the first confirmed failure."""
+    first_failure = min(result['mismatch_steps'])
+    incomplete = set(result['incomplete_steps'])
+    checkpoints = []
+    for index, (step, response) in enumerate(zip(steps[:first_failure-1], result['responses']), 1):
+        if step['op']=='expect' and index not in incomplete and not response['error']:
+            checkpoints.append({'step':index,'check':step,'actual':response['actual']})
+    return checkpoints[-4:]
+
+
 def evaluate(plan,evidence):
     from dev_agent.features.verification import verification_plan
     if not isinstance(evidence,dict) or set(evidence)!={'cases'} or not isinstance(evidence['cases'],list) or len(evidence['cases'])!=len(plan['cases']):

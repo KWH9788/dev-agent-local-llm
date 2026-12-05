@@ -279,9 +279,11 @@ browser-static의 app.py는 시스템 제공 파일이므로 changes에서 제�
 BROWSER_REPAIR_PROMPT = """당신은 브라우저 앱의 수정 담당 코드 에이전트다. 승인 문서, 현재 구현 파일, 실행 증거를 자료로 사용한다.
 각 결함의 actual에는 고정 검사 순번 step, 기대 관측 check, 실제값 actual이 있다.
 reproduction의 조작을 순서대로 따라가고, 그 조작 뒤 잘못된 값을 내는 소스까지 추적한다.
+verified_checkpoints는 첫 불일치 전에 실행하여 통과한 화면 관측이다. step을 기준으로 조작과 대조하고,
+통과한 상태에서 처음 깨진 상태 사이의 조작을 찾아 해당 처리 경로를 점검한다.
 blocked_interaction은 같은 대상이 없어 완료되지 못한 조작이다. 승인된 컨트롤과 동작을 구현한다.
 입력의 이름은 브라우저가 읽는 실제 라벨과 비교한다. 접근성 이름의 문장부호도 정확히 맞춘다.
-조작 이후 다시 읽은 값이 이전 값이면, 저장이 바꾸는 상태와 후속 조작이 읽는 상태를 함께 확인한다.
+재진입이나 새로고침 뒤에만 실패하면 직전 변경 조작에서 화면과 영속 상태가 각각 어떻게 바뀌는지 확인한다.
 검사 표본을 상수로 넣지 않는다. 표시값과 다음 조작이 승인된 상태에서 읽히도록 실제 처리 경로를 수정한다.
 다른 결함 항목이 실행·빌드 실패를 기록하면 해당 로그와 승인 조건도 확인한다.
 승인 문서, 테스트의 의미, 현재 런타임·인터페이스·저장 방식과 실행 환경 제약을 유지한다.
@@ -298,7 +300,7 @@ browser-static의 app.py는 시스템이 제공한다. 수정할 수 없으면 {
 def browser_repair_report(report):
     if not report.get('confirmed_observations'):
         return report
-    context = {key: report[key] for key in ('scenario_id', 'expected', 'test_version',
+    context = {key: report[key] for key in ('scenario_id', 'expected', 'test_version', 'verified_checkpoints',
                'preview_request_id', 'preview_observation_step', 'public_data_transport') if key in report}
     return {**context, 'reproduction': report['reproduction_actions'], 'actual': report['confirmed_observations']}
 

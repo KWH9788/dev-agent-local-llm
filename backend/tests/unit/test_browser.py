@@ -36,15 +36,27 @@ class BrowserPlanTests(unittest.TestCase):
         defect = {'scenario_id':case['id'],'expected':'The applied value is 2.','test_version':'plan',
                   'reproduction':case['steps'],'actual':[{'actual':'0'}],
                   'confirmed_observations':findings,'reproduction_actions':actions,
+                  'verified_checkpoints':[{'step':1,'check':case['steps'][0],'actual':'0'}],
                   'preview_request_id':'preview','preview_observation_step':5}
         focused = code_model.browser_repair_report(defect)
         self.assertEqual(focused['actual'],findings)
         self.assertEqual(focused['reproduction'],actions)
+        self.assertEqual(focused['verified_checkpoints'],defect['verified_checkpoints'])
         self.assertEqual(focused['preview_observation_step'],5)
         self.assertEqual(focused['test_version'],'plan')
         self.assertEqual(defect['reproduction'],case['steps'])
         legacy = {'scenario_id':case['id'],'actual':[{'actual':'0'}]}
         self.assertEqual(code_model.browser_repair_report(legacy),legacy)
+
+    def test_repair_checkpoints_are_recent_successes_before_first_failure(self):
+        check = {'op':'expect','target':{'by':'text','value':'Panel ready'},'property':'visible','value':True}
+        steps = [check]*5+[{'op':'reload'}]+[check]*5
+        responses = [{'actual':True,'error':''} for step in steps]
+        responses[1] = {'actual':None,'error':'Target unreadable'}
+        responses[9] = {'actual':False,'error':'Observation timeout: visible'}
+        result = {'responses':responses,'mismatch_steps':[10],'incomplete_steps':[2,8]}
+        self.assertEqual(browser_plan.verified_checkpoints(steps,result),
+                         [{'step':i,'check':check,'actual':True} for i in (4,5,7,9)])
 
     def test_editor_readback_uses_committed_value_after_reopening(self):
         description = ('Initially, show "Summary". Click Edit to open the editor. '
