@@ -58,6 +58,11 @@ cases += [('python-3.12-stdlib', 'replacement-committed', set()),
           ('python-3.12-stdlib', 'replacement-appended', {'REQ-001:1'})]
 cases += [('python-3.12-stdlib', 'replacement-checkpoints', set()),
           ('python-3.12-stdlib', 'replacement-stale-prefill', {'REQ-001:1'})]
+cases += [('python-3.12-stdlib', 'visit-blank-rejected', set()),
+          ('python-3.12-stdlib', 'visit-blank-stored', {'REQ-001:1'}),
+          ('python-3.12-stdlib', 'visit-blank-silent', {'REQ-001:1'}),
+          ('python-3.12-stdlib', 'visit-public-created', set()),
+          ('python-3.12-stdlib', 'visit-public-hidden', {'REQ-001:1'})]
 cases += [('python-3.12-stdlib', 'editor-readback-current', set()),
           ('python-3.12-stdlib', 'editor-readback-stale', {'REQ-001:1'})]
 if os.environ.get('BROWSER_TEST_VARIANT'):
@@ -130,6 +135,12 @@ for index,(runtime,variant,expected_failures) in enumerate(cases):
         assert [r['mismatch_steps'] for r in results]==[[5,7],[],[2]]
     if variant=='exact-message-missing':
         assert results[1]['mismatch_steps'] == [4]
+    if variant.startswith('visit-blank-'):
+        message, count = results[0]['responses'][-2:]
+        assert message['actual'] is (variant != 'visit-blank-silent')
+        assert count['actual'] == (1 if variant == 'visit-blank-stored' else 0)
+    if variant.startswith('visit-public-'):
+        assert results[0]['responses'][-1]['actual'] is (variant == 'visit-public-created')
     if variant == 'accessible-name-mismatch':
         assert results[0]['mismatch_steps'] == [1]
         assert results[0]['responses'][0]['actual'] == 'Share: "alerts"'

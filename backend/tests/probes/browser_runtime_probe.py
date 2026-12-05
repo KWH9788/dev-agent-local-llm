@@ -14,6 +14,67 @@ from tests.fixtures.verification_fixture import NODE_FIXED,NODE_IMPLEMENTATION
 
 
 def manifest(runtime,variant):
+    public_visit = variant in ('visit-public-created', 'visit-public-hidden')
+    if public_visit or variant in ('visit-blank-rejected', 'visit-blank-stored', 'visit-blank-silent'):
+        doc = document()
+        description = ('Label the visit input Visitor. Provide an Add visit button. '
+                       'Each saved visit is visible with its own Check out button. '
+                       'Show "Enter a visitor name" for an empty submission.')
+        scenario = {'kind':'exception','steps':['Attempt to add a blank visit'],
+                    'expected':'Enter a visitor name is visible and no visit is saved.'}
+        if public_visit:
+            scenario.update(kind='permission',steps=['Open without credentials and add a visit'],
+                            expected='The visit is visible without entering credentials.')
+        doc['content']['requirements'][0].update(description=description,scenarios=[scenario])
+        source = files()
+        source['static/index.html'] = '''<!doctype html><main>
+<label>Visitor<input id="visitor"></label><button id="add">Add visit</button>
+<p role="alert" id="error"></p><ul id="visits"></ul>
+<script src="/static/js/main.js"></script></main>'''
+        script = '''const visits = JSON.parse(localStorage.getItem('visits') || '[]');
+const error = document.querySelector('#error');
+function render() {
+  document.querySelector('#visits').replaceChildren(...visits.map(name => {
+    const row = document.createElement('li');
+    const checkout = document.createElement('button');
+    checkout.textContent = 'Check out';
+    row.append(name, checkout);
+    return row;
+  }));
+}
+render();
+document.querySelector('#add').onclick = () => {
+  const name = document.querySelector('#visitor').value.trim();
+  if (!name) {
+    error.textContent = 'Enter a visitor name';
+    return;
+  }
+  visits.push(name);
+  localStorage.setItem('visits', JSON.stringify(visits));
+  render();
+};'''
+        if variant == 'visit-blank-stored':
+            script = script.replace('    return;\n', '')
+        if variant == 'visit-blank-silent':
+            script = script.replace("    error.textContent = 'Enter a visitor name';\n", '')
+        if variant == 'visit-public-hidden':
+            script = script.replace('  render();\n};', '};')
+        source['static/js/main.js'] = script
+        actions = browser_obligations.approved_screen_actions(description,scenario['steps'],[])
+        steps = [{'op':'fill','target':{'by':'label','value':'Visitor'},'value':'Alex Grey' if public_visit else ''},
+                 {'op':'click','target':browser_obligations.current_button('Add visit')}]
+        if public_visit:
+            assert browser_obligations.approved_public_creation(scenario,actions[1])
+            steps.extend(browser_obligations.public_creation_checks(steps))
+        else:
+            checkpoint = browser_obligations.approved_blank_submission(scenario,description,actions[1])
+            assert checkpoint
+            steps.extend(browser_obligations.blank_submission_checks(checkpoint))
+        candidate = {'id':'REQ-001:1','procedures':[{'source_step':1,'rationale':scenario['steps'][0],'steps':steps}]}
+        if public_visit:
+            candidate['access'] = 'public'
+        case = browser_model.compile_case(candidate,'REQ-001:1',scenario)
+        return bundle(doc,{'schema_version':6,'cases':[case]},source,browser_storage_fixture.STORAGE_IMPLEMENTATION)
     if variant in ('editor-readback-current', 'editor-readback-stale'):
         doc = document()
         requirement = doc['content']['requirements'][0]

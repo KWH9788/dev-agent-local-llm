@@ -227,7 +227,7 @@ class BrowserPlanTests(unittest.TestCase):
         self.assertEqual(delete[2:],[observe(delete[0]['target'],'count',0),observe(new,'count',0)])
         scenario = {'kind':'normal','steps':procedures,'expected':expected}
         conditions = browser_model.expected_conditions(scenario,description)
-        linked = browser_model.link_empty_record_evidence(conditions,blocks,4)
+        linked = browser_model.link_managed_evidence(conditions,blocks,{4})
         self.assertEqual(linked[-1]['required_observations'],[{'source_step':4,'step_index':3},
                                                              {'source_step':4,'step_index':4}])
         review = browser_model.review_schema({'procedures':blocks},scenario,approved_conditions=linked)
@@ -335,6 +335,69 @@ class BrowserPlanTests(unittest.TestCase):
             self.assertEqual(len(findings(scenario,approval,[{**row,'steps':wrong}],{},[],None)),1)
         self.assertEqual(findings({**scenario,'kind':'normal','expected':'There are two lists.'},
                                   approval,[{**row,'steps':[list_count]}],{},[],None),[])
+
+    def test_blank_submission_compiles_message_and_saved_item_count_after_submit(self):
+        scenario = {'kind':'exception','steps':['Leave Permit empty and click File permit'],
+                    'expected':'Provide a permit code is visible and no permit is saved.'}
+        description = ('Use the "File permit" button. Each saved permit is visible with its own Withdraw button. '
+                       'Show the visible message "Provide a permit code" for an empty submission.')
+        doc = document()
+        doc['content']['requirements'][0].update(description=description,scenarios=[scenario])
+        fill = {'op':'fill','target':{'by':'label','value':'Permit'},'value':''}
+        submit = {'op':'click','target':browser_obligations.current_button('File permit')}
+        message = {'op':'expect','target':{'by':'text','value':'Provide a permit code'},'property':'visible','value':True}
+        records = {'op':'expect','target':browser_obligations.current_button('Withdraw'),'property':'count','value':0}
+        proposed = {'id':'REQ-001:1','procedures':[{'source_step':1,'rationale':'Submit an empty permit',
+                                                  'steps':[fill,submit],'observation':None}]}
+        refs = [{'source_step':1,'step_index':step} for step in (3,4)]
+        condition = {'condition_index':1,'scope':'specific','status':'covered','reason':'Message and no permit',
+                     'observations':refs}
+        reviewed = {'procedures':[{'source_step':1,'status':'covered','checked_steps':[3,4],
+                                   'reason':'Both outcomes follow the submission'}], 'expected_conditions':[condition]}
+        partial = {**reviewed,'expected_conditions':[{**condition,'observations':refs[:1]}]}
+        with patch.object(code_model,'request_json',side_effect=[proposed,partial,proposed,reviewed]) as client:
+            result = browser_model.generate(doc)
+        self.assertEqual(result['cases'][0]['steps'],[fill,submit,message,records])
+        proposal_request, review_request, retry, _ = client.call_args_list
+        schema = proposal_request.kwargs['schema']['anyOf'][0]['properties']['procedures']['prefixItems'][0]['properties']
+        self.assertEqual(schema['observation'],{'type':'null'})
+        self.assertIs(schema['steps']['items'],False)
+        self.assertNotIn('between_actions',schema)
+        self.assertEqual(review_request.args[1]['approved_expected_conditions'][0]['required_observations'],refs)
+        self.assertEqual(retry.args[1]['previous_proposal']['findings'][0]['condition_index'],1)
+        approved = review_request.args[1]['approved_expected_conditions']
+        list_count = {**records,'target':{'by':'role','value':'list'}}
+        for steps in ([fill,records,submit,message], [fill,submit,message,list_count], [fill,submit,records]):
+            self.assertEqual(browser_model.observation_findings(approved,{'procedures':[{'steps':steps}]}),[1])
+        actions = browser_obligations.approved_screen_actions(description,scenario['steps'],[])
+        extra = {**scenario,'expected':scenario['expected']+' The form remains open.'}
+        self.assertNotIn('blank_submission_observation',browser_model.expected_conditions(extra,description,screen_actions=actions)[0])
+
+    def test_public_creation_requires_post_submit_display_of_the_same_sample(self):
+        scenario = {'kind':'permission','steps':['Open without credentials and create a parcel'],
+                    'expected':'The parcel is visible without entering credentials.'}
+        description = 'Label the parcel input Parcel code. Provide an Add parcel button.'
+        doc = document()
+        doc['content']['requirements'][0].update(description=description,scenarios=[scenario])
+        target = {'by':'input','value':'editable'}
+        fill = {'op':'fill','target':target,'value':'P-680'}
+        submit = {'op':'click','target':browser_obligations.current_button('Add parcel')}
+        shown = {'op':'expect','target':{'by':'text','value':'P-680'},'property':'visible','value':True}
+        proposed = {'id':'REQ-001:1','access':'public','procedures':[{'source_step':1,'rationale':'Add a parcel',
+            'steps':[fill,submit],'observation':None,'name_observations':[{'after_step':0,'target':target}]}]}
+        refs = [{'source_step':1,'step_index':4}]
+        reviewed = {'procedures':[{'source_step':1,'status':'covered','checked_steps':[1,4],
+                                   'reason':'Public add and its output'}], 'expected_conditions':[
+                       {'condition_index':1,'scope':'specific','status':'covered','reason':'The submitted parcel is shown',
+                        'observations':refs}]}
+        with patch.object(code_model,'request_json',side_effect=[proposed,reviewed]) as client:
+            case = browser_model.generate(doc)['cases'][0]
+        self.assertEqual(case['access'],'public')
+        self.assertEqual(case['steps'][1:],[fill,submit,shown])
+        approval = client.call_args_list[1].args[1]['approved_expected_conditions']
+        self.assertEqual(approval[0]['required_observations'],refs)
+        for steps in ([fill,shown,submit], [fill,submit,{**shown,'target':{'by':'text','value':'P-681'}}]):
+            self.assertEqual(browser_model.observation_findings(approval,{'procedures':[{'steps':steps}]}),[1])
 
     def test_empty_records_requires_same_item_marker_and_record_after_reload(self):
         scenario = {'steps':['Create an entry', 'Remove the entry and reload'],

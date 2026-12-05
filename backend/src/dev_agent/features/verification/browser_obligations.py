@@ -585,6 +585,72 @@ def record_buttons(description):
     return [label for label in labels if 0 < len(label) <= 500]
 
 
+def approved_blank_submission(scenario, description, actions):
+    """Recognize a complete empty submission with two explicit screen outcomes."""
+    buttons = record_buttons(description)
+    if (scenario.get('kind') != 'exception' or len(scenario['steps']) != 1 or not buttons
+            or [step['op'] for step in actions] != ['fill', 'click'] or actions[0].get('value') != ''):
+        return None
+    clauses = re.split(r'\s+and\s+', scenario['expected'].strip(), flags=re.I)
+    if len(clauses) != 2 or not re.fullmatch(r'no [\w-]+ is saved[.!]?', clauses[1], re.I):
+        return None
+    visible = explicit_visibility(clauses[0], scenario['steps'], description)
+    if (visible is None or visible['after_reload'] or visible['within_roles']
+            or actions[1]['name'] in buttons):
+        return None
+    return {'source_step': 1, 'submit': actions[1]['name'], 'message': visible['target_text'], 'record_button': buttons[0]}
+
+
+def blank_submission_checks(obligation):
+    return [
+        {'op': 'expect', 'target': {'by': 'text', 'value': obligation['message']}, 'property': 'visible', 'value': True},
+        {'op': 'expect', 'target': current_button(obligation['record_button']), 'property': 'count', 'value': 0},
+    ]
+
+
+def approved_public_creation(scenario, actions):
+    """Bind an explicitly public create operation to the displayed submitted value."""
+    if (scenario.get('kind') != 'permission' or len(scenario['steps']) != 1
+            or [step['op'] for step in actions] != ['fill', 'click'] or not actions[0].get('nonblank')):
+        return None
+    procedure = scenario['steps'][0].strip().rstrip('.!')
+    if not _PUBLIC_OPEN.match(procedure):
+        return None
+    create = re.fullmatch(r'(?:add|create) (?:a|an|one) ([\w-]+(?: [\w-]+){0,2})',
+                          _PUBLIC_OPEN.sub('', procedure), re.I)
+    if not create or not re.fullmatch(rf'The {re.escape(create[1])} is visible without entering credentials[.!]?',
+                                      scenario['expected'].strip(), re.I):
+        return None
+    return {'source_step': 1, 'submit': actions[1]['name']}
+
+
+def public_creation_checks(steps):
+    value = next(step['value'] for step in steps if step['op'] == 'fill')
+    return [{'op': 'expect', 'target': {'by': 'text', 'value': value}, 'property': 'visible', 'value': True}]
+
+
+def submission_references(obligation, procedures, references, *, blank):
+    source = obligation['source_step']
+    steps = procedures[source - 1]['steps']
+    actions = [index for index, step in enumerate(steps) if step['op'] != 'expect']
+    if (len(actions) != 2 or steps[actions[0]]['op'] != 'fill'
+            or not clicks_button(steps[actions[1]], obligation['submit'])):
+        return []
+    value = steps[actions[0]]['value']
+    if (value != '' if blank else not isinstance(value, str) or not value.strip()):
+        return []
+    checks = blank_submission_checks(obligation) if blank else public_creation_checks(steps)
+    after = {ref['step_index']: ref for ref in references
+             if ref['source_step'] == source and ref['step_index'] - 1 > actions[1]}
+    evidence = []
+    for check in checks:
+        ref = next((ref for index, ref in after.items() if steps[index - 1] == check), None)
+        if ref is None:
+            return []
+        evidence.append(ref)
+    return evidence
+
+
 def procedure_findings(scenario, description, procedures, approved_clicks, control_names, ui_interface):
     """Check action placement and distinguish record observations from layout."""
     markers = record_buttons(description)
@@ -915,7 +981,7 @@ def explicit_visibility(text, approved_steps, description):
     literal = match['subject'].strip(' \t"\'“”‘’')
     after_reload = bool(match['event'])
     sources = approved_steps if after_reload else [description]
-    prefix = r'(?<!\w)' if after_reload else r'\b(?:shows?|displays?)\s+["“\']?'
+    prefix = r'(?<!\w)' if after_reload else r'\b(?:shows?|displays?)\s+(?:the (?:visible )?message\s+)?["“\']?'
     if not 0 < len(literal) <= 500 or not any(
         re.search(rf'{prefix}{re.escape(literal)}(?!\w)', source, re.I) for source in sources
     ):
