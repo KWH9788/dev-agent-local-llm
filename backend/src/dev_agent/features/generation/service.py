@@ -96,7 +96,7 @@ def list_generations(project_id: int):
     with interview.connection() as db:
         interview.require_project(db, project_id)
         rows = db.execute("""SELECT id, project_id, document_id, document_version, model, status,
-            error, implementation, created_at, finished_at FROM code_generation WHERE project_id=%s ORDER BY created_at DESC""",
+            error, implementation, created_at, finished_at FROM code_generation WHERE project_id=%s ORDER BY created_at DESC, id DESC""",
             (project_id,)).fetchall()
         return {"generations": rows}
 

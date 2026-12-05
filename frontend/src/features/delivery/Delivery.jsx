@@ -21,7 +21,7 @@ const feedbackErrors = {
   repair_limit: '동일 문제의 자동 수정 3회를 사용했습니다.',
 };
 
-export default function Delivery({ projectId, generation, available, disabled, onRevise, onPreview, onOpenGeneration, workspace }) {
+export default function Delivery({ projectId, generation, available, disabled, onRevise, onPreview, onOpenGeneration, workspace, launchLabel = '미리보기 열기' }) {
   const base = `/api/projects/${projectId}/generations/${generation.id}/delivery`;
   const [state, setState] = useState(null);
   const [error, setError] = useState('');
@@ -86,7 +86,7 @@ export default function Delivery({ projectId, generation, available, disabled, o
     {onPreview && <div className="preview-launch">
       <button type="button" disabled={!state || !available || disabled || busy} onClick={async () => {
         if (preview || await act('/previews', { request_id: newRequestId() })) onPreview();
-      }}>{busy ? '미리보기 요청 중…' : '미리보기 열기'}</button>
+      }}>{busy ? '미리보기 요청 중…' : launchLabel}</button>
       {error && <p role="alert" className="failure">{error}</p>}
       {feedbackHistory}
     </div>}
