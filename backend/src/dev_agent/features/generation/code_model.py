@@ -286,7 +286,10 @@ blocked_interaction은 같은 대상이 없어 완료되지 못한 조작이다.
 다른 결함 항목이 실행·빌드 실패를 기록하면 해당 로그와 승인 조건도 확인한다.
 승인 문서, 테스트의 의미, 현재 런타임·인터페이스·저장 방식과 실행 환경 제약을 유지한다.
 공급된 공개 데이터 이외의 외부 연결이나 패키지를 추가하지 않는다. 파일을 삭제하지 않는다.
-변경할 경로만 {"changes":{"경로":["전체 소스의 각 줄"]}}로 응답한다. 들여쓰기와 빈 줄을 유지한다.
+files에 각 원본 소스의 1부터 시작하는 줄 번호가 붙어 있다. 먼저 잘못된 결과를 만드는 코드와 그 이유를 diagnosis에 짧게 적는다.
+국소 수정은 {"diagnosis":"원인","edits":[{"path":"경로","start_line":2,"end_line":2,"lines":["교체할 새 코드 줄"]}]}로 응답한다.
+start_line과 end_line은 둘 다 교체할 원본 줄을 포함한다. lines에는 줄 번호 없이 실제 변경된 줄과 들여쓰기를 작성한다.
+새 파일이나 파일 전체를 작성해야 한다면 줄 번호를 빼고 {"changes":{"경로":["전체 소스의 각 줄"]}}를 사용한다.
 browser-static의 app.py는 시스템이 제공한다. 수정할 수 없으면 {"error":"이유"}를 반환한다.
 마크다운 없이 JSON 객체 하나만 출력한다.
 """
@@ -300,6 +303,40 @@ def browser_repair_report(report):
     return {**context, 'reproduction': report['reproduction_actions'], 'actual': report['confirmed_observations']}
 
 
+def apply_source_edits(files, edits):
+    """Replace non-overlapping line ranges from the original source snapshot."""
+    if not isinstance(edits,list) or not 1<=len(edits)<=20:
+        raise ValueError('Invalid source edits')
+    by_path={}
+    for edit in edits:
+        if not isinstance(edit,dict) or set(edit)!={'path','start_line','end_line','lines'}:
+            raise ValueError('Invalid source edit')
+        path,first,last,lines=(edit[key] for key in ('path','start_line','end_line','lines'))
+        if (not isinstance(path,str) or path not in files or type(first) is not int or type(last) is not int
+                or not isinstance(lines,list) or not 1<=len(lines)<=250 or any(
+                    not isinstance(line,str) or len(line)>50000 or '\r' in line or '\n' in line for line in lines)):
+            raise ValueError('Invalid source line replacement')
+        by_path.setdefault(path,[]).append((first,last,lines))
+    changes={}
+    for path,ranges in by_path.items():
+        original=files[path].splitlines(keepends=True)
+        updated=original.copy()
+        boundary=len(original)+1
+        for first,last,lines in sorted(ranges,key=lambda item:item[0],reverse=True):
+            if not 1<=first<=last<boundary:
+                raise ValueError('Source edit is outside the original file or overlaps another edit')
+            before=original[first-1:last]
+            separator='\r\n' if before[0].endswith('\r\n') else '\n'
+            ending=before[-1][len(before[-1].rstrip('\r\n')):]
+            replacement=separator.join(lines)+ending
+            if replacement==''.join(before):
+                raise ValueError('Source edit does not change the original lines')
+            updated[first-1:last]=[replacement]
+            boundary=first
+        changes[path]=''.join(updated)
+    return changes
+
+
 def repair_artifact(document, files, implementation, defects):
     original=files
     if (implementation or {}).get('interface')=='browser-static':
@@ -311,16 +348,35 @@ def repair_artifact(document, files, implementation, defects):
         {'type':'object','properties':{'error':{'type':'string','minLength':1}},
          'required':['error'],'additionalProperties':False}]}
     focused = any(report.get('confirmed_observations') for report in defects)
+    model_files=files
+    if focused:
+        entry={'type':'object','properties':{
+            'path':{'type':'string','enum':sorted(files)},
+            'start_line':{'type':'integer','minimum':1},'end_line':{'type':'integer','minimum':1},
+            'lines':{**source,'maxItems':250}},
+            'required':['path','start_line','end_line','lines'],'additionalProperties':False}
+        schema['anyOf'].insert(0,{'type':'object','properties':{
+            'diagnosis':{'type':'string','minLength':1,'maxLength':1000},
+            'edits':{'type':'array','minItems':1,'maxItems':20,'items':entry}},
+            'required':['diagnosis','edits'],'additionalProperties':False})
+        model_files={path:'\n'.join(f'{number}\t{line}' for number,line in enumerate(content.splitlines(),1))
+                     for path,content in files.items()}
     answer=request_json(BROWSER_REPAIR_PROMPT if focused else REPAIR_PROMPT, {
-        "document": document, "files": files, "implementation": implementation,
+        "document": document, "files": model_files, "implementation": implementation,
         "defects": [browser_repair_report(report) for report in defects] if focused else defects},
         schema=schema)
     if 'error' in answer:
         return validate_artifact(answer)
     try:
-        if set(answer)!={'changes'} or not isinstance(answer['changes'],dict) or not 1<=len(answer['changes'])<=23:
-            raise ValueError('Invalid source changes')
-        changes={name:source_text(value) for name,value in answer['changes'].items()}
+        if focused and set(answer)=={'diagnosis','edits'}:
+            diagnosis=answer['diagnosis']
+            if not isinstance(diagnosis,str) or not diagnosis.strip() or len(diagnosis)>1000:
+                raise ValueError('Invalid source edit diagnosis')
+            changes=apply_source_edits(files,answer['edits'])
+        else:
+            if set(answer)!={'changes'} or not isinstance(answer['changes'],dict) or not 1<=len(answer['changes'])<=23:
+                raise ValueError('Invalid source changes')
+            changes={name:source_text(value) for name,value in answer['changes'].items()}
         if (implementation or {}).get('interface')=='browser-static' and 'app.py' in changes:
             raise ValueError('The static host is fixed by the runtime')
         result={**original,**changes}
