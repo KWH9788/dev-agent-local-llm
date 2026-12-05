@@ -17,15 +17,20 @@ with sync_playwright() as p:
     def open_preview_management():
         page.get_by_role('button',name='미리보기 열기',exact=True).click()
         expect(page.get_by_role('heading',name='웹앱 미리보기')).to_be_visible()
-        page.get_by_text('미리보기 관리·최종 승인',exact=True).click()
+        page.get_by_role('button',name='확인 항목 ▸').click()
+        page.get_by_text('미리보기 관리',exact=True).click()
 
     try:
         fixed=os.environ.get('FIXED_GENERATION')
         if fixed:
             open_product()
             page.get_by_role('button',name='수정본 미리보기로 이동').click()
-            with page.expect_popup() as preview:
-                page.locator('#delivery-'+fixed).get_by_role('link',name='새 화면에서 앱 열기').click()
+            product = page
+            product.get_by_role('button',name='확인 항목 ▸').click()
+            product.get_by_text('미리보기 관리',exact=True).click()
+            panel = product.get_by_role('complementary',name='확인 항목')
+            with product.expect_popup() as preview:
+                panel.get_by_role('link',name='새 화면에서 앱 열기').click()
             page=preview.value
             page.wait_for_load_state('load')
         else:
@@ -40,6 +45,50 @@ with sync_playwright() as p:
         page.get_by_role('button',name='Reset',exact=True).click()
         expect(page.get_by_label('Value',exact=True)).to_have_text('0')
         assert not errors,errors
+        if fixed:
+            bounds = panel.bounding_box()
+            corner = panel.get_by_role('button',name='왼쪽 모서리에서 패널 크기 조절',exact=False).bounding_box()
+            x, y = corner['x'] + corner['width']/2, corner['y'] + corner['height']/2
+            product.mouse.move(x, y)
+            product.mouse.down()
+            product.mouse.move(x - 48, y + 24, steps=6)
+            product.mouse.up()
+            resized = panel.bounding_box()
+            assert resized['width'] > bounds['width'] + 40
+            assert resized['height'] > bounds['height'] + 16
+            panel.get_by_role('button', name='접기', exact=True).click()
+            panel.get_by_role('button', name='확인 항목 ▸').click()
+            assert panel.bounding_box() == resized
+            expect(product.get_by_text('미리보기 관리·최종 승인',exact=True)).to_have_count(0)
+
+            approval = panel.get_by_role('region',name='최종 승인',exact=True)
+            confirmation = approval.get_by_role('checkbox')
+            approve = approval.get_by_role('button',name='최종 승인',exact=True)
+            expect(confirmation).to_be_disabled()
+            observations = panel.locator('.scenario-observation')
+            assert observations.count() == 3
+            for observation in observations.all():
+                result = observation.get_by_label('직접 확인 결과')
+                expect(result).to_be_enabled()
+                result.select_option('passed')
+                observation.get_by_label('메모',exact=False).fill('합성 검사에서 현재 미리보기 조작 결과를 확인했습니다.')
+                observation.get_by_role('button',name='확인 결과 저장').click()
+                expect(observation.get_by_text('저장됨 · 예상대로 동작함')).to_be_visible()
+            expect(approve).to_be_disabled()
+            confirmation.check()
+            observations.first.get_by_label('메모',exact=False).fill('저장 전 변경')
+            expect(approve).to_be_disabled()
+            observations.first.get_by_role('button',name='확인 결과 저장').click()
+            expect(observations.first.get_by_text('저장됨 · 예상대로 동작함')).to_be_visible()
+            confirmation.check()
+            with product.expect_response(lambda response: response.url.endswith('/delivery/approval')
+                                         and response.request.method == 'POST') as response:
+                approve.click()
+            assert response.value.ok, response.value.text()
+            saved = response.value.json()
+            assert saved['generation_id'] == fixed and len(saved['observations']) == 3
+            assert any(row['note'] == '저장 전 변경' for row in saved['observations'])
+            expect(approval.get_by_role('link',name='앱·실행 안내·검사 결과 ZIP 다운로드')).to_be_visible()
         if broken:
             open_product()
             open_preview_management()

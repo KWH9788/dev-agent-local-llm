@@ -71,8 +71,12 @@ try:
         time.sleep(1)
     else:raise AssertionError({'error':'Actual preview requests were not recorded',
         'previews':[{key:p.get(key) for key in ('status','requests','error')} for p in state['previews']]})
-    request(path+'/approval',{'request_id':str(uuid4()),'preview_id':identifier,'verification_id':record['id'],'confirmed':True,
-        'observations':[{'scenario_id':key,'passed':True,'note':'합성 통합 검사: 실제 미리보기 조작 후 최종 확인을 모형으로 제출'} for key in state['scenarios']]})
+    if fixture.get('feedback_submitted'):
+        assert state['approved'] and state['current_approval']['preview_id']==identifier
+        assert state['current_approval']['verification_id']==record['id']
+    else:
+        request(path+'/approval',{'request_id':str(uuid4()),'preview_id':identifier,'verification_id':record['id'],'confirmed':True,
+            'observations':[{'scenario_id':key,'passed':True,'note':'합성 통합 검사: 실제 미리보기 조작 후 최종 확인을 모형으로 제출'} for key in state['scenarios']]})
     with zipfile.ZipFile(io.BytesIO(request(path+'/bundle',raw=True))) as archive:
         manifest=json.loads(archive.read('manifest.json'));evidence=json.loads(archive.read('verification.json'))
         assert manifest['generation_id']==record['current_generation_id']
