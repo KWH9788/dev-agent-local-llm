@@ -19,10 +19,11 @@ extract=(docker run --rm -i --network none --read-only --cap-drop ALL --security
   --mount "type=bind,src=$artifact_module,dst=/artifacts.py,readonly"
   --entrypoint python "$python_image" /extract.py)
 runtime=$("${extract[@]}" --prepare < "$artifact")
+node_image='node:22-bookworm-slim@sha256:c3de60bf2f9dd0ac6370e6117950ff62d6e339527e7472301c9c78a017978392'
 case "$runtime" in
   python-3.12-stdlib) image=$python_image; executable=python; runner="$script_dir/check-generated.py"; target=/runner.py ;;
   node-22-stdlib)
-    image='node:22-bookworm-slim@sha256:c3de60bf2f9dd0ac6370e6117950ff62d6e339527e7472301c9c78a017978392'
+    image=$node_image
     executable=node; runner="$script_dir/check-generated.mjs"; target=/runner.mjs ;;
   *) echo 'Unsupported runtime' >&2; exit 2 ;;
 esac
@@ -34,15 +35,29 @@ trap cleanup EXIT
 : > "$output/test.log"
 begin=$SECONDS
 result=0
+restricted=(--network none --read-only --cap-drop ALL --security-opt no-new-privileges
+  --pids-limit 64 --memory 256m --memory-swap 256m --cpus 1 --user "$(id -u):$(id -g)"
+  --tmpfs /tmp:rw,nosuid,nodev,noexec,size=32m --mount "type=bind,src=$output,dst=/work,readonly" --workdir /work)
+if [[ -d "$output/static" && -n "$(find "$output/static" -name '*.js' -type f -print -quit)" ]]; then
+  docker image inspect "$node_image" >/dev/null 2>&1 || docker pull "$node_image"
+  printf '%s\n' build > "$output/stage.txt"
+  container=$(docker create "${restricted[@]}" \
+    --mount "type=bind,src=$script_dir/check-browser-syntax.mjs,dst=/check-browser-syntax.mjs,readonly" \
+    --entrypoint node "$node_image" --experimental-vm-modules /check-browser-syntax.mjs)
+  set +e
+  timeout 20s docker start -a "$container" 2>&1 | head -c 262144 >> "$output/test.log"
+  result=${PIPESTATUS[0]}
+  set -e
+  cleanup
+  container=
+fi
 for phase in build startup tests; do
+  (( result == 0 )) || break
   printf '%s\n' "$phase" > "$output/stage.txt"
   remaining=$((120 - SECONDS + begin))
   (( remaining > 0 )) || { result=124; break; }
-  container=$(docker create --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
-    --pids-limit 64 --memory 256m --memory-swap 256m --cpus 1 --user "$(id -u):$(id -g)" \
-    --tmpfs /tmp:rw,nosuid,nodev,noexec,size=32m -e PYTHONDONTWRITEBYTECODE=1 \
-    --mount "type=bind,src=$output,dst=/work,readonly" \
-    --mount "type=bind,src=$runner,dst=$target,readonly" --workdir /work \
+  container=$(docker create "${restricted[@]}" -e PYTHONDONTWRITEBYTECODE=1 \
+    --mount "type=bind,src=$runner,dst=$target,readonly" \
     --mount "type=bind,src=$artifact_module,dst=/artifacts.py,readonly" \
     --entrypoint "$executable" "$image" "$target" "$phase")
   set +e

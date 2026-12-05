@@ -12,6 +12,7 @@ from pydantic import ValidationError
 
 from dev_agent.features.generation import code_model
 from dev_agent.features.generation import service as generation
+from dev_agent.features.execution import execution_feedback
 from dev_agent.features.conversation import service as interview
 from dev_agent.models import model
 from dev_agent.features.requirements import service as requirements
@@ -179,6 +180,49 @@ class VerificationTests(unittest.TestCase):
         token, manifest = self.prepare()
         self.assertEqual(verification.finish(self.session_id, token, self.evidence(token, manifest, True))["status"], "held")
         self.denied(lambda: verification.claim(self.session_id))
+
+    def test_build_regression_cannot_open_a_new_budget_for_an_unresolved_repair(self):
+        self.reserve()
+        token, manifest = self.prepare()
+        self.assertEqual(verification.finish(self.session_id, token, self.evidence(token, manifest, True))["status"],
+                         "repair_queued")
+        for index in range(3):
+            repair_token = UUID(verification.claim(self.session_id)["token"])
+            files = {**FILES, "app.py": FILES["app.py"] + f"\n# broken version {index}\n"}
+            with patch.object(code_model, "repair_artifact", return_value=(files, IMPLEMENTATION)) as client:
+                verification.repair(self.session_id, repair_token)
+                self.assertEqual([issue["scenario_id"] for issue in client.call_args.args[3]],
+                                 ["REQ-001:2"] if index == 0 else ["execution"])
+            token, _ = self.prepare()
+            run = execution_feedback.begin(self.session_id, token)["execution"]
+            result = execution_feedback.finish(self.session_id, token, {
+                "run_id": run["id"], "stage": "build", "exit_code": 1, "log": "Synthetic build failure",
+            })
+            self.assertEqual(result["status"], "held" if index == 2 else "repair_queued")
+        detail = verification.detail(self.project, self.generation, self.session_id)
+        self.assertEqual(detail["error"], "repair_limit")
+        self.assertEqual([attempt["issue_counts"]["REQ-001:2"] for attempt in detail["repairs"]], [1, 2, 3])
+        self.denied(lambda: verification.claim(self.session_id))
+
+    def test_repair_rejects_files_already_failed_by_the_same_fixed_plan(self):
+        self.reserve()
+        token, manifest = self.prepare()
+        verification.finish(self.session_id, token, self.evidence(token, manifest, True))
+        repair_token = UUID(verification.claim(self.session_id)["token"])
+        changed = {**FILES, "app.py": FILES["app.py"] + "\n# different code\n"}
+        with patch.object(code_model, "repair_artifact", return_value=(changed, IMPLEMENTATION)):
+            verification.repair(self.session_id, repair_token)
+        token, manifest = self.prepare()
+        verification.finish(self.session_id, token, self.evidence(token, manifest, True))
+        repair_token = UUID(verification.claim(self.session_id)["token"])
+        with patch.object(code_model, "repair_artifact", return_value=(FILES, IMPLEMENTATION)):
+            with self.assertRaisesRegex(ValueError, "repair_repeated_failed_files"):
+                verification.repair(self.session_id, repair_token)
+        verification.hold(self.session_id, repair_token, "repair_repeated_failed_files")
+        detail = verification.detail(self.project, self.generation, self.session_id)
+        self.assertEqual(detail["error"], "repair_repeated_failed_files")
+        self.assertEqual(len(detail["attempts"]), 2)
+        self.assertEqual(len(detail["repairs"]), 2)
 
     def test_unexecuted_wrong_hash_previous_version_or_claim_cannot_pass(self):
         self.reserve()

@@ -23,9 +23,7 @@ def report(db, source, run):
         VALUES (%s,%s,%s) ON CONFLICT(document_id,scenario_id)
         DO UPDATE SET report=excluded.report,resolved=false''',
         (source['document_id'],ISSUE,Jsonb(value)))
-    exhausted = db.execute('SELECT attempts>=3 AS exhausted FROM verification_issue WHERE document_id=%s AND scenario_id=%s',
-                           (source['document_id'],ISSUE)).fetchone()['exhausted']
-    return value, exhausted
+    return value
 
 
 def queue_failure(db, run):
@@ -41,7 +39,8 @@ def queue_failure(db, run):
         return
     if db.execute('SELECT 1 FROM verification_session WHERE status=ANY(%s)',(list(verification.ACTIVE),)).fetchone():
         return
-    _,exhausted = report(db,source,run)
+    report(db,source,run)
+    exhausted = not verification.can_attempt_repair(verification.repair_budget(db,source,[ISSUE]))
     # Reuse valid immutable criteria; a technical failure never changes them.
     previous = verification.previous_plan(db,source)
     db.execute('''INSERT INTO verification_session(id,root_generation_id,current_generation_id,status,plan,plan_sha256,error,help)
@@ -90,15 +89,18 @@ def finish(session_id, token, data):
             db.execute("UPDATE verification_attempt SET status='held',log=%s,exit_code=%s,finished_at=now() WHERE id=%s",
                        (log,code,row['work_id']))
             return {'status':'held'}
-        defect,exhausted=report(db,source,run)
+        defect=report(db,source,run)
         # Preserve independently observed app defects before scheduling repair.
         observed=data.get('observations')
         if observed is not None:
             result = verification.finish_in_database(db,session_id,token,observed,execution_defect=defect)
             return {'status':result['status']}
         else:
+            exhausted = not verification.can_attempt_repair(verification.repair_budget(db,source,[ISSUE]))
             db.execute("UPDATE verification_attempt SET status='failed',log=%s,exit_code=%s,finished_at=now() WHERE id=%s",
                        (log,code,row['work_id']))
-            db.execute("UPDATE verification_session SET status=%s,error=%s WHERE id=%s",
-                       ('held' if exhausted else 'repair_queued','repair_limit' if exhausted else None,session_id))
+            db.execute("""UPDATE verification_session SET status=%s,error=%s,
+                help=CASE WHEN %s THEN '자동 수정 3회를 소진했습니다. 결함과 수정 기록을 검토하세요.' ELSE NULL END,
+                finished_at=CASE WHEN %s THEN now() ELSE NULL END WHERE id=%s""",
+                ('held' if exhausted else 'repair_queued','repair_limit' if exhausted else None,exhausted,exhausted,session_id))
         return {'status':'held' if exhausted else 'repair_queued'}
