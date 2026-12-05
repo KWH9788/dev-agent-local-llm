@@ -2,7 +2,7 @@
 
 ## Module Context
 
-고객 인터뷰·승인과 운영자의 실행 상태·검증 증거 확인 화면을 구현한다. 상태의 기준은 백엔드 기록이다.
+연구자가 사용하는 다섯 화면을 [PURPOSE-001](../docs/planning/project-purpose.md)에 따라 구성한다. 한 화면은 한 목적만 맡는다. 상태의 기준은 백엔드 기록이다.
 
 ## Tech Stack & Constraints
 

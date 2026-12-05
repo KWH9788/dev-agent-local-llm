@@ -21,4 +21,4 @@ python -m dev_agent.features.official_docs --cache original-cache.json verify-ha
 
 ## 미완료 및 열린 질문
 
-이번 수신 파일은 CLI 출력이다. 실제 생성 모델 입력에서의 자료 추출과 검색 유무별 생성 앱의 첫 실행 데이터 비교는 [공통 합류 조건](../../../planning/next-week-roadmap.md#남은-작업의-두-흐름-운영)에 따라 진행한다. DGX를 사용하지 않았다.
+이번 수신 파일은 CLI 출력이다. 실제 생성 모델 입력에서의 자료 추출과 검색 유무별 생성 앱의 첫 실행 데이터 비교는 [공통 합류 조건](https://github.com/KWH9788/dev-agent-local-llm/blob/e8538adf7256a56ba0ed07a0bdce4e2c8af7e843/docs/planning/next-week-roadmap.md#남은-작업의-두-흐름-운영)에 따라 진행한다. DGX를 사용하지 않았다.
