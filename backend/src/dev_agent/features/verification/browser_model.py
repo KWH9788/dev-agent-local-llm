@@ -322,6 +322,11 @@ approved_edit_checkpoints의 create, edit, reload, delete는 시스템이 관측
 해당 절차의 steps에는 조작만 쓰고 observation은 null로 제출한다. 이름 관측 필드가 있으면 작성한다.
 '''
 
+SUBMISSION_CHECKPOINT = '''
+blank_submission_observation 또는 public_creation_observation이 있는 절차의 steps에는 승인된 입력과 제출 조작만 쓰고
+observation은 null로 제출한다. 시스템이 제출의 결과를 관측한다. 이름 관측 필드가 있으면 작성한다.
+'''
+
 REQUIRED_OBSERVATIONS = '''
 required_observations는 시스템이 확인한 필수 관측 참조다. covered 판정 시 observations의 시작에
 같은 순서로 모두 인용하고, 같은 조건의 다른 결과에 필요한 참조도 뒤에 붙인다.
@@ -332,7 +337,8 @@ required_observations는 시스템이 확인한 필수 관측 참조다. covered
 def generate(document,audit=None,ui_interface=None,allow_storage=False,public_data=None):
     proposal_prompt=PROMPT+STORAGE if allow_storage else PROMPT
     review_prompt=REVIEW+STORAGE if allow_storage else REVIEW
-    protocol=verification_plan.digest([proposal_prompt,review_prompt,INTERFACE,EDIT_CHECKPOINTS,REQUIRED_OBSERVATIONS]+
+    protocol=verification_plan.digest([proposal_prompt,review_prompt,INTERFACE,EDIT_CHECKPOINTS,
+                                       SUBMISSION_CHECKPOINT,REQUIRED_OBSERVATIONS]+
                                       ([PUBLIC_DATA,PUBLIC_DATA_REVIEW,OVERLAP,OVERLAP_REVIEW] if public_data else []))
     def request(stage,prompt,payload,schema):
         begin=time.monotonic()
@@ -468,6 +474,13 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
             edit_checkpoints=browser_obligations.approved_edit_checkpoints(
                 description,scenario['expected'],screen_actions,editor_transitions)
             managed_observations={source for kind,source in (edit_checkpoints or {}).items() if kind!='buttons'}
+            blank_submission=next((row['blank_submission_observation'] for row in approved_conditions
+                                   if 'blank_submission_observation' in row), None)
+            public_creation=next((row['public_creation_observation'] for row in approved_conditions
+                                  if 'public_creation_observation' in row), None)
+            submission=blank_submission or public_creation
+            if submission:
+                managed_observations.add(submission['source_step'])
             control_names=browser_obligations.approved_control_names(description,scenario['steps'])
             browser_obligations.link_independent_input(screen_actions,control_names,ui_interface)
             # Public response fixtures rewrite the action sequence before observations are expanded.
@@ -579,7 +592,7 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                               'prefixItems':entries,'items':False}},'required':['id','procedures'],'additionalProperties':False}
             if scenario['kind']=='permission':
                 focused['required'].append('access')
-                focused['properties']['access']={'type':'string','enum':['public','restricted']}
+                focused['properties']['access']={'type':'string','enum':['public'] if public_creation else ['public','restricted']}
             focus_variants=[focused]
             outcome_schemas={}
             if linked_lookup:
@@ -684,7 +697,8 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                 if editor_transitions:payload['approved_editor_transitions']=editor_transitions
                 if edit_checkpoints:payload['approved_edit_checkpoints']=edit_checkpoints
                 if control_names:payload['approved_control_names']=control_names
-                answer=request('proposal',proposal_prompt+(EDIT_CHECKPOINTS if edit_checkpoints else ''),payload,output)
+                instructions=EDIT_CHECKPOINTS if edit_checkpoints else SUBMISSION_CHECKPOINT if submission else ''
+                answer=request('proposal',proposal_prompt+instructions,payload,output)
                 if set(answer)=={'error'} and isinstance(answer['error'],str):
                     raise model.ModelError('unsupported_browser_verification: '+answer['error'][:2000])
                 try:
@@ -720,6 +734,11 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                         creation_visible=bool(re.search(
                             r'\bthe original (?:name|title|value|label) (?:appears|is visible) after creation\b',
                             scenario['expected'],re.I)),checkpoints=edit_checkpoints)
+                    if submission:
+                        steps=proposal['procedures'][submission['source_step']-1]['steps']
+                        checks=(browser_obligations.blank_submission_checks(blank_submission) if blank_submission
+                                else browser_obligations.public_creation_checks(steps))
+                        steps.extend(checks)
                     for condition in approved_conditions:
                         if 'retained_display_observation' in condition:
                             browser_obligations.observe_retained_display(
@@ -758,9 +777,8 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                         scenario, description, proposal['procedures'], approved_clicks, control_names, ui_interface))
                     if findings:raise ReviewFindings(findings)
                     review_conditions=None
-                    if edit_checkpoints and 'delete' in edit_checkpoints:
-                        review_conditions=link_empty_record_evidence(approved_conditions,proposal['procedures'],
-                                                                    edit_checkpoints['delete'])
+                    if submission or edit_checkpoints and 'delete' in edit_checkpoints:
+                        review_conditions=link_managed_evidence(approved_conditions,proposal['procedures'],managed_observations)
                     review_payload={'document':focused_document,'scenario_id':identifier,
                         'scenario':scenario,'approved_procedures':approved_procedures,
                         'approved_expected_conditions':review_conditions or approved_conditions,'case':review_case(proposal)}
@@ -1048,6 +1066,13 @@ def expected_conditions(scenario,description='',ui_interface=None,screen_actions
     # Preserve approval text even when a direct negative observation can be derived.
     parts=[text.strip() for text in re.split(r'(?<=[.!?。！？;；])\s+|\n+',scenario['expected']) if text.strip()]
     if not 1<=len(parts)<=100:raise ValueError('Expected result exceeds the bounded review partition limit')
+    if len(parts)==1:
+        actions=(screen_actions or {}).get(1, [])
+        condition={'condition_index':1,'approved_text':parts[0],'scope':'specific'}
+        if blank := browser_obligations.approved_blank_submission(scenario,description,actions):
+            return [{**condition,'blank_submission_observation':blank}]
+        if creation := browser_obligations.approved_public_creation(scenario,actions):
+            return [{**condition,'public_creation_observation':creation}]
     conditions=[]
     for index, text in enumerate(parts, 1):
         condition={'condition_index':index,'approved_text':text}
@@ -1094,6 +1119,12 @@ def expected_conditions(scenario,description='',ui_interface=None,screen_actions
 
 
 def observes_condition(condition,procedures,references):
+    if 'blank_submission_observation' in condition:
+        return bool(browser_obligations.submission_references(
+            condition['blank_submission_observation'],procedures,references,blank=True))
+    if 'public_creation_observation' in condition:
+        return bool(browser_obligations.submission_references(
+            condition['public_creation_observation'],procedures,references,blank=False))
     if 'replacement_observations' in condition:
         return all(browser_obligations.has_observation(item,procedures,references)
                    for item in condition['replacement_observations'])
@@ -1128,14 +1159,19 @@ def observation_findings(conditions,proposal):
     return [row['condition_index'] for row in conditions if not observes_condition(row,procedures,references)]
 
 
-def link_empty_record_evidence(conditions,procedures,source):
-    references=[{'source_step':source,'step_index':i} for i,step in enumerate(procedures[source-1]['steps'],1)
-                if step['op']=='expect']
+def link_managed_evidence(conditions,procedures,managed_sources):
+    references=[{'source_step':source,'step_index':i}
+                for source,block in enumerate(procedures,1) if source in managed_sources
+                for i,step in enumerate(block['steps'],1) if step['op']=='expect']
     linked=[]
     for row in conditions:
-        obligation=row.get('empty_records_observation')
-        evidence=(browser_obligations.empty_record_references(obligation,procedures,references)
-                  if obligation and obligation['source_step']==source else [])
+        evidence=[]
+        if blank := row.get('blank_submission_observation'):
+            evidence=browser_obligations.submission_references(blank,procedures,references,blank=True)
+        elif creation := row.get('public_creation_observation'):
+            evidence=browser_obligations.submission_references(creation,procedures,references,blank=False)
+        elif obligation := row.get('empty_records_observation'):
+            evidence=browser_obligations.empty_record_references(obligation,procedures,references)
         linked.append({**row,'required_observations':evidence} if evidence else row)
     return linked
 
