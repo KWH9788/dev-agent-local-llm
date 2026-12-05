@@ -10,6 +10,9 @@ with sync_playwright() as p:
         page.goto(os.environ['PRODUCT_URL']+'/projects')
         page.get_by_role('article', name='Synthetic preview feedback').get_by_role(
             'button', name='이어서 채팅').click()
+        page.get_by_role('button', name='분석 결과 보기').click()
+        page.get_by_role('button', name='코드 생성·디버깅 상태 보기').click()
+        expect(page.get_by_role('heading', name='코드 생성·디버깅 상태', exact=True)).to_be_visible()
 
     try:
         fixed=os.environ.get('FIXED_GENERATION')
@@ -45,6 +48,7 @@ with sync_playwright() as p:
             editor=page.get_by_role('form',name='요구사항 문서 편집')
             expect(editor.get_by_text(change,exact=False)).to_be_visible()
             editor.get_by_role('button',name='편집 닫기').click()
+            page.get_by_role('button', name='코드 생성·디버깅 상태 보기').click()
             kind.select_option('defect')
             defect='Amount 2에서 Add를 누르면 Value가 0 그대로입니다.'
             note.fill(defect)

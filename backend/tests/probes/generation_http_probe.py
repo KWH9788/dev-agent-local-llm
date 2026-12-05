@@ -41,6 +41,10 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
+if sys.argv[2] == 'serve':
+    ThreadingHTTPServer(('127.0.0.1', 19092), Handler).serve_forever()
+    raise SystemExit
+
 project = next(item for item in request()['projects'] if item['title'] == 'HTTP 초안 보존 검증')
 path = f"/{project['id']}"
 if sys.argv[2] == 'write':

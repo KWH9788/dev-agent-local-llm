@@ -28,11 +28,19 @@ const failureMessages = {
   internal_error: '코드 생성 중 오류가 발생했습니다.',
 };
 
+export async function reserveGeneration(projectId, document) {
+  const key = `code-generation-${projectId}-${document.id}`;
+  const payload = readSaved(key, null) ?? { request_id: newRequestId(), document_id: document.id, version: document.version };
+  save(key, payload);
+  const generation = await api(`/api/projects/${projectId}/generations`, jsonRequest('POST', payload));
+  removeSaved(key);
+  return generation;
+}
+
 export default function CodeGeneration({ projectId, document, available, disabled, onRevise }) {
   const [rows, setRows] = useState([]);
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
-  const key = `code-generation-${projectId}-${document.id}`;
   const load = useCallback(async () => {
     try {
       const result = await api(`/api/projects/${projectId}/generations`);
@@ -42,11 +50,10 @@ export default function CodeGeneration({ projectId, document, available, disable
   useEffect(() => { load(); const timer = setInterval(load, 3000); return () => clearInterval(timer); }, [load]);
   const pending = rows.some(row => row.status === 'pending');
   async function start() {
-    const payload = readSaved(key, null) ?? { request_id: newRequestId(), document_id: document.id, version: document.version };
-    save(key, payload); setSending(true); setError('');
+    setSending(true); setError('');
     try {
-      await api(`/api/projects/${projectId}/generations`, jsonRequest('POST', payload));
-      removeSaved(key); await load();
+      await reserveGeneration(projectId, document);
+      await load();
     } catch (failure) { setError(failure.message); }
     finally { setSending(false); }
   }
@@ -67,7 +74,7 @@ export default function CodeGeneration({ projectId, document, available, disable
     </button>
     {error && <p className="failure" role="alert">{error}</p>}
     {rows.map(row => <div key={row.id}>
-      <p>문서 v{row.document_version} · {row.status === 'pending' ? '생성 중' : row.status === 'completed' ? '생성됨' : `생성 실패: ${failureMessages[row.error] ?? '오류를 확인하세요.'}`}</p>
+      <p>생성본 {row.id} · 문서 v{row.document_version} · {row.status === 'pending' ? '생성 중' : row.status === 'completed' ? '생성됨' : `생성 실패: ${failureMessages[row.error] ?? '오류를 확인하세요.'}`}</p>
       {row.status === 'completed' && <>
         <p>기술 선택 · {row.implementation?.runtime ?? '기존 Python 생성본'}</p>
         {row.implementation?.interface && <p>앱 형식 · {row.implementation.interface === 'http-api' ? 'HTTP API' : '웹 화면 (HTML·CSS·JS)'}</p>}
