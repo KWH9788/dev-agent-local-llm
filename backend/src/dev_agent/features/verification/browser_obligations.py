@@ -194,6 +194,146 @@ def explicitly_event_scoped(text):
     )
 
 
+def screen_checkpoints(text):
+    """Read an explicit sequence from the initial display through named clicks."""
+    parts = re.split(r'\s*(?:->|→)\s*', text.rstrip('.!。'))
+    if len(parts) < 2:
+        return []
+    initial = re.fullmatch(r'(?:초기|initially)[: ,]+\s*(.+)', parts[0], re.I)
+    if not initial:
+        return []
+    checkpoints = [{'text': initial[1].strip(' "\'“”')}]
+    for part in parts[1:]:
+        click = (re.fullmatch(r'(.+?)\s+(?:버튼\s+)?클릭\s+후[:,]?\s+(.+)', part, re.I)
+                 or re.fullmatch(r'after clicking (.+?),\s+(.+)', part, re.I))
+        if not click:
+            return []
+        checkpoints.append({'after_click': click[1].strip(' "\'“”'), 'text': click[2].strip(' "\'“”')})
+    return checkpoints if all(all(row.values()) for row in checkpoints) else []
+
+
+def checkpoint_controls(description, checkpoints):
+    """Tie explicit exclusive enablement to the displayed states in the sequence."""
+    states = {row['text'] for row in checkpoints}
+    for text in re.split(r'(?<=[.!?。])\s+|\n+', description):
+        rule = (re.fullmatch(r'(.+?) 버튼(?:은|는) (.+?) 상태일 때만 활성화된다[.。]?', text)
+                or re.fullmatch(r'(?:the )?(.+?) button is enabled only when (.+?) is displayed[.]?', text, re.I))
+        if not rule:
+            continue
+        name, state = (value.strip(' "\'“”') for value in rule.groups())
+        if name and state in states and len(states) > 1:
+            yield text, [{**row, 'control': name, 'enabled': row['text'] == state} for row in checkpoints]
+
+
+def approved_state_setup(scenario, related):
+    """Find an unambiguous approved click sequence for an exception's starting state."""
+    if scenario['kind'] != 'exception' or len(scenario['steps']) < 2:
+        return None
+    step = scenario['steps'][0].strip().rstrip('.。')
+    start = (re.fullmatch(r'화면이 (.+?) 상태일 때', step)
+             or re.fullmatch(r'when (.+?) is (?:visible|displayed)', step, re.I))
+    if not start:
+        return None
+    state = start[1].strip(' "\'“”')
+    paths = set()
+    for normal in related:
+        if normal['kind'] != 'normal':
+            continue
+        for sentence in re.split(r'(?<=[.!?。])\s+|\n+', normal['expected']):
+            clicks = []
+            for row in screen_checkpoints(sentence):
+                if 'after_click' in row:
+                    clicks.append(row['after_click'])
+                if row['text'] == state:
+                    paths.add(tuple(clicks))
+                    break
+    if len(paths) == 1 and (clicks := next(iter(paths))):
+        return state, [{'op': 'click', 'name': name} for name in clicks]
+    return None
+
+
+def state_setup_observations(scenario, state, final_click):
+    """Anchor a compound outcome with a literal message and unchanged display."""
+    text = scenario['expected'].strip().rstrip('.。')
+    pattern = (rf'(.+?) 안내 메시지 표시 및 {re.escape(state)} 상태 유지'
+               rf'|({_NAME_LITERAL}) is displayed and {re.escape(state)} remains visible')
+    match = re.fullmatch(pattern, text, re.I)
+    if not match:
+        return []
+    message = (match[1] or match[2]).strip(' "\'“”')
+    return [screen_text_observation(value, len(scenario['steps']), final_click) for value in (message, state)]
+
+
+def screen_text_observation(text, source, button):
+    return {'source_step': source, 'target_text': text, 'property': 'visible', 'value': True,
+            'within_roles': [], 'after_reload': False, 'previous_visibility_steps': [], 'after_button': button}
+
+
+def public_transition_outcome(scenario, actions, related):
+    """Use the display from a matching approved transition for a public click."""
+    if scenario['kind'] != 'permission' or len(actions) != 1 or actions[0]['op'] != 'click':
+        return None
+    text = scenario['expected'].strip().rstrip('.。')
+    result = (re.fullmatch(r'(.+?) 상태로 변경(?:됨|된다)', text)
+              or re.fullmatch(r'(?:the )?(?:display|screen) changes to (.+)', text, re.I))
+    if not result:
+        return None
+    state = result[1].strip(' "\'“”')
+    control = actions[0]['name']
+    for normal in related:
+        if normal['kind'] != 'normal':
+            continue
+        for sentence in re.split(r'(?<=[.!?。])\s+|\n+', normal['expected']):
+            if {'text': state, 'after_click': control} in screen_checkpoints(sentence):
+                return screen_text_observation(state, len(scenario['steps']), control)
+    return None
+
+
+def screen_checkpoint_references(checkpoints, procedures, references):
+    interval = 0
+    observed = {}
+    cited = {(ref['source_step'], ref['step_index']) for ref in references}
+    for block in procedures:
+        for index, step in enumerate(block['steps'], 1):
+            if step['op'] != 'expect':
+                interval += 1
+                if interval >= len(checkpoints) or not clicks_button(step, checkpoints[interval]['after_click']):
+                    return []
+            elif (block['source_step'], index) in cited:
+                row = checkpoints[interval]
+                target = step['target']
+                if 'control' in row:
+                    matches = (step['property'] == 'enabled' and step['value'] is row['enabled']
+                               and all(target.get(key) == value
+                                       for key, value in current_button(row['control']).items()))
+                else:
+                    matches = ((step['property'] == 'text' and step.get('value', target.get('value')) == row['text'])
+                               or (step['property'] == 'visible' and step['value'] is True
+                                   and target == {'by': 'text', 'value': row['text']}))
+                if matches:
+                    observed[interval] = {'source_step': block['source_step'], 'step_index': index}
+    return list(observed.values()) if len(observed) == len(checkpoints) else []
+
+
+def add_checkpoint_controls(conditions, procedures):
+    references = [{'source_step': block['source_step'], 'step_index': index}
+                  for block in procedures for index, step in enumerate(block['steps'], 1) if step['op'] == 'expect']
+    insertions = {}
+    for condition in conditions:
+        checkpoints = condition.get('screen_checkpoints', [])
+        if not checkpoints or 'control' not in checkpoints[0]:
+            continue
+        states = [{key: value for key, value in row.items() if key in ('text', 'after_click')} for row in checkpoints]
+        positions = screen_checkpoint_references(states, procedures, references)
+        for row, position in zip(checkpoints, positions):
+            key = (position['source_step'] - 1, position['step_index'])
+            insertions.setdefault(key, []).append({
+                'op': 'expect', 'target': current_button(row['control']), 'property': 'enabled', 'value': row['enabled'],
+            })
+    for (source, index), observations in sorted(insertions.items(), reverse=True):
+        procedures[source]['steps'][index:index] = observations
+
+
 def explicitly_empty_lookup(approved_steps):
     return len(approved_steps)==1 and bool(_EXPLICIT_EMPTY_LOOKUP.search(approved_steps[0]))
 
@@ -347,7 +487,8 @@ def approved_button_names(description, initial_names):
 
 
 def explicit_button(text, names):
-    match = _BUTTON_PROCEDURE.fullmatch(text) or _CLICK_PROCEDURE.fullmatch(text)
+    match = (_BUTTON_PROCEDURE.fullmatch(text) or _CLICK_PROCEDURE.fullmatch(text)
+             or re.fullmatch(r'(?P<label>.+?) 버튼 클릭[.。]?', text))
     if match:
         label = match['label'].strip(' "\'“”‘’')
         if label in names:

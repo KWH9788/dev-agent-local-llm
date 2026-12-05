@@ -193,6 +193,9 @@ expect/http 순번이다. 각 조건의 대상·값·시점이 확인돼야 cove
 specific이다. 새로고침 후 상태를 확인하는 조건도 그 시점의 관측이다. throughout를 선택할 때
 같은 상태가 처음부터 모든 조작 뒤에도 유지되어야 한다는 근거를 승인 원문에서 설명한다.
 approved_expected_conditions의 scope가 specific이면 원문이 각 관측 시점을 명시한 것이다.
+screen_checkpoints의 각 항목은 초기 화면 또는 지정 버튼 클릭 직후부터 다음 조작 전까지의 관측이다.
+상태 조건은 정확한 표시 text 또는 그 문구의 visible을, control 조건은 지정 버튼의 enabled 값을 인용한다.
+시점마다 하나씩 해당 expect를 인용한다. 화면 상태 변화와 버튼 활성 변화 모두 specific이다.
 항목이 남지 않아야 하는 조건은 컬렉션 또는 승인상 저장 항목을 식별하는 실제 표지의 관측을 인용한다.
 다른 조작의 오류 메시지나 빈 입력 안내로 대신하면 missing이다.
 throughout의 observations는 지속돼야 할 expect 템플릿을 인용한다. 같은 target/property/value의
@@ -345,12 +348,17 @@ STATIC_SCREEN = '''
 조작은 현재 브라우저에서 실행하고 각 절차의 마지막 관측은 화면 expect로 작성한다.
 '''
 
+SCREEN_CHECKPOINTS = '''
+screen_checkpoints의 초기 항목은 첫 클릭 전에 확인한다. 이후 각 클릭 직후부터 다음 클릭 전에
+표시 text 또는 정확한 문구의 visible을 검사한다. 시스템이 상태 관측에 연결된 control의 enabled 검사를 추가한다.
+클릭을 추가하거나 시점을 건너뛰지 않는다.
+'''
 
 def generate(document,audit=None,ui_interface=None,allow_storage=False,public_data=None,interface=None):
     proposal_prompt=PROMPT+STORAGE if allow_storage else PROMPT
     review_prompt=REVIEW+STORAGE if allow_storage else REVIEW
     protocol=verification_plan.digest([proposal_prompt,review_prompt,INTERFACE,EDIT_CHECKPOINTS,
-                                       SUBMISSION_CHECKPOINT,RETAINED_EDIT_CHECKPOINT,REQUIRED_OBSERVATIONS]+
+                                       SUBMISSION_CHECKPOINT,RETAINED_EDIT_CHECKPOINT,REQUIRED_OBSERVATIONS,SCREEN_CHECKPOINTS]+
                                       ([STATIC_SCREEN] if interface=='browser-static' else [])+
                                       ([PUBLIC_DATA,PUBLIC_DATA_REVIEW,OVERLAP,OVERLAP_REVIEW] if public_data else []))
     def request(stage,prompt,payload,schema):
@@ -475,6 +483,28 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
             screen_actions = ({} if direct_http or linked_lookup else
                               browser_obligations.approved_screen_actions(description,scenario['steps'],initial_names))
             approved_conditions=expected_conditions(scenario,description,ui_interface,screen_actions)
+            final_source = len(scenario['steps'])
+            final_actions = screen_actions.get(final_source, [])
+            public_transition = (browser_obligations.public_transition_outcome(
+                scenario, final_actions, requirement['scenarios']) if screen_only else None)
+            if public_transition and len(approved_conditions) == 1:
+                approved_conditions[0].update(scope='specific', checkpoint_observations=[public_transition])
+            else:
+                public_transition = None
+            setup = (browser_obligations.approved_state_setup(scenario, requirement['scenarios'])
+                     if screen_only else None)
+            outcomes = []
+            if setup:
+                state, actions = setup
+                screen_actions[1] = actions
+                setup_check = browser_obligations.screen_text_observation(state, 1, actions[-1]['name'])
+                if final_actions and final_actions[-1]['op'] == 'click' and len(approved_conditions) == 1:
+                    outcomes = browser_obligations.state_setup_observations(scenario, state, final_actions[-1]['name'])
+                    if outcomes:
+                        approved_conditions[0].update(scope='specific', checkpoint_observations=outcomes)
+                approved_conditions.append({'condition_index':len(approved_conditions)+1,
+                                            'approved_text':scenario['steps'][0], 'scope':'specific',
+                                            'checkpoint_observations':[setup_check]})
             approved_clicks.update({source:actions[0]['name'] for source,actions in screen_actions.items()
                                     if actions[0]['op']=='click'})
             public_button=browser_obligations.approved_public_button(scenario,initial_names)
@@ -538,7 +568,8 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                 visible = [browser_obligations.text_observation_schema(row['visible_observation'])
                            for row in approved_conditions if row.get('visible_observation', {}).get('source_step') == i]
                 visible.extend(browser_obligations.text_observation_schema(item)
-                               for row in approved_conditions for item in row.get('replacement_observations', [])
+                               for row in approved_conditions
+                               for item in row.get('replacement_observations', []) + row.get('checkpoint_observations', [])
                                if item['source_step'] == i)
                 if visible and observation is default_observation:
                     observation = visible.pop(0)
@@ -566,6 +597,8 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                             entry['required'].append('before_click')
                     if actions or readback and i==len(scenario['steps']):
                         entry['properties']['steps']['items']=expect
+                    if public_transition and i == final_source:
+                        entry['properties']['steps'].update(maxItems=len(sequence), items=False)
                     if i in managed_observations:
                         entry['properties']['observation']={'type':'null'}
                         entry['properties']['steps'].update(maxItems=len(sequence),items=False)
@@ -728,6 +761,8 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                     instructions=RETAINED_EDIT_CHECKPOINT
                 if screen_only:
                     instructions += STATIC_SCREEN
+                if any('screen_checkpoints' in condition for condition in approved_conditions):
+                    instructions += SCREEN_CHECKPOINTS
                 answer=request('proposal',proposal_prompt+instructions,payload,output)
                 if set(answer)=={'error'} and isinstance(answer['error'],str):
                     raise model.ModelError('unsupported_browser_verification: '+answer['error'][:2000])
@@ -746,9 +781,19 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                                                  screen_actions,managed_observations)
                     findings = browser_obligations.screen_action_findings(screen_actions,proposal['procedures'])
                     if findings:raise ReviewFindings(findings)
+                    if public_transition:
+                        steps = proposal['procedures'][-1]['steps']
+                        if len(steps) < 2 or steps[-2]['op'] != 'click':
+                            raise ValueError('Observe the approved public transition directly after its click.')
                     browser_obligations.align_editable_observations(
                         control_names, proposal['procedures'], description, ui_interface, approved_clicks.get(1))
                     browser_obligations.require_initial_display(initial_display,proposal['procedures'])
+                    browser_obligations.add_checkpoint_controls(approved_conditions, proposal['procedures'])
+                    if outcomes:
+                        steps = proposal['procedures'][-1]['steps']
+                        index = next(i for i in reversed(range(len(steps))) if steps[i]['op'] != 'expect')
+                        click = steps[index]
+                        steps.insert(index, {**click, 'op':'expect', 'property':'enabled', 'value':True})
                     browser_obligations.observe_editor_readback(
                         description, scenario, proposal['procedures'], readback)
                     for prefill in prefills:
@@ -811,14 +856,15 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                         scenario, description, proposal['procedures'], approved_clicks, control_names, ui_interface))
                     if findings:raise ReviewFindings(findings)
                     review_conditions=None
-                    if submission or retained_edit or edit_checkpoints and 'delete' in edit_checkpoints:
+                    if (submission or retained_edit or edit_checkpoints and 'delete' in edit_checkpoints
+                            or any('screen_checkpoints' in row or 'checkpoint_observations' in row for row in approved_conditions)):
                         review_conditions=link_managed_evidence(approved_conditions,proposal['procedures'],managed_observations)
                     review_payload={'document':focused_document,'scenario_id':identifier,
                         'scenario':scenario,'approved_procedures':approved_procedures,
                         'approved_expected_conditions':review_conditions or approved_conditions,'case':review_case(proposal)}
                     if control_names:review_payload['approved_control_names']=control_names
                     review=request('review',review_prompt+(REQUIRED_OBSERVATIONS if review_conditions else ''),review_payload,
-                        review_schema(proposal,scenario,outcome_schemas,review_conditions))
+                        review_schema(proposal,scenario,outcome_schemas,review_conditions or approved_conditions))
                     if linked_lookup:
                         outcome=review.get('public_data_outcome')
                         if not isinstance(outcome,str) or outcome not in outcome_schemas:
@@ -1113,6 +1159,8 @@ def expected_conditions(scenario,description='',ui_interface=None,screen_actions
     conditions=[]
     for index, text in enumerate(parts, 1):
         condition={'condition_index':index,'approved_text':text}
+        if checkpoints := browser_obligations.screen_checkpoints(text):
+            condition.update(scope='specific', screen_checkpoints=checkpoints)
         if browser_obligations.explicitly_event_scoped(text):
             condition['scope']='specific'
         collection = browser_obligations.empty_collection(text,scenario['steps'],description)
@@ -1153,10 +1201,20 @@ def expected_conditions(scenario,description='',ui_interface=None,screen_actions
             condition['scope']='specific'
             condition['retained_display_observation'] = retained
         conditions.append(condition)
+    for condition in list(conditions):
+        if 'screen_checkpoints' in condition:
+            for text, checkpoints in browser_obligations.checkpoint_controls(description, condition['screen_checkpoints']):
+                conditions.append({'condition_index':len(conditions)+1,'approved_text':text,
+                                   'scope':'specific','screen_checkpoints':checkpoints})
     return conditions
 
 
 def observes_condition(condition,procedures,references):
+    if 'screen_checkpoints' in condition:
+        return bool(browser_obligations.screen_checkpoint_references(condition['screen_checkpoints'],procedures,references))
+    if 'checkpoint_observations' in condition:
+        return all(browser_obligations.has_observation(item, procedures, references)
+                   for item in condition['checkpoint_observations'])
     if 'retained_edit_observation' in condition:
         return bool(browser_obligations.retained_edit_references(condition['retained_edit_observation'],procedures,references))
     if 'blank_submission_observation' in condition:
@@ -1206,7 +1264,17 @@ def link_managed_evidence(conditions,procedures,managed_sources):
     linked=[]
     for row in conditions:
         evidence=[]
-        if blank := row.get('blank_submission_observation'):
+        if 'screen_checkpoints' in row or 'checkpoint_observations' in row:
+            all_expectations = [{'source_step': block['source_step'], 'step_index': i}
+                                for block in procedures for i, step in enumerate(block['steps'], 1)
+                                if step['op'] == 'expect']
+            if checkpoints := row.get('screen_checkpoints'):
+                evidence = browser_obligations.screen_checkpoint_references(checkpoints, procedures, all_expectations)
+            else:
+                evidence = [next(ref for ref in all_expectations
+                                 if browser_obligations.has_observation(item, procedures, [ref]))
+                            for item in row['checkpoint_observations']]
+        elif blank := row.get('blank_submission_observation'):
             evidence=browser_obligations.submission_references(blank,procedures,references,blank=True)
         elif creation := row.get('public_creation_observation'):
             evidence=browser_obligations.submission_references(creation,procedures,references,blank=False)

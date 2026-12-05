@@ -98,6 +98,11 @@ class BrowserPlanTests(unittest.TestCase):
         actual, = browser_plan.confirmed_mismatches(case,[check,fill,click],evidence)
         self.assertIs(actual['actual'],False)
         self.assertEqual(actual['blocked_interaction'],{'step':3,'operation':click})
+        disabled_check = {**check, 'property':'enabled'}
+        disabled_evidence = {**evidence, 'incomplete_steps':[2],
+                             'responses':[{'count':1,'actual':False},{'count':1,'actual':None}]}
+        actual, = browser_plan.confirmed_mismatches(case,[disabled_check,click],disabled_evidence)
+        self.assertEqual(actual['blocked_interaction'],{'step':2,'operation':click})
         unrelated = {**click,'target':browser_obligations.current_button('Discard')}
         different_procedure = {'coverage':[{'source_step':1,'step_indices':[1,2]},
                                            {'source_step':2,'step_indices':[3]}]}
@@ -735,6 +740,50 @@ class BrowserPlanTests(unittest.TestCase):
             scenario['expected'] = expected
             fields = browser_model.review_schema(candidate,scenario)['properties']['expected_conditions']['prefixItems']
             self.assertEqual(fields[0]['properties']['scope']['enum'],['specific','throughout'])
+
+    def test_screen_checkpoints_require_state_and_control_observations_before_the_next_action(self):
+        scenario = {'kind': 'normal', 'steps': ['Open the setup screen', 'Click Next', 'Click Back'],
+                    'expected': 'Initially Choose a file → after clicking Next, Preview ready → after clicking Back, Choose a file'}
+        conditions = browser_model.expected_conditions(
+            scenario, 'The "Export" button is enabled only when "Preview ready" is displayed.')
+        self.assertEqual([condition['scope'] for condition in conditions], ['specific', 'specific'])
+
+        def expect_state(text):
+            return {'op': 'expect', 'target': {'by': 'text', 'value': text}, 'property': 'visible', 'value': True}
+
+        def button(name):
+            return {'by': 'role', 'value': 'button', 'name': name}
+
+        def expect_export(enabled):
+            return {'op': 'expect', 'target': button('Export'), 'property': 'enabled', 'value': enabled}
+
+        steps = [[expect_state('Choose a file')],
+                 [{'op': 'click', 'target': button('Next')}, expect_state('Preview ready')],
+                 [{'op': 'click', 'target': button('Back')}, expect_state('Choose a file')]]
+        candidate = {'procedures': [{'source_step': i, 'steps': block} for i, block in enumerate(steps, 1)]}
+        browser_obligations.add_checkpoint_controls(conditions, candidate['procedures'])
+        self.assertEqual([block[-1] for block in steps], [expect_export(False), expect_export(True), expect_export(False)])
+        self.assertEqual(browser_model.observation_findings(conditions, candidate), [])
+        steps[2].insert(1, steps[1].pop(1))
+        self.assertEqual(browser_model.observation_findings(conditions, candidate), [1])
+        steps[1].pop()
+        self.assertEqual(browser_model.observation_findings(conditions, candidate), [1, 2])
+
+    def test_exception_setup_uses_the_unique_approved_path_to_the_required_state(self):
+        normal = {'kind': 'normal', 'expected': 'Initially Waiting → after clicking Queue, Ready'}
+        scenario = {'kind': 'exception', 'steps': ['When Ready is displayed', 'Click Queue'],
+                    'expected': '"Already queued" is displayed and Ready remains visible.'}
+        setup = browser_obligations.approved_state_setup
+        self.assertIsNone(setup(scenario, []))
+        self.assertIsNone(setup(scenario, [normal, {**normal, 'expected': 'Initially Waiting → after clicking Skip, Ready'}]))
+        self.assertEqual(setup(scenario, [normal]), ('Ready', [{'op': 'click', 'name': 'Queue'}]))
+        checks = browser_obligations.state_setup_observations(scenario, 'Ready', 'Queue')
+        self.assertEqual([item['target_text'] for item in checks], ['Already queued', 'Ready'])
+        self.assertEqual([item['source_step'] for item in checks], [2, 2])
+        public = {'kind': 'permission', 'steps': ['Click Queue without signing in'], 'expected': 'The display changes to Ready.'}
+        outcome = browser_obligations.public_transition_outcome
+        self.assertEqual(outcome(public, [{'op':'click','name':'Queue'}], [normal])['target_text'], 'Ready')
+        self.assertIsNone(outcome(public, [{'op':'click','name':'Skip'}], [normal]))
 
     def test_public_data_case_requires_bound_transport_and_counts_missing_request_as_defect(self):
         plan=copy.deepcopy(PLAN)

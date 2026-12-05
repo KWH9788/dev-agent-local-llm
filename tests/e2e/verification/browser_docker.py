@@ -66,6 +66,9 @@ cases += [('python-3.12-stdlib', 'visit-blank-rejected', set()),
           ('python-3.12-stdlib', 'visit-public-hidden', {'REQ-001:1'})]
 cases += [('python-3.12-stdlib', 'editor-readback-current', set()),
           ('python-3.12-stdlib', 'editor-readback-stale', {'REQ-001:1'})]
+cases += [('python-3.12-stdlib', 'setup-checkpoints', set()),
+          ('python-3.12-stdlib', 'setup-export-stuck', {'REQ-001:1'}),
+          ('python-3.12-stdlib', 'setup-help-hidden', {'REQ-001:1'})]
 if os.environ.get('BROWSER_TEST_VARIANT'):
     cases=[c for c in cases if c[1]==os.environ['BROWSER_TEST_VARIANT']]
     assert cases,'Unknown internal browser test variant'
@@ -112,6 +115,10 @@ for index,(runtime,variant,expected_failures) in enumerate(cases):
         input=json.dumps({'plan':manifest['plan'],'evidence':evidence}).encode()))
     actual_failures={r['id'] for r in results if not r['passed']}
     assert actual_failures==expected_failures,(runtime,variant,actual_failures,expected_failures)
+    if variant == 'setup-export-stuck':
+        assert results[0]['mismatch_steps'] == [6], results[0]['mismatch_steps']
+    if variant == 'setup-help-hidden':
+        assert results[0]['mismatch_steps'] == [7, 11], results[0]['mismatch_steps']
     incomplete={r['id'] for r in results if r['incomplete_steps']}
     expected_incomplete=expected_failures if variant in ('missing-control','bound-replaced','bound-ambiguous',
         'unreadable-property','uneditable-control') else set()

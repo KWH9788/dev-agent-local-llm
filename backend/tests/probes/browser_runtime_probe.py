@@ -14,6 +14,55 @@ from tests.fixtures.verification_fixture import NODE_FIXED,NODE_IMPLEMENTATION
 
 
 def manifest(runtime,variant):
+    if variant in ('setup-checkpoints', 'setup-export-stuck', 'setup-help-hidden'):
+        doc = document()
+        description = 'The "Export" button is enabled only when "Preview ready" is displayed.'
+        scenario = {'kind': 'normal', 'steps': ['Open the setup screen', 'Click Next', 'Click Back'],
+                    'expected': ('Initially Choose a file → after clicking Next, Preview ready → '
+                                 'after clicking Back, Choose a file. Help is always visible.')}
+        doc['content']['requirements'][0].update(description=description, scenarios=[scenario])
+        source = files()
+        source['static/index.html'] = '''<!doctype html><main>
+<p id="stage">Choose a file</p><p id="help">Help</p>
+<button id="next">Next</button><button id="back">Back</button><button id="export" disabled>Export</button>
+<script src="/static/js/main.js"></script></main>'''
+        script = '''const stage = document.querySelector('#stage');
+const exportButton = document.querySelector('#export');
+const help = document.querySelector('#help');
+document.querySelector('#next').onclick = () => {
+  stage.textContent = 'Preview ready';
+  exportButton.disabled = false;
+};
+document.querySelector('#back').onclick = () => {
+  stage.textContent = 'Choose a file';
+  exportButton.disabled = true;
+};'''
+        if variant == 'setup-export-stuck':
+            script = script.replace('  exportButton.disabled = false;', '')
+        elif variant == 'setup-help-hidden':
+            script = script.replace("  stage.textContent = 'Preview ready';", "  stage.textContent = 'Preview ready';\n  help.hidden = true;")
+        source['static/js/main.js'] = script
+
+        def visible(text):
+            return {'op': 'expect', 'target': {'by': 'text', 'value': text}, 'property': 'visible', 'value': True}
+
+        def click(name):
+            return {'op': 'click', 'target': browser_obligations.current_button(name)}
+
+        blocks = [[visible('Choose a file'), visible('Help')],
+                  [click('Next'), visible('Preview ready'), visible('Help')],
+                  [click('Back'), visible('Choose a file'), visible('Help')]]
+        candidate = {'id': 'REQ-001:1', 'procedures': [
+            {'source_step': index, 'rationale': purpose, 'steps': steps}
+            for index, (purpose, steps) in enumerate(zip(scenario['steps'], blocks), 1)]}
+        conditions = browser_model.expected_conditions(scenario, description)
+        browser_obligations.add_checkpoint_controls(conditions, candidate['procedures'])
+        assert not browser_model.observation_findings(conditions, candidate)
+        browser_model.validate_throughout(
+            {'condition_index': 2, 'observations': [{'source_step': 1, 'step_index': len(blocks[0])}]}, candidate)
+        plan = {'schema_version': 6, 'cases': [browser_model.compile_case(candidate, 'REQ-001:1', scenario)]}
+        return bundle(doc, plan, source, IMPLEMENTATION)
+
     public_visit = variant in ('visit-public-created', 'visit-public-hidden')
     if public_visit or variant in ('visit-blank-rejected', 'visit-blank-stored', 'visit-blank-silent'):
         doc = document()
