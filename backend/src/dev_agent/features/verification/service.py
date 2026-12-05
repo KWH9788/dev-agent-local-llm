@@ -266,6 +266,29 @@ def hold(session_id, token, error):
         recover(db)
 
 
+def repair_budget(db, source, issue_ids):
+    """Carry unresolved repair targets through regressions in their descendant code."""
+    return db.execute("""WITH RECURSIVE lineage AS (
+        SELECT id,parent_generation_id FROM code_generation WHERE id=%s
+        UNION
+        SELECT g.id,g.parent_generation_id FROM code_generation g JOIN lineage l ON g.id=l.parent_generation_id
+    ), previous_targets AS (
+        SELECT jsonb_object_keys(r.issue_counts) AS scenario_id FROM verification_repair r
+        JOIN lineage l ON r.generation_id=l.id
+    )
+    SELECT scenario_id,attempts,(scenario_id=ANY(%s) AND report->>'generation_id'=%s) AS current_failure
+    FROM verification_issue WHERE document_id=%s AND NOT resolved AND (
+        (scenario_id=ANY(%s) AND report->>'generation_id'=%s)
+        OR scenario_id IN (SELECT scenario_id FROM previous_targets))""",
+        (source["id"], issue_ids, str(source["id"]), source["document_id"], issue_ids, str(source["id"]))).fetchall()
+
+
+def can_attempt_repair(issues):
+    eligible = any(issue["current_failure"] and issue["attempts"] < 3 for issue in issues)
+    masked_exhaustion = any(not issue["current_failure"] and issue["attempts"] >= 3 for issue in issues)
+    return eligible and not masked_exhaustion
+
+
 def claim(session_id):
     with interview.connection() as db:
         interview.acquire(db, allow_verification=True)
@@ -290,16 +313,14 @@ def claim(session_id):
                     results = attempt["results"] if attempt else None
                     # Standalone execution failures can queue a repair without browser or HTTP results.
                     issue_ids = repair_issue_ids(results) if results is not None else ["execution"]
-                    issues = db.execute("""SELECT * FROM verification_issue WHERE document_id=%s AND NOT resolved AND attempts<3
-                        AND scenario_id=ANY(%s) AND report->>'generation_id'=%s FOR UPDATE""",
-                        (source["document_id"], issue_ids, str(source["id"]))).fetchall()
-                    if not issues:
+                    issues = repair_budget(db, source, issue_ids)
+                    if not can_attempt_repair(issues):
                         db.execute("""UPDATE verification_session SET status='held',error='repair_limit',
                             help='동일 문제의 자동 수정 3회를 소진했습니다. 결함·시도한 수정 검토와 운영자 도움이 필요합니다.',
                             finished_at=now() WHERE id=%s""", (session_id,))
                         return {"action": "held"}
                     child_id = uuid4()
-                    counts = {issue["scenario_id"]: issue["attempts"] + 1 for issue in issues}
+                    counts = {issue["scenario_id"]: issue["attempts"] + 1 for issue in issues if issue["attempts"] < 3}
                     db.execute("""UPDATE verification_issue SET attempts=attempts+1
                         WHERE document_id=%s AND scenario_id=ANY(%s)""", (source["document_id"], list(counts)))
                     db.execute("""INSERT INTO code_generation
@@ -485,14 +506,13 @@ def finish_in_database(db, session_id, token, evidence, *, execution_defect=None
         results.append({'id':'execution','passed':False,'responses':[], 'defect':execution_defect})
         passed = False
     failed_ids = repair_issue_ids(results)
-    issues = db.execute("""SELECT attempts FROM verification_issue WHERE document_id=%s AND scenario_id=ANY(%s)
-        AND NOT resolved AND report->>'generation_id'=%s""",
-        (source["document_id"], failed_ids, str(source["id"]))).fetchall()
-    can_repair = any(issue["attempts"] < 3 for issue in issues)
+    issues = repair_budget(db, source, failed_ids)
+    can_repair = can_attempt_repair(issues)
     status = "passed" if passed else "held" if preview_hold or not can_repair else "repair_queued"
     error = None
     if status == "held":
-        error = preview_hold or ("repair_limit" if issues else "observation_incomplete" if incomplete else "runner_failed")
+        error = preview_hold or ("repair_limit" if any(issue["attempts"] >= 3 for issue in issues)
+                                 else "observation_incomplete" if incomplete else "runner_failed")
     help_text = None if status != "held" else "결함과 수정 기록을 검토하세요. 동일 문제의 추가 자동 수정은 차단되며 운영자 도움이 필요합니다."
     if error == "observation_incomplete":
         help_text = '일부 화면 관측 또는 조작을 완료하지 못했습니다. 수정에 사용할 수 있는 실제 불일치가 확인되지 않아 검증을 보류했습니다.'
@@ -508,8 +528,9 @@ def repair(session_id, token):
     with interview.connection() as db, db.transaction():
         row, source = claimed(db, session_id, token, "repairing")
         attempt = db.execute("SELECT * FROM verification_repair WHERE id=%s", (row["work_id"],)).fetchone()
-        defects = db.execute("""SELECT report FROM verification_issue WHERE document_id=%s AND scenario_id=ANY(%s)""",
-                             (source["document_id"], list(attempt["issue_counts"]))).fetchall()
+        defects = db.execute("""SELECT report FROM verification_issue WHERE document_id=%s AND scenario_id=ANY(%s)
+            AND NOT resolved AND report->>'generation_id'=%s""",
+            (source["document_id"], list(attempt["issue_counts"]), str(source["id"]))).fetchall()
     files, implementation = code_model.repair_artifact(source["document"], source["files"], source["implementation"],
                                                       [item["report"] for item in defects])
     if artifacts.validate(files, implementation) != artifacts.validate(source["files"], source["implementation"]):
@@ -521,6 +542,11 @@ def repair(session_id, token):
     digests = {name: hashlib.sha256(text.encode()).hexdigest() for name, text in files.items()}
     with interview.connection() as db, db.transaction():
         claimed(db, session_id, token, "repairing")
+        repeated = db.execute("""SELECT 1 FROM verification_attempt a JOIN code_generation g ON g.id=a.generation_id
+            WHERE g.document_id=%s AND a.plan_sha256 IS NOT DISTINCT FROM %s AND a.status='failed'
+            AND a.files_sha256=%s LIMIT 1""", (source["document_id"], row["plan_sha256"], Jsonb(digests))).fetchone()
+        if repeated:
+            raise ValueError("repair_repeated_failed_files")
         child = db.execute("""UPDATE code_generation SET files=%s,files_sha256=%s,implementation=%s,status='completed',
             finished_at=now() WHERE id=%s AND status='pending' RETURNING id""",
             (Jsonb(files), Jsonb(digests), Jsonb(implementation), attempt["generation_id"])).fetchone()

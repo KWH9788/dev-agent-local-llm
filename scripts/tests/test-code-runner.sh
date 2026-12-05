@@ -63,3 +63,23 @@ if bash scripts/runtime/run-generated.sh "$scratch/node-hashed.json" "$scratch/n
   exit 1
 fi
 grep -q 'Executed 0 Node tests' "$scratch/node-no-tests-output/test.log"
+for variant in browser-valid browser-broken; do
+  docker run --rm -i --network none --read-only --entrypoint python "$image" -c '
+import hashlib,json,sys
+d=json.load(sys.stdin)
+d["files"]["static/classic.js"]="let pressed = false;\n"
+d["files"]["static/module.js"]="export const ready = true;\n"
+if sys.argv[1]=="browser-broken":
+    d["files"]["static/module.js"]="function closePanel() {\n"
+d["files_sha256"]={k:hashlib.sha256(v.encode()).hexdigest() for k,v in d["files"].items()}
+json.dump(d,sys.stdout)
+' "$variant" < "$scratch/result.json" > "$scratch/$variant.json"
+done
+bash scripts/runtime/run-generated.sh "$scratch/browser-valid.json" "$scratch/browser-valid-output"
+if bash scripts/runtime/run-generated.sh "$scratch/browser-broken.json" "$scratch/browser-broken-output"; then
+  echo 'Invalid browser script must fail before startup' >&2
+  exit 1
+fi
+[[ $(cat "$scratch/browser-broken-output/stage.txt") == build ]]
+[[ $(cat "$scratch/browser-broken-output/test-exit-code.txt") == 1 ]]
+grep -q 'JavaScript syntax check failed: static/module.js' "$scratch/browser-broken-output/test.log"
