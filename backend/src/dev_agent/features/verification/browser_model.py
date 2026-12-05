@@ -327,6 +327,12 @@ blank_submission_observation 또는 public_creation_observation이 있는 절차
 observation은 null로 제출한다. 시스템이 제출의 결과를 관측한다. 이름 관측 필드가 있으면 작성한다.
 '''
 
+RETAINED_EDIT_CHECKPOINT = '''
+retained_edit_observation이 있으면 각 절차의 steps에는 승인된 조작만 쓰고 observation은 null로 제출한다.
+시스템이 초기 확정값과 제출 뒤 오류 표시, 확정값 보존, 편집 입력의 표시를 관측한다.
+이름 관측 필드가 있는 경우에만 스키마에 맞춰 작성한다.
+'''
+
 REQUIRED_OBSERVATIONS = '''
 required_observations는 시스템이 확인한 필수 관측 참조다. covered 판정 시 observations의 시작에
 같은 순서로 모두 인용하고, 같은 조건의 다른 결과에 필요한 참조도 뒤에 붙인다.
@@ -338,7 +344,7 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
     proposal_prompt=PROMPT+STORAGE if allow_storage else PROMPT
     review_prompt=REVIEW+STORAGE if allow_storage else REVIEW
     protocol=verification_plan.digest([proposal_prompt,review_prompt,INTERFACE,EDIT_CHECKPOINTS,
-                                       SUBMISSION_CHECKPOINT,REQUIRED_OBSERVATIONS]+
+                                       SUBMISSION_CHECKPOINT,RETAINED_EDIT_CHECKPOINT,REQUIRED_OBSERVATIONS]+
                                       ([PUBLIC_DATA,PUBLIC_DATA_REVIEW,OVERLAP,OVERLAP_REVIEW] if public_data else []))
     def request(stage,prompt,payload,schema):
         begin=time.monotonic()
@@ -481,6 +487,10 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
             submission=blank_submission or public_creation
             if submission:
                 managed_observations.add(submission['source_step'])
+            retained_edit=next((row['retained_edit_observation'] for row in approved_conditions
+                                if 'retained_edit_observation' in row), None)
+            if retained_edit:
+                managed_observations.update(screen_actions)
             control_names=browser_obligations.approved_control_names(description,scenario['steps'])
             browser_obligations.link_independent_input(screen_actions,control_names,ui_interface)
             # Public response fixtures rewrite the action sequence before observations are expanded.
@@ -576,10 +586,13 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                         entry['required'].append('after_observation')
                 name_count=sum(row['source_step']==i for row in structured_names)
                 if name_count:
+                    name_position={'type':'integer','minimum':0,'maximum':39}
+                    if retained_edit:
+                        name_position={'type':'integer','const':1 if i==1 else 0}
                     entry['properties']['name_observations']={
                         'type':'array','minItems':name_count,'maxItems':name_count,
                         'items':{'type':'object','properties':{
-                            'after_step':{'type':'integer','minimum':0,'maximum':39},
+                            'after_step':name_position,
                             'target':accessible_target,
                             'within':expected['properties']['within']},
                             'required':['after_step','target'],'additionalProperties':False}}
@@ -698,6 +711,8 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                 if edit_checkpoints:payload['approved_edit_checkpoints']=edit_checkpoints
                 if control_names:payload['approved_control_names']=control_names
                 instructions=EDIT_CHECKPOINTS if edit_checkpoints else SUBMISSION_CHECKPOINT if submission else ''
+                if retained_edit:
+                    instructions=RETAINED_EDIT_CHECKPOINT
                 answer=request('proposal',proposal_prompt+instructions,payload,output)
                 if set(answer)=={'error'} and isinstance(answer['error'],str):
                     raise model.ModelError('unsupported_browser_verification: '+answer['error'][:2000])
@@ -739,6 +754,8 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                         checks=(browser_obligations.blank_submission_checks(blank_submission) if blank_submission
                                 else browser_obligations.public_creation_checks(steps))
                         steps.extend(checks)
+                    if retained_edit:
+                        browser_obligations.observe_retained_edit(retained_edit,proposal['procedures'])
                     for condition in approved_conditions:
                         if 'retained_display_observation' in condition:
                             browser_obligations.observe_retained_display(
@@ -777,7 +794,7 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                         scenario, description, proposal['procedures'], approved_clicks, control_names, ui_interface))
                     if findings:raise ReviewFindings(findings)
                     review_conditions=None
-                    if submission or edit_checkpoints and 'delete' in edit_checkpoints:
+                    if submission or retained_edit or edit_checkpoints and 'delete' in edit_checkpoints:
                         review_conditions=link_managed_evidence(approved_conditions,proposal['procedures'],managed_observations)
                     review_payload={'document':focused_document,'scenario_id':identifier,
                         'scenario':scenario,'approved_procedures':approved_procedures,
@@ -1066,6 +1083,9 @@ def expected_conditions(scenario,description='',ui_interface=None,screen_actions
     # Preserve approval text even when a direct negative observation can be derived.
     parts=[text.strip() for text in re.split(r'(?<=[.!?。！？;；])\s+|\n+',scenario['expected']) if text.strip()]
     if not 1<=len(parts)<=100:raise ValueError('Expected result exceeds the bounded review partition limit')
+    if retained := browser_obligations.approved_retained_edit(scenario,description,screen_actions or {}):
+        return [{'condition_index':1,'approved_text':scenario['expected'],'scope':'specific',
+                 'retained_edit_observation':retained}]
     if len(parts)==1:
         actions=(screen_actions or {}).get(1, [])
         condition={'condition_index':1,'approved_text':parts[0],'scope':'specific'}
@@ -1119,6 +1139,8 @@ def expected_conditions(scenario,description='',ui_interface=None,screen_actions
 
 
 def observes_condition(condition,procedures,references):
+    if 'retained_edit_observation' in condition:
+        return bool(browser_obligations.retained_edit_references(condition['retained_edit_observation'],procedures,references))
     if 'blank_submission_observation' in condition:
         return bool(browser_obligations.submission_references(
             condition['blank_submission_observation'],procedures,references,blank=True))
@@ -1170,6 +1192,8 @@ def link_managed_evidence(conditions,procedures,managed_sources):
             evidence=browser_obligations.submission_references(blank,procedures,references,blank=True)
         elif creation := row.get('public_creation_observation'):
             evidence=browser_obligations.submission_references(creation,procedures,references,blank=False)
+        elif retained := row.get('retained_edit_observation'):
+            evidence=browser_obligations.retained_edit_references(retained,procedures,references)
         elif obligation := row.get('empty_records_observation'):
             evidence=browser_obligations.empty_record_references(obligation,procedures,references)
         linked.append({**row,'required_observations':evidence} if evidence else row)

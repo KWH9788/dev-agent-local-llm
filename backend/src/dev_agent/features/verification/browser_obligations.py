@@ -832,6 +832,67 @@ def retained_display(text, procedures, description):
     return None
 
 
+def approved_retained_edit(scenario, description, actions):
+    """Recognize a complete invalid edit with an approved retained value and message."""
+    if scenario.get('kind') != 'exception' or len(scenario['steps']) != 3:
+        return None
+    open_editor, clear, submit = (actions.get(source, []) for source in (1, 2, 3))
+    if ([step['op'] for step in open_editor + clear + submit] != ['click','fill','click']
+            or not all(len(sequence) == 1 for sequence in (open_editor, clear, submit))
+            or clear[0].get('value') != '' or open_editor[0].get('before') or submit[0].get('before')
+            or open_editor[0]['name'] == submit[0]['name']):
+        return None
+    text = scenario['expected'].strip()
+    retained = retained_display(text, scenario['steps'], description)
+    outcome = re.fullmatch(r'(?P<message>.+?)(?:\s+문구)?(?:이|가) 표시되며 '
+                           r'확정된 [^.!?,]+?(?:과|와) 편집 상태가 유지된다[.!。]?', text)
+    if retained is None or outcome is None or retained['submit'] != submit[0]['name']:
+        return None
+    message = outcome['message'].strip()
+    if re.fullmatch(_NAME_LITERAL, message):
+        message = message[1:-1]
+    if not 0 < len(message) <= 500 or message not in [m[0][1:-1] for m in re.finditer(_NAME_LITERAL, description)]:
+        return None
+    return {**retained, 'message': message}
+
+
+def retained_edit_checks(obligation, field):
+    return [
+        {'op':'expect','target':{'by':'text','value':obligation['message']},'property':'visible','value':True},
+        {'op':'expect','target':{'by':'text','value':obligation['target_text']},'property':'count','value':1},
+        {'op':'expect',**field,'property':'visible','value':True},
+    ]
+
+
+def observe_retained_edit(obligation, procedures):
+    opening, clearing, submission = (block['steps'] for block in procedures)
+    fill = next(step for step in clearing if step['op']=='fill')
+    field = {key:fill[key] for key in ('target','within') if fill.get(key) is not None}
+    require_initial_display(obligation['target_text'], procedures)
+    opening.append({'op':'expect',**field,'property':'visible','value':True})
+    clearing.append({'op':'expect',**field,'property':'value','value':''})
+    submission.extend(retained_edit_checks(obligation, field))
+
+
+def retained_edit_references(obligation, procedures, references):
+    _, clearing, submission = (block['steps'] for block in procedures)
+    fills = [step for step in clearing if step['op']=='fill' and step['value']=='']
+    actions = [i for i, step in enumerate(submission) if step['op']!='expect']
+    if len(fills) != 1 or len(actions) != 1 or not clicks_button(submission[actions[0]], obligation['submit']):
+        return []
+    fill = fills[0]
+    field = {key:fill[key] for key in ('target','within') if fill.get(key) is not None}
+    after = {ref['step_index']:ref for ref in references
+             if ref['source_step']==obligation['source_step'] and ref['step_index']-1>actions[0]}
+    evidence = []
+    for check in retained_edit_checks(obligation, field):
+        matched = next((ref for index, ref in after.items() if submission[index-1]==check), None)
+        if matched is None:
+            return []
+        evidence.append(matched)
+    return evidence
+
+
 def observe_retained_display(obligation, procedures):
     source = obligation['source_step']
     steps = procedures[source - 1]['steps']

@@ -53,7 +53,8 @@ cases += [('python-3.12-stdlib', 'scoped-entry-normal', set()),
           ('python-3.12-stdlib', 'scoped-entry-misnamed', {'REQ-001:1'}),
           ('python-3.12-stdlib', 'scoped-entry-wrong-field', {'REQ-001:1'})]
 cases += [('python-3.12-stdlib', 'retained-display', set()),
-          ('python-3.12-stdlib', 'changed-display', {'REQ-001:1'})]
+          ('python-3.12-stdlib', 'changed-display', {'REQ-001:1'}),
+          ('python-3.12-stdlib', 'closed-editor-on-rejection', {'REQ-001:1'})]
 cases += [('python-3.12-stdlib', 'replacement-committed', set()),
           ('python-3.12-stdlib', 'replacement-appended', {'REQ-001:1'})]
 cases += [('python-3.12-stdlib', 'replacement-checkpoints', set()),
@@ -165,11 +166,15 @@ for index,(runtime,variant,expected_failures) in enumerate(cases):
         assert responses[2]['count'] == 1 and responses[2]['error'] == ''
         assert [row['actual'] for row in responses[3:]] == (
             ['West','East'] if variant == 'scoped-entry-wrong-field' else ['East','Central'])
-    if variant in ('retained-display', 'changed-display'):
+    if variant in ('retained-display', 'changed-display', 'closed-editor-on-rejection'):
         responses = results[0]['responses']
-        assert responses[0]['actual'] is True and responses[-1]['box'] is None
-        assert responses[-1]['actual'] == (1 if variant == 'retained-display' else 0)
-        assert results[0]['mismatch_steps'] == ([] if variant == 'retained-display' else [len(responses)])
+        assert responses[0]['actual'] is True and responses[-3]['actual'] is True
+        assert responses[-2]['box'] is None and responses[-2]['actual'] == (0 if variant == 'changed-display' else 1)
+        assert responses[-1]['actual'] is (variant != 'closed-editor-on-rejection')
+        assert results[0]['mismatch_steps'] == ([len(responses)-1] if variant == 'changed-display' else [])
+        if variant == 'closed-editor-on-rejection':
+            expected_incomplete = {'REQ-001:1'}
+            assert responses[-1]['count'] == 0 and results[0]['incomplete_steps'] == [len(responses)]
     if variant in ('replacement-committed', 'replacement-appended'):
         responses = results[0]['responses']
         assert responses[-3]['op'] == 'reload' and responses[-2]['actual'] is True

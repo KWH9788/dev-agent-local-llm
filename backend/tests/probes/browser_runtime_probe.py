@@ -167,19 +167,20 @@ panel.querySelector('button').onclick = () => { summary.textContent = input.valu
             requirement['description'],scenario['steps'],candidate['procedures'],transitions,checkpoints=checkpoints)
         case = browser_model.compile_case(candidate,'REQ-001:1',scenario)
         return bundle(doc,{'schema_version':6,'cases':[case]},source,browser_storage_fixture.STORAGE_IMPLEMENTATION)
-    if variant in ('retained-display', 'changed-display'):
+    if variant in ('retained-display', 'changed-display', 'closed-editor-on-rejection'):
         doc = document()
         requirement = doc['content']['requirements'][0]
-        requirement['description'] = "초기에는 '배송 구역 전체'를 표시한다."
+        requirement['description'] = ("초기에는 '배송 구역 전체'를 표시한다. 편집 조작 이름은 정확히 '구역 편집'이다. "
+                                      "제출 조작 이름은 정확히 '적용'이다. 빈 입력은 '구역을 입력해 주세요.'를 표시한다.")
         scenario = {'kind':'exception',
                     'steps':['구역 편집을 누른다','배송 구역을 비운다','적용을 누른다'],
-                    'expected':'입력 오류가 표시되며 확정된 배송 구역 전체와 편집 상태가 유지된다.'}
+                    'expected':'구역을 입력해 주세요. 문구가 표시되며 확정된 배송 구역 전체와 편집 상태가 유지된다.'}
         requirement['scenarios'] = [scenario]
         source = files()
         source['static/index.html'] = '''<!doctype html><html lang="ko"><body>
 <p id="summary">배송 구역 전체</p><button id="open">구역 편집</button>
 <section hidden><input aria-label="배송 구역" value="전체"><button id="apply">적용</button></section>
-<p id="message" hidden>입력 오류</p><script src="/static/js/main.js"></script></body></html>'''
+<p id="message" hidden>구역을 입력해 주세요.</p><script src="/static/js/main.js"></script></body></html>'''
         source['static/js/main.js'] = '''
 const summary = document.querySelector('#summary');
 document.querySelector('#open').onclick = () => {
@@ -196,22 +197,24 @@ document.querySelector('#apply').onclick = () => {
             source['static/js/main.js'] = source['static/js/main.js'].replace(
                 "document.querySelector('#message').hidden = false;",
                 "document.querySelector('#message').hidden = false; summary.textContent = '배송 구역 없음';")
+        if variant == 'closed-editor-on-rejection':
+            source['static/js/main.js'] = source['static/js/main.js'].replace(
+                "document.querySelector('#message').hidden = false;",
+                "document.querySelector('#message').hidden = false; document.querySelector('section').hidden = true;")
         editable = {'by':'input','value':'editable'}
         procedures = [
-            [{'op':'click','target':browser_obligations.current_button('구역 편집')},
-             {'op':'expect','target':editable,'property':'visible','value':True}],
-            [{'op':'fill','target':editable,'value':''},
-             {'op':'expect','target':editable,'property':'value','value':''}],
-            [{'op':'click','target':browser_obligations.current_button('적용')},
-             {'op':'expect','target':{'by':'text','value':'입력 오류'},'property':'visible','value':True},
-             {'op':'expect','target':editable,'property':'visible','value':True}],
+            [{'op':'click','target':browser_obligations.current_button('구역 편집')}],
+            [{'op':'fill','target':editable,'value':''}],
+            [{'op':'click','target':browser_obligations.current_button('적용')}],
         ]
         candidate = {'id':'REQ-001:1','procedures':[
             {'source_step':i,'rationale':text,'steps':steps}
             for i,(text,steps) in enumerate(zip(scenario['steps'], procedures),1)]}
-        obligation = browser_obligations.retained_display(
-            scenario['expected'],scenario['steps'],requirement['description'])
-        browser_obligations.observe_retained_display(obligation,candidate['procedures'])
+        description = requirement['description']
+        actions = browser_obligations.approved_screen_actions(description,scenario['steps'],[])
+        obligation = browser_obligations.approved_retained_edit(scenario,description,actions)
+        assert obligation
+        browser_obligations.observe_retained_edit(obligation,candidate['procedures'])
         case = browser_model.compile_case(candidate,candidate['id'],scenario)
         return bundle(doc,{'schema_version':6,'cases':[case]},source,IMPLEMENTATION)
     if variant.startswith('scoped-entry-'):
