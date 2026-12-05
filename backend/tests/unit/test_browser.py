@@ -11,7 +11,7 @@ from dev_agent.features.verification import browser_obligations
 from dev_agent.features.verification import browser_plan
 from dev_agent.features.generation import code_model
 from dev_agent.models import model
-from dev_agent.features.verification import verification_plan
+from dev_agent.features.verification import verification_model, verification_plan
 from tests.fixtures.browser_fixture import PLAN,IMPLEMENTATION,document,model_proposal,proposal,review
 from tests.fixtures import browser_storage_fixture
 
@@ -951,6 +951,22 @@ class BrowserPlanTests(unittest.TestCase):
         initial=next(b for b in buttons if b['properties']['bind'].get('const')=='initial')
         self.assertEqual(initial['properties']['name']['enum'],['Add','Reset'])
         self.assertIn('not in the executed initial interface',client.call_args_list[1].args[1]['previous_proposal']['error'])
+
+    def test_static_screen_plan_requires_browser_actions_and_observations(self):
+        proposal_with_http = model_proposal(PLAN['cases'][0])
+        request = {'op':'http','request':{'method':'GET','path':'/','headers':{},'body':None,
+                   'expected':{'status':200,'content_type':'text/html','format':'text','body':'Value 0'}}}
+        proposal_with_http['procedures'][0]['steps'].insert(0,request)
+        answers = [proposal_with_http]
+        for case in PLAN['cases']:
+            answers.extend([model_proposal(case),review(case)])
+        with patch.object(code_model,'request_json',side_effect=answers) as client:
+            self.assertEqual(verification_model.generate(document(),interface='browser-static'),PLAN)
+        schema = client.call_args_list[0].kwargs['schema']
+        first_procedure = schema['anyOf'][0]['properties']['procedures']['prefixItems'][0]['properties']
+        self.assertNotIn('http',first_procedure['steps']['items']['discriminator']['mapping'])
+        self.assertEqual(first_procedure['observation'],{'$ref':'#/$defs/Expect'})
+        self.assertIn('Static screen verification',client.call_args_list[1].args[1]['previous_proposal']['error'])
 
     def test_version6_exact_text_consistency_preserves_label_identity_and_legacy(self):
         plan=copy.deepcopy(PLAN);step=plan['cases'][0]['steps'][0]
