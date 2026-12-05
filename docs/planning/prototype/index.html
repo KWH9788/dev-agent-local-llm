@@ -3,6 +3,7 @@
 <title>연구실 · 다섯 화면 시안</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f5f5f0;color:#202e29;font:16px/1.65 system-ui,sans-serif}header,main{margin:0;padding:16px clamp(12px,1.5vw,24px)}header{display:flex;align-items:center;gap:16px;border-bottom:1px solid #cbcec5}header small{margin-left:auto}nav{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:24px}button,input,textarea,select{font:inherit}button{border:1px solid #bbc5bc;background:white;color:#20392f;border-radius:8px;padding:7px 13px;cursor:pointer}button:disabled{opacity:.45;cursor:default}button[aria-current],.primary{background:#204d3c;color:white;border-color:#204d3c}h1{font-size:clamp(28px,5vw,46px);line-height:1.16;letter-spacing:-.055em;margin:14px 0 22px}h2{font-size:20px;margin:0 0 10px}p{margin:7px 0 14px}section,article,dialog,aside{background:white;border:1px solid #cbd1c9;border-radius:14px;padding:20px;margin:12px 0}dialog{margin:auto;width:min(420px,90vw)}dialog::backdrop{background:#14251f66}input:not([type=range]),textarea{padding:9px;border:1px solid #aeb9b1;border-radius:6px;max-width:100%}form,.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.spread{justify-content:space-between}.quiet{color:#53665d;font-size:.9rem}.chat{position:relative}.log{height:clamp(180px,46dvh,540px);overflow:auto;padding:4px 8px;overflow-anchor:none}.msg{max-width:80%;width:fit-content;margin:12px 0;padding:10px 15px;background:#fff;border-radius:12px;border:1px solid #cbd1c9;white-space:pre-wrap}.mine{margin-left:auto;background:#e3efe3}.msg small{display:block;font-weight:bold}.down{position:absolute;bottom:8px;left:48%;border-radius:50%}.composer input{flex:1;min-width:100px}.end{margin-top:36px}summary{cursor:pointer;font-weight:650}.stage{display:flex;gap:12px;align-items:stretch}.app{flex:1;min-width:0;padding:clamp(16px,4vw,48px);background:#f8f2e5}.app output{display:block;font-size:1.65rem;margin-top:16px}aside{position:fixed;z-index:10;right:12px;top:15dvh;margin:0;width:min(var(--panel,350px),calc(100vw - 16px));max-height:74dvh;overflow:auto;box-shadow:0 12px 40px #172b2338}
+.panel-tab{position:fixed;right:12px;top:15dvh;z-index:10;box-shadow:0 4px 16px #172b2326}
 .panel-head{position:sticky;top:-20px;background:white;padding:8px 0}
 .handle{cursor:grab;touch-action:none;user-select:none;flex:1;text-align:left;font-weight:bold}
 .handle:active{cursor:grabbing}
@@ -26,7 +27,7 @@ const p=()=>projects[idx],save=()=>localStorage.setItem(key,JSON.stringify(proje
 function go(n){step=n;if(n){p().max=Math.max(n,p().max);save()}render()}
 function openProject(i){idx=i;editing=null;focusItem=null;panel=false;draftName='';greeting='';go(1)}
 function render(){const x=p();$('#project').textContent=step?x.name:'';$('nav').innerHTML=step?labels.map((l,i)=>'<button '+(i===step?'aria-current="page" ':'')+(i>x.max?'disabled ':'')+'onclick="go('+i+')">'+l+'</button>').join(''):'';
-$('#view').innerHTML=[home,chat,analysis,status,preview][step]();if(step===4&&panel)restorePanel();if(step===1){const log=$('.log');log.scrollTop=log.scrollHeight}if(step===2&&focusItem!==null){const el=$('#item'+focusItem);if(el){el.open=true;el.scrollIntoView({block:'center'});el.querySelector('summary').focus()}focusItem=null}}
+$('#view').innerHTML=[home,chat,analysis,status,preview][step]();if(step===4)restorePanel();if(step===1){const log=$('.log');log.scrollTop=log.scrollHeight}if(step===2&&focusItem!==null){const el=$('#item'+focusItem);if(el){el.open=true;el.scrollIntoView({block:'center'});el.querySelector('summary').focus()}focusItem=null}}
 function home(){return '<div class="row spread"><h1>작업할 채팅</h1><button class="primary" onclick="$(\'dialog\').showModal()">새 채팅</button></div>'+projects.map((x,i)=>'<article class="row spread"><div><h2>'+esc(x.name)+'</h2><span class="quiet">'+esc(x.msg.at(-1)?.[1]||'첫 요구사항을 입력하세요')+'</span></div><button onclick="openProject('+i+')">대화 열기</button></article>').join('')}
 $('#create').onsubmit=e=>{e.preventDefault();const name=$('#titleInput').value.trim();if(!name)return;projects.push(fresh(name));$('dialog').close();e.target.reset();openProject(projects.length-1)};
 function bubble([mine,msg]){return '<div class="msg '+(mine?'mine':'')+'"><small>'+(mine?'나':'요구사항 분석 에이전트')+'</small>'+esc(msg)+'</div>'}
@@ -42,7 +43,7 @@ function checks(){const x=p();return (x.approvedItems||x.items).map((s,i)=>{cons
 function result(i,k,v){const x=p(),items=x.results[x.build]||={};(items[i]||={})[k]=v;save()}
 let panelPosition;
 function placePanel(x, y) {
-  const box = $('aside');
+  const box = $('aside') || $('.panel-tab');
   if (!box) return;
   const left = Math.max(0, Math.min(x, document.documentElement.clientWidth - box.offsetWidth));
   const top = Math.max(0, Math.min(y, innerHeight - box.offsetHeight));
@@ -72,6 +73,14 @@ function keyMove(event) {
   placePanel(bounds.left+dx,bounds.top+dy);
 }
 addEventListener('resize',restorePanel);
-function preview(){return '<div class="row spread"><h1>미리보기</h1><button onclick="panel=!panel;render()">'+(panel?'확인 항목 접기':'확인 항목 열기')+'</button></div><div class="stage"><section class="app"><small>예시 앱 · v'+p().build+'</small><h2>행사 이름표</h2><form onsubmit="event.preventDefault();greeting=draftName?\'어서 오세요, \'+draftName+\'!\':\'\';this.nextElementSibling.textContent=greeting"><label>이름 <input value="'+esc(draftName)+'" oninput="draftName=this.value"></label><button>표시</button></form><output>'+esc(greeting)+'</output></section>'+(panel?'<aside aria-label="확인 항목"><div class="row spread panel-head"><button type="button" class="handle" aria-label="확인 항목 패널 이동, 방향키로 이동" title="끌어서 이동 · 방향키로 이동" onpointerdown="startMove(event)" onkeydown="keyMove(event)">⠿ 확인 항목</button><button onclick="panel=false;render()">접기</button></div><label class="width">패널 폭 <input type="range" min="240" max="500" value="'+width+'" oninput="width=this.value;document.documentElement.style.setProperty(\'--panel\',width+\'px\');restorePanel()"></label>'+checks()+'</aside>':'')+'</div>'}
+function togglePanel(open) {
+  const previous = open ? $('.panel-tab') : $('aside');
+  const {left, top} = previous.getBoundingClientRect();
+  panelPosition = {left, top};
+  panel = open;
+  render();
+  $(open ? '.handle' : '.panel-tab').focus({preventScroll:true});
+}
+function preview(){return '<h1>미리보기</h1><div class="stage"><section class="app"><small>예시 앱 · v'+p().build+'</small><h2>행사 이름표</h2><form onsubmit="event.preventDefault();greeting=draftName?\'어서 오세요, \'+draftName+\'!\':\'\';this.nextElementSibling.textContent=greeting"><label>이름 <input value="'+esc(draftName)+'" oninput="draftName=this.value"></label><button>표시</button></form><output>'+esc(greeting)+'</output></section>'+(panel?'<aside aria-label="확인 항목"><div class="row spread panel-head"><button type="button" class="handle" aria-label="확인 항목 패널 이동, 방향키로 이동" title="끌어서 이동 · 방향키로 이동" onpointerdown="startMove(event)" onkeydown="keyMove(event)">⠿ 확인 항목</button><button aria-label="확인 항목 접기" onclick="togglePanel(false)">접기</button></div><label class="width">패널 폭 <input type="range" min="240" max="500" value="'+width+'" oninput="width=this.value;document.documentElement.style.setProperty(\'--panel\',width+\'px\');restorePanel()"></label>'+checks()+'</aside>':'<button class="panel-tab" aria-expanded="false" onclick="togglePanel(true)">확인 항목 ▸</button>')+'</div>'}
 render();
 </script></html>
