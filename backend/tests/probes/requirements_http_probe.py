@@ -36,10 +36,12 @@ def duration(row):
 
 
 class Handler(BaseHTTPRequestHandler):
+    draft_content = CONTENT
+
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         is_document = body["max_tokens"] == 4096
-        answer = json.dumps(CONTENT, ensure_ascii=False) if is_document else "타인 업무 요청은 어떻게 처리하나요?"
+        answer = json.dumps(self.draft_content, ensure_ascii=False) if is_document else "타인 업무 요청은 어떻게 처리하나요?"
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.end_headers()
@@ -49,7 +51,10 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
-if sys.argv[2] == "write":
+if sys.argv[2] == "serve":
+    Handler.draft_content = ready_content()
+    ThreadingHTTPServer(("127.0.0.1", 19091), Handler).serve_forever()
+elif sys.argv[2] == "write":
     live = len(sys.argv) > 3 and sys.argv[3] == "live"
     server = None
     if not live:

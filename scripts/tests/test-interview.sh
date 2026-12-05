@@ -139,6 +139,29 @@ for runtime in python-3.12-stdlib node-22-stdlib; do
 done
 "${compose[@]}" exec -T backend python tests/probes/browser_http_probe.py http://frontend delivered < "$scratch/browser.json"
 "${compose[@]}" exec -T backend python tests/probes/browser_http_probe.py http://frontend feedback-delivered < "$scratch/browser-feedback.json"
+if [[ "$mode" == offline ]]; then
+  phase research-screen-flow
+  "${compose[@]}" exec -d backend python tests/probes/requirements_http_probe.py http://frontend serve
+  "${compose[@]}" exec -d backend python tests/probes/generation_http_probe.py http://frontend serve
+  "${compose[@]}" exec -T backend python - <<'PY'
+import socket
+import time
+
+for port in (19091, 19092):
+    for attempt in range(40):
+        try:
+            with socket.create_connection(('127.0.0.1', port), timeout=1):
+                break
+        except OSError:
+            time.sleep(0.25)
+    else:
+        raise SystemExit(f'Model fixture did not start on port {port}')
+PY
+  docker run --rm --init --user "$(id -u):$(id -g)" --network host --cap-drop ALL \
+    --security-opt no-new-privileges --shm-size 256m --pids-limit 256 --memory 1g --cpus 1 \
+    -e HOME=/tmp -e "PRODUCT_URL=http://127.0.0.1:$HTTP_PORT" \
+    -v "$PWD/tests/e2e/research_flow_browser.py:/probe.py:ro" dev-agent-browser:1.56.0 /probe.py
+fi
 phase completed
 rm -rf "$scratch"
 echo "PASS: requirement drafts, interview storage, model boundaries, concurrency, HTTP and recreation ($mode)"

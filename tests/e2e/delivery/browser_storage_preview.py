@@ -1,9 +1,7 @@
 """Use the real product link and the same Chromium profile across two projects."""
 import json
 import os
-import time
 from urllib.parse import urlsplit
-from uuid import uuid4
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -19,21 +17,28 @@ with sync_playwright() as playwright:
 
     def open_preview(project):
         delivery = f"{base}/api/projects/{project['project']}/generations/{project['generation']}/delivery"
-        identifier = str(uuid4())
-        assert product.request.post(delivery + '/previews', data={'request_id': identifier}).ok
-        for _ in range(45):
-            resource = product.request.get(delivery).json()
-            preview = next(row for row in resource['previews'] if row['id'] == identifier)
-            if preview['status'] == 'ready':
-                break
-            assert preview['status'] in ('queued', 'starting'), preview
-            time.sleep(1)
-        else:
-            raise AssertionError('Storage preview worker did not become ready')
         product.goto(base + '/projects')
         product.get_by_role('article', name=project['title']).get_by_role('button', name='이어서 채팅').click()
+        expect(product.get_by_role('heading', name='요구사항 인터뷰')).to_be_visible()
+        product.get_by_role('button', name='분석 결과 보기').click()
+        expect(product.get_by_role('heading', name='요구사항 분석 결과')).to_be_visible()
+        expect(product.get_by_role('heading', name='요구사항 인터뷰')).to_have_count(0)
+        product.get_by_role('button', name='코드 생성·디버깅 상태 보기').click()
+        expect(product.get_by_role('heading', name='코드 생성·디버깅 상태', exact=True)).to_be_visible()
+        expect(product.get_by_role('heading', name='요구사항 분석 결과')).to_have_count(0)
+        expect(product.get_by_text(f"생성본 {project['generation']} · 문서 v1 · 생성됨", exact=True)).to_be_visible()
+        with product.expect_response(lambda response: response.url == delivery + '/previews'
+                                     and response.request.method == 'POST') as started:
+            product.get_by_role('button', name='미리보기 시작').click()
+        assert started.value.ok, started.value.text()
+        identifier = started.value.json()['id']
+        link = product.get_by_role('link', name='새 화면에서 앱 열기')
+        expect(link).to_be_visible(timeout=45000)
+        resource = product.request.get(delivery).json()
+        preview = next(row for row in resource['previews'] if row['id'] == identifier)
+        assert preview['status'] == 'ready', preview
         with product.expect_popup() as watching:
-            product.get_by_role('link', name='새 화면에서 앱 열기').click()
+            link.click()
         app = watching.value
         app.wait_for_load_state('load')
         assert app.url == f"http://{preview['hostname']}:{preview['port']}/", (app.url, preview)
