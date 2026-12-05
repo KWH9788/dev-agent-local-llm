@@ -99,6 +99,14 @@ if phase == "serve":
                             for observation in defect['actual']:
                                 assert observation['check'] == case['steps'][observation['step'] - 1]
                                 assert observation['actual'] != observation['check']['value']
+                            first_failure = min(observation['step'] for observation in defect['actual'])
+                            checkpoints = defect.get('verified_checkpoints', [])
+                            if defect['scenario_id']=='REQ-001:1':
+                                assert checkpoints
+                            for checkpoint in checkpoints:
+                                assert checkpoint['step'] < first_failure
+                                assert checkpoint['check'] == case['steps'][checkpoint['step'] - 1]
+                                assert checkpoint['actual'] == checkpoint['check']['value']
                             for action in defect['reproduction']:
                                 step = case['steps'][action['step'] - 1]
                                 assert step['op'] != 'expect'

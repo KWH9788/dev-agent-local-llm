@@ -458,6 +458,9 @@ def finish_in_database(db, session_id, token, evidence, *, execution_defect=None
             steps = browser_plan.concrete(case)['steps']
             if confirmed:
                 report['confirmed_observations'] = browser_plan.confirmed_mismatches(case, steps, result)
+                checkpoints = browser_plan.verified_checkpoints(steps, result)
+                if checkpoints:
+                    report['verified_checkpoints'] = checkpoints
                 report['reproduction_actions'] = [
                     {'step': index, **step} for index, step in enumerate(steps[:confirmed[-1]], 1)
                     if index not in blocked and step['op'] != 'expect'
