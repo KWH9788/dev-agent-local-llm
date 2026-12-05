@@ -19,17 +19,17 @@ with sync_playwright() as playwright:
         delivery = f"{base}/api/projects/{project['project']}/generations/{project['generation']}/delivery"
         product.goto(base + '/projects')
         product.get_by_role('article', name=project['title']).get_by_role('button', name='이어서 채팅').click()
-        expect(product.get_by_role('heading', name='요구사항 인터뷰')).to_be_visible()
+        expect(product.get_by_role('heading', name='요구사항 대화')).to_be_visible()
         product.get_by_role('button', name='분석 결과 보기').click()
         expect(product.get_by_role('heading', name='요구사항 분석 결과')).to_be_visible()
-        expect(product.get_by_role('heading', name='요구사항 인터뷰')).to_have_count(0)
+        expect(product.get_by_role('heading', name='요구사항 대화')).to_have_count(0)
         product.get_by_role('button', name='코드 생성·디버깅 상태 보기').click()
         expect(product.get_by_role('heading', name='코드 생성·디버깅 상태', exact=True)).to_be_visible()
         expect(product.get_by_role('heading', name='요구사항 분석 결과')).to_have_count(0)
         expect(product.get_by_text(f"생성본 {project['generation']} · 문서 v1 · 생성됨", exact=True)).to_be_visible()
         with product.expect_response(lambda response: response.url == delivery + '/previews'
                                      and response.request.method == 'POST') as started:
-            product.get_by_role('button', name='미리보기 시작').click()
+            product.get_by_role('button', name='미리보기 열기', exact=True).click()
         assert started.value.ok, started.value.text()
         identifier = started.value.json()['id']
         link = product.get_by_role('link', name='새 화면에서 앱 열기')

@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { newRequestId } from './shared/request-id.js';
 import Dashboard from './features/dashboard/Dashboard.jsx';
 import Requirements from './features/requirements/Requirements.jsx';
+import Markdown from './shared/Markdown.jsx';
 import ModelRuntime from './features/models/ModelRuntime.jsx';
 import { api, elapsedSeconds, jsonRequest, readSaved, save, removeSaved, removeProjectEdits } from './shared/api.js';
 import './style.css';
@@ -24,6 +25,7 @@ function App() {
   const [projects, setProjects] = useState(null);
   const [selected, setSelected] = useState(null);
   const [title, setTitle] = useState(() => readSaved('project-create-request', null)?.title ?? '');
+  const [creating, setCreating] = useState(false);
   const [deleting, setDeleting] = useState(null);
   const [confirmation, setConfirmation] = useState('');
   const [busy, setBusy] = useState(false);
@@ -78,14 +80,22 @@ function App() {
     finally { setBusy(false); }
   }
   if (selected) return <Chat key={selected.id} projectId={selected.id} onBack={() => { setSelected(null); setError(''); }} />;
-  return <main>
-    <header><p className="eyebrow">LOCAL DEVELOPMENT AGENT</p><h1>어떤 프로젝트를 이어갈까요?</h1>
-      <p>기존 대화를 이어가거나 새 프로젝트에서 새 채팅을 시작하세요.</p><a href="/status">서비스 상황판</a></header>
+  return <main className="research-workspace">
+    <header className="workspace-header"><h1>작업할 채팅</h1><a href="/status">서비스 상황판</a><button type="button" onClick={() => { setCreating(true); setDeleting(null); }}>새 채팅</button></header>
     {listError && <p className="failure" role="alert">{listError}</p>}
+    {creating && <section aria-label="새 프로젝트">
+      <h2>새 프로젝트에서 시작</h2>
+      <form onSubmit={create}>
+        <label htmlFor="project-title">프로젝트 이름</label>
+        <input id="project-title" value={title} onChange={event => setTitle(event.target.value)} maxLength={100} autoFocus required disabled={busy} placeholder="예: 팀 업무 관리 앱" />
+        <div className="actions"><button disabled={busy || !title.trim()}>{busy ? '처리 중…' : '새 프로젝트 만들고 채팅 열기'}</button>
+          <button type="button" className="secondary" disabled={busy} onClick={() => { setCreating(false); setError(''); }}>취소</button></div>
+      </form>
+    </section>}
     <section aria-label="기존 프로젝트">
       <h2>기존 프로젝트</h2>
       {projects === null ? <p role="status">프로젝트를 확인하고 있습니다.</p>
-        : !projects.length ? <p className="muted">저장된 프로젝트가 없습니다. 아래에서 새 프로젝트를 만들어 주세요.</p>
+        : !projects.length ? <p className="muted">저장된 프로젝트가 없습니다. ‘새 채팅’에서 시작하세요.</p>
           : projects.map(project => <article className="project-card" key={project.id} aria-label={project.title}>
             <h3>{project.title}</h3>
             <p className="muted">질문 {project.turn_count}개 · 최근 활동 {new Date(project.updated_at).toLocaleString()}</p>
@@ -104,14 +114,7 @@ function App() {
       </form>
     </section>}
     {error && <p className="failure" role="alert">{error}</p>}
-    <section aria-label="새 프로젝트">
-      <h2>새 프로젝트에서 시작</h2>
-      <form onSubmit={create}>
-        <label htmlFor="project-title">프로젝트 이름</label>
-        <input id="project-title" value={title} onChange={event => setTitle(event.target.value)} maxLength={100} required disabled={busy} placeholder="예: 팀 업무 관리 앱" />
-        <div className="actions"><button disabled={busy || !title.trim()}>{busy ? '처리 중…' : '새 프로젝트 만들고 채팅 열기'}</button></div>
-      </form>
-    </section>
+
   </main>;
 }
 
@@ -119,7 +122,33 @@ function Chat({ projectId, onBack }) {
   const draftKey = `interview-${projectId}-draft`;
   const outboxKey = `interview-${projectId}-outbox`;
   const [history, setHistory] = useState(null);
-  const [analysis, setAnalysis] = useState(false);
+  const [stage, setStage] = useState(1);
+  const [availableStage, setAvailableStage] = useState(1);
+  const [correction, setCorrection] = useState(null);
+  const chatLog = useRef(null);
+  const atLatest = useRef(true);
+  const [showLatest, setShowLatest] = useState(false);
+  const analysis = stage !== 1;
+  function scrollToLatest() {
+    const log = chatLog.current;
+    if (log) log.scrollTop = log.scrollHeight;
+    atLatest.current = true;
+    setShowLatest(false);
+  }
+  function trackScroll() {
+    const log = chatLog.current;
+    atLatest.current = log.scrollHeight - log.clientHeight - log.scrollTop <= 2;
+    setShowLatest(!atLatest.current);
+  }
+  useLayoutEffect(() => {
+    if (!chatLog.current) return;
+    if (atLatest.current) scrollToLatest();
+    else trackScroll();
+  }, [history, stage, correction]);
+  function navigate(next) {
+    if (next === 1) atLatest.current = true;
+    setStage(next);
+  }
   const [draft, setDraft] = useState(() => readSaved(draftKey, projectId === 1 ? readSaved('interview-draft', '') : ''));
   const [sending, setSending] = useState(false);
   const [documentBusy, setDocumentBusy] = useState(false);
@@ -166,7 +195,7 @@ function Chat({ projectId, onBack }) {
   function followUp(question) {
     setDraft(value => value || `질문: ${question.slice(0, 3800)}\n답변: `);
     focusAnswer.current = true;
-    setAnalysis(false);
+    navigate(1);
   }
   async function submit(event) {
     event.preventDefault();
@@ -185,23 +214,26 @@ function Chat({ projectId, onBack }) {
       if (active.current) setError(failure.name === 'TimeoutError' ? '응답 확인 시간이 초과됐습니다. 저장된 기록을 확인한 뒤 다시 전송해 주세요.' : failure.message);
     } finally { if (active.current) setSending(false); }
   }
-  return <main>
-    {!analysis && <>
-      <header><p className="eyebrow">LOCAL DEVELOPMENT AGENT</p>
-        <button className="secondary" onClick={onBack}>프로젝트 선택으로</button>
-        <h1>{history?.project?.title ?? '프로젝트 불러오는 중'}</h1>
-        <p>목적과 사용자를 알려주세요. 필요한 내용을 하나씩 확인하겠습니다.</p></header>
-      <div className="status" aria-live="polite">
-        <span>{loaded ? '대화 저장소 연결됨' : '대화 저장소 확인 중'}</span>
-        <span>{!history ? '문서 모델 설정 확인 중' : history.model === 'configured' ? '문서 모델 연결 설정됨' : '문서 모델 연결 설정 필요'}</span>
-      </div>
-      <section aria-label="인터뷰 대화" aria-busy={!!pending}>
-        <h2>요구사항 인터뷰</h2>
-        {!history?.turns.length && <p className="muted">예: 팀원들이 함께 사용할 업무 관리 앱을 만들고 싶어요.</p>}
+  return <main className={`research-workspace ${stage === 1 ? 'conversation-screen' : ''}`}>
+    <header className="workspace-header">
+      <button className="secondary" onClick={onBack}>채팅 목록</button>
+      <strong>{history?.project?.title ?? '프로젝트 불러오는 중'}</strong>
+      <nav aria-label="프로젝트 단계">
+        {['대화', '요구사항 분석', '생성·검사', '미리보기'].map((name, index) =>
+          <button type="button" key={name} className="secondary" disabled={index + 1 > availableStage || !!correction}
+            aria-current={stage === index + 1 ? 'step' : undefined} onClick={() => navigate(index + 1)}>{name}</button>)}
+      </nav>
+    </header>
+    {!analysis && !correction && <>
+      <h1>요구사항 대화</h1>
+      {(sending || pending) && <ModelRuntime />}
+      <div className="conversation-log">
+      <section ref={chatLog} onScroll={trackScroll} tabIndex={0} aria-label="인터뷰 대화" aria-busy={!!pending}>
+        {!history?.turns.length && <p className="muted">만들고 싶은 앱을 알려주세요.</p>}
         {history?.turns.map(turn => <article key={turn.request_id}>
-          <div className="message user"><strong>나</strong><p>{turn.content}</p></div>
-          <div className="message assistant"><strong>인터뷰 담당자</strong>
-            {turn.status === 'completed' ? <p>{turn.answer}</p> : turn.status === 'pending'
+          <div className="message user"><strong>나</strong><Markdown>{turn.content}</Markdown></div>
+          <div className="message assistant"><strong>요구사항 분석 에이전트</strong>
+            {turn.status === 'completed' ? <Markdown>{turn.answer}</Markdown> : turn.status === 'pending'
               ? <p role="status">답변을 작성하고 있습니다. 새로고침해도 저장된 질문을 다시 확인할 수 있습니다.</p>
               : <><p className="failure">{errors[turn.error] ?? '응답 작성에 실패했습니다.'}</p>
                 <button type="button" disabled={sending || pending || documentBusy} onClick={() => setDraft(turn.content)}>질문 다시 입력</button></>}
@@ -209,20 +241,21 @@ function Chat({ projectId, onBack }) {
           </div>
         </article>)}
       </section>
+      {showLatest && <button type="button" className="latest-message" aria-label="새 답변 보기" onClick={scrollToLatest}>↓</button>}
+      </div>
       {(error || loadError) && <p className="failure" role="alert">{error || loadError}</p>}
       {outbox.current && !sending && !pending && <p className="muted">전송한 질문의 저장 여부를 확인 중입니다. 기록에 없다면 같은 내용을 다시 전송할 수 있습니다.</p>}
-      <form onSubmit={submit}>
+      <form className="conversation-composer" onSubmit={submit}>
         <label htmlFor="answer">전달할 내용</label>
         <textarea id="answer" ref={answerInput} value={draft} onChange={event => setDraft(event.target.value)} maxLength={4000}
-          rows={4} disabled={sending || !!pending || documentBusy} placeholder="만들고 싶은 앱이나 질문에 대한 답을 입력하세요." />
+          rows={2} disabled={sending || !!pending || documentBusy} placeholder="만들고 싶은 앱이나 질문에 대한 답을 입력하세요." />
         <div className="form-footer"><small>{draft.length.toLocaleString()} / 4,000자</small>
           <button disabled={!loaded || !draft.trim() || sending || !!pending || documentBusy}>{sending || pending ? '답변 기다리는 중…' : '전송'}</button></div>
       </form>
-      <ModelRuntime />
     </>}
-    <Requirements projectId={projectId} projectTitle={history?.project?.title} analysis={analysis}
+    <Requirements projectId={projectId} stage={stage} correction={correction} setCorrection={setCorrection}
       disabled={!loaded || sending || !!pending} onBusy={setDocumentBusy} onFollowUp={followUp}
-      onOpenAnalysis={() => setAnalysis(true)} onBackToChat={() => setAnalysis(false)}
+      onNavigate={navigate} onAvailability={setAvailableStage}
       latestSequence={history?.turns.filter(turn => turn.status === 'completed').at(-1)?.sequence} />
   </main>;
 }

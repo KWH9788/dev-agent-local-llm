@@ -37,7 +37,7 @@ export async function reserveGeneration(projectId, document) {
   return generation;
 }
 
-export default function CodeGeneration({ projectId, document, available, disabled, onRevise }) {
+export default function CodeGeneration({ projectId, document, available, disabled, onRevise, stage, previewGeneration, onPreview }) {
   const [rows, setRows] = useState([]);
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
@@ -65,6 +65,12 @@ export default function CodeGeneration({ projectId, document, available, disable
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (failure) { setError(failure.message); }
   }
+  if (stage === 4) {
+    const generation = rows.find(row => row.id === previewGeneration);
+    return generation ? <Delivery key={generation.id} projectId={projectId} generation={generation}
+      available={available} disabled={disabled} onRevise={onRevise} onOpenGeneration={onPreview} workspace />
+      : <p role="status">미리보기의 생성본을 확인하고 있습니다.</p>;
+  }
   return <div className="approval-action">
     <h3>코드 생성</h3>
     <p className="muted">승인 문서에 따라 Python 또는 Node 표준 라이브러리 환경으로 앱·테스트와 HTML·CSS·JS 화면을 생성합니다. 현재는 메모리 내 상태를 지원합니다.</p>
@@ -81,8 +87,9 @@ export default function CodeGeneration({ projectId, document, available, disable
         <p>{row.implementation?.reason ?? '기술 선택 이유가 기록되기 전의 생성본입니다.'}</p>
         <button type="button" className="secondary" onClick={() => download(row.id)}>생성 파일 다운로드</button>
         <ExecutionRuns projectId={projectId} generation={row} available={available} disabled={disabled || pending || sending} />
-        <Delivery projectId={projectId} generation={row} available={available} disabled={disabled || pending || sending} onRevise={onRevise} />
         <VerificationRuns projectId={projectId} generation={row} available={available} disabled={disabled || pending || sending} />
+        <Delivery projectId={projectId} generation={row} available={available} disabled={disabled || pending || sending}
+          onPreview={() => onPreview(row.id)} onOpenGeneration={onPreview} />
       </>}
     </div>)}
   </div>;

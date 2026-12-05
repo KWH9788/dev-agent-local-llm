@@ -62,6 +62,31 @@ class DeliveryTests(unittest.TestCase):
                                  kind='defect', note='빈 제목에 HTML 오류가 표시됩니다.')
         return data.model_copy(update=changes)
 
+    def test_preview_observation_is_version_bound_and_does_not_approve_delivery(self):
+        preview, token = self.preview()
+        source = generation.get_generation(self.project, self.generation)
+        scenario = next(iter(delivery.verification_plan.scenarios(source['document'])))
+        observation = delivery.PreviewObservation(preview_id=preview['id'], result='failed', note=' 관측 기록 ')
+        self.denied(lambda: delivery.save_observation(self.project, self.generation, scenario, observation))
+        delivery.worker('observed', preview['id'], token)
+        with self.assertRaises(HTTPException) as invalid:
+            delivery.save_observation(self.project, self.generation, 'unknown', observation)
+        self.assertEqual(invalid.exception.status_code, 404)
+        self.denied(lambda: delivery.save_observation(self.project, self.generation, scenario,
+                    observation.model_copy(update={'preview_id': uuid4()})))
+        saved = delivery.save_observation(self.project, self.generation, scenario, observation)
+        self.assertEqual(saved['generation_id'], self.generation)
+        self.assertEqual(saved['note'], '관측 기록')
+        interview.initialize(connect)
+        state = delivery.review(self.project, self.generation)
+        self.assertEqual(state['observations'], [saved])
+        self.assertFalse(state['approved'])
+        self.assertFalse(state['can_download'])
+        self.denied(lambda: delivery.approve(self.project, self.generation, self.approval(preview)))
+        cleared = delivery.save_observation(self.project, self.generation, scenario,
+                                           observation.model_copy(update={'result': 'unchecked'}))
+        self.assertEqual(cleared['note'], '')
+
     def test_feedback_requires_open_current_preview_and_is_idempotent(self):
         preview, token = self.preview()
         data = self.feedback(preview)

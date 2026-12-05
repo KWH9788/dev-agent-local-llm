@@ -59,3 +59,95 @@ summary { cursor: pointer; color: #83d8bd; }
 h4 { overflow-wrap: anywhere; }
 .execution-log { max-height: 28rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .service-grid dd { overflow-wrap: anywhere; }
+
+.research-workspace {
+  max-width: none;
+  margin: 0;
+  padding: 12px clamp(12px, 1.5vw, 24px);
+}
+.workspace-header, .workspace-header nav {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.workspace-header { border-bottom: 1px solid #38515f; padding-bottom: 10px; }
+.workspace-header nav { margin-left: auto; }
+.workspace-header button { padding: 6px 10px; }
+.workspace-header [aria-current="step"] { background: #83d8bd; color: #101820; }
+.research-workspace h1 { margin: .5em 0; }
+.conversation-screen { min-height: 100dvh; height: 100dvh; display: flex; flex-direction: column; padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+.conversation-log { flex: 1; min-height: 80px; position: relative; }
+.conversation-log section { height: 100%; overflow: auto; overflow-anchor: none; margin: 0; padding: 12px; }
+.conversation-log article + article { border: 0; margin-top: 10px; padding-top: 0; }
+.conversation-log .message { width: fit-content; max-width: min(88%, 72ch); }
+.conversation-log .user { margin-left: auto; }
+.conversation-log .assistant { background: #101820; }
+.latest-message { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); border-radius: 50%; padding: 4px 12px; }
+.conversation-composer { margin-top: 8px; }
+.conversation-composer textarea { padding: 8px; }
+.conversation-composer .form-footer { margin-top: 4px; }
+.conversation-tools { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+.markdown { overflow-wrap: anywhere; }
+.markdown pre { white-space: pre-wrap; }
+.analysis-card { padding: 12px 16px; border: 1px solid #38515f; border-radius: 10px; }
+.research-workspace .requirement-document article + article { margin-top: 8px; padding-top: 0; border: 0; }
+.analysis-card .markdown p { margin: 8px 0; }
+.analysis-card .markdown ul { margin: 6px 0; }
+.preview-launch { margin-top: 32px; }
+.app-preview-frame { width: 100%; height: 70dvh; border: 1px solid #688391; border-radius: 10px; background: white; }
+.preview-panel {
+  position: fixed;
+  z-index: 10;
+  top: 15dvh;
+  right: 12px;
+  width: max-content;
+  max-width: calc(100vw - 16px);
+}
+.preview-panel:has(.preview-panel-header) {
+  width: var(--panel-width);
+  max-height: 75dvh;
+  overflow: auto;
+  padding: 0 12px 12px;
+  border: 1px solid #688391;
+  border-radius: 12px;
+  background: #192731;
+  box-shadow: 0 10px 30px #10182080;
+}
+.preview-panel-header { position: sticky; top: 0; display: flex; gap: 8px; background: #192731; padding: 10px 0; }
+.preview-handle { cursor: grab; touch-action: none; user-select: none; background: #192731; }
+.preview-handle:active { cursor: grabbing; }
+.preview-panel-header .preview-handle { flex: 1; text-align: left; }
+.scenario-observation { border-top: 1px solid #38515f; padding: 10px 0; }
+.conversation-tools .actions { margin-top: 0; }
+.preview-workspace { border: 0; padding: 0; background: none; margin: 8px 0; }
+.preview-actions { border: 0; padding: 0; background: none; }
+
+body:has(.research-workspace) { background: #f5f5f0; color: #202e29; }
+.research-workspace {
+  --workspace-accent: #204d3c;
+  --workspace-border: #b9c3ba;
+  --workspace-muted: #53665d;
+  --workspace-surface: #fff;
+}
+.research-workspace :is(.workspace-header, section, article, .analysis-card, .approval-review, .requirement-editor, .editor-item, .editor-scenario, .scenario-observation) {
+  border-color: var(--workspace-border);
+}
+.research-workspace :is(section, input, select, textarea, .preview-handle, .preview-panel:has(.preview-panel-header), .preview-panel-header) {
+  background: var(--workspace-surface);
+  border-color: var(--workspace-border);
+}
+.research-workspace :is(a, summary, .healthy, .assistant strong) { color: var(--workspace-accent); }
+.research-workspace :is(.muted, small, .status) { color: var(--workspace-muted); }
+.research-workspace .failure { color: #982f28; }
+.research-workspace button, .research-workspace [aria-current="step"] { background: var(--workspace-accent); color: white; }
+.research-workspace .secondary:not([aria-current]) {
+  background: var(--workspace-surface);
+  border-color: var(--workspace-border);
+  color: var(--workspace-accent);
+}
+.research-workspace .danger, .research-workspace .secondary.danger { color: #982f28; background: #fae9e6; }
+.research-workspace :is(button, textarea, input, select, summary):focus-visible { outline: 3px solid #b26a22; outline-offset: 2px; }
+.research-workspace .user { background: #e3efe3; }
+.research-workspace .conversation-log .assistant { background: #f5f5f0; }
+.research-workspace :is(.preview-workspace, .preview-actions) { background: none; }

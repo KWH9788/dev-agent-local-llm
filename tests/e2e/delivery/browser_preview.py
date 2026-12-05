@@ -14,11 +14,16 @@ with sync_playwright() as p:
         page.get_by_role('button', name='코드 생성·디버깅 상태 보기').click()
         expect(page.get_by_role('heading', name='코드 생성·디버깅 상태', exact=True)).to_be_visible()
 
+    def open_preview_management():
+        page.get_by_role('button',name='미리보기 열기',exact=True).click()
+        expect(page.get_by_role('heading',name='웹앱 미리보기')).to_be_visible()
+        page.get_by_text('미리보기 관리·최종 승인',exact=True).click()
+
     try:
         fixed=os.environ.get('FIXED_GENERATION')
         if fixed:
             open_product()
-            page.get_by_role('link',name='수정본 미리보기로 이동').click()
+            page.get_by_role('button',name='수정본 미리보기로 이동').click()
             with page.expect_popup() as preview:
                 page.locator('#delivery-'+fixed).get_by_role('link',name='새 화면에서 앱 열기').click()
             page=preview.value
@@ -37,6 +42,7 @@ with sync_playwright() as p:
         assert not errors,errors
         if broken:
             open_product()
+            open_preview_management()
             kind=page.get_by_label('요청 유형')
             note=page.get_by_label('발견 내용 또는 원하는 변경')
             submit=page.get_by_role('button',name='개선 요청 제출')
@@ -49,6 +55,7 @@ with sync_playwright() as p:
             expect(editor.get_by_text(change,exact=False)).to_be_visible()
             editor.get_by_role('button',name='편집 닫기').click()
             page.get_by_role('button', name='코드 생성·디버깅 상태 보기').click()
+            open_preview_management()
             kind.select_option('defect')
             defect='Amount 2에서 Add를 누르면 Value가 0 그대로입니다.'
             note.fill(defect)

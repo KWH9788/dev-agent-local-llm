@@ -9,7 +9,7 @@ from playwright.sync_api import expect, sync_playwright
 base = os.environ['PRODUCT_URL']
 title = 'Research screen flow'
 initial = '팀원의 업무 목록을 보여 주세요. 타인의 업무는 접근을 거부하고 오류에는 다시 시도를 안내하세요.'
-revision = '내 업무 목록의 항목에는 업무 제목과 상태를 보여 주세요.'
+revision = '내 업무 목록의 항목에는 **업무 제목**과 상태를 보여 주세요.'
 
 
 def submit(page, path, action):
@@ -24,6 +24,7 @@ with sync_playwright() as playwright:
     browser = playwright.chromium.launch()
     page = browser.new_page()
     page.goto(base + '/projects')
+    page.get_by_role('button', name='새 채팅', exact=True).click()
     page.get_by_label('프로젝트 이름').fill(title)
     project = submit(page, '/api/projects', page.get_by_role('button', name='새 프로젝트 만들고 채팅 열기'))
     project_path = f"/api/projects/{project['id']}"
@@ -34,7 +35,7 @@ with sync_playwright() as playwright:
     chat.fill(initial)
     turn = submit(page, project_path + '/interview/turns', send)
     assert turn['status'] == 'completed', turn
-    page.get_by_role('button', name='프로젝트 선택으로').click()
+    page.get_by_role('button', name='채팅 목록').click()
     page.get_by_role('article', name=title).get_by_role('button', name='이어서 채팅').click()
     history = page.request.get(base + project_path + '/interview').json()
     assert history['project']['id'] == project['id'] and history['turns'][0] == turn
@@ -43,10 +44,23 @@ with sync_playwright() as playwright:
     expect(page.get_by_role('heading', name='요구사항 분석 결과')).to_be_visible()
     expect(chat).to_have_count(0)
     expect(page.get_by_role('heading', name='요구사항 문서 v1 · 생성됨 · 승인 전')).to_be_visible()
+    item = page.locator('details.analysis-card').first
+    item.locator('summary').click()
+    item.get_by_role('button', name='이 내용 수정').click()
+    page.get_by_label('바꿀 문장').fill('저장하지 않을 문장')
+    page.get_by_role('button', name='취소', exact=True).click()
+    expect(item.locator('summary')).to_be_focused()
+    assert page.request.get(base + project_path + '/requirements/' + first['id']).json() == first
+    assert page.request.get(base + project_path + '/interview').json()['turns'] == history['turns']
+    item.get_by_role('button', name='이 내용 수정').click()
+    expect(page.get_by_label('바꿀 문장')).to_have_value('')
+    page.get_by_role('button', name='취소', exact=True).click()
 
-    page.get_by_role('button', name='요구사항 챗으로 돌아가기').click()
+
+    page.get_by_role('button', name='대화', exact=True).click()
     chat.fill(revision)
     assert submit(page, project_path + '/interview/turns', send)['status'] == 'completed'
+    expect(page.locator('.message.user').last.locator('.markdown strong')).to_have_text('업무 제목')
     second = submit(page, project_path + '/requirements', analyze)
     assert second['id'] != first['id'] and second['version'] == 2
     assert second['source_turns'][-1]['content'] == revision
@@ -61,7 +75,7 @@ with sync_playwright() as playwright:
     payload = {'request_id': str(uuid4()), 'document_id': second['id'], 'version': second['version']}
     assert page.request.post(base + generation_path, data=payload).status == 409
     assert page.request.get(base + generation_path).json()['generations'] == []
-    generate = page.get_by_role('button', name='이 요구사항으로 생성')
+    generate = page.get_by_role('button', name='이 버전 승인하고 코드 생성 요청')
     expect(generate).to_be_disabled()
     page.get_by_role('checkbox', name='고객 역할의 운영자로서', exact=False).check()
     generation = submit(page, generation_path, generate)

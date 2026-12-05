@@ -60,6 +60,7 @@ export default function VerificationRuns({ projectId, generation, available, dis
       {['queued', 'repair_queued'].includes(record.status) && <>
         <p>검증을 기다리고 있습니다. 개발 세션이 실행 중이면 자동으로 진행됩니다.</p><button type="button" disabled={busy} onClick={cancel}>예약 취소</button>
       </>}
+      <details><summary>검사 기록 보기</summary>
       {record.attempts.map(attempt => <details key={attempt.id}>
         <summary>검사 {new Date(attempt.created_at).toLocaleString()} · {attempt.status}</summary>
         <p>생성본 {attempt.generation_id} · 종료 코드 {attempt.exit_code ?? '실행 전'}</p>
@@ -82,6 +83,7 @@ export default function VerificationRuns({ projectId, generation, available, dis
       </details>)}
       {record.repairs.map(repair => <p key={repair.id}>수정 {JSON.stringify(repair.issue_counts)} · {repair.status} · 생성본 {repair.generation_id}{repair.error && ` · ${repair.error}`}</p>)}
       <button type="button" className="secondary" onClick={download}>검증·결함·수정 기록 다운로드</button>
+      </details>
     </>}
     <p className="muted">자동 검사 통과 후에도 직접 앱 확인과 최종 승인이 필요합니다.</p>
   </section>;
