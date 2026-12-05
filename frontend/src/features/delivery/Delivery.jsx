@@ -70,6 +70,21 @@ export default function Delivery({ projectId, generation, available, disabled, o
     } catch (failure) { setFeedbackError(failure.message); }
     finally { setBusy(false); }
   }
+  const feedbackHistory = feedback.length > 0 && (<div aria-label="미리보기 요청 내역">
+      <h5>미리보기 요청 내역</h5>
+      {feedback.map(row => {
+        const revise = row.kind === 'requirements_change' || row.error === 'preview_requirements_change';
+        return <div key={row.id}>
+          <p>{row.note}</p>
+          <p role="status">{revise ? '요구사항 변경 · 새 버전 검토 및 승인 필요' : feedbackStatuses[row.verification_status]}</p>
+          {revise && available && <button type="button" disabled={disabled || busy} onClick={() => onRevise(row.note)}>요구사항 편집·재승인으로 이동</button>}
+          {row.error && !revise && <p className="failure">{feedbackErrors[row.error] ?? '요청이 보류됐습니다. 검증 기록에서 사유를 확인하세요.'}</p>}
+          {row.fixed_generation_id && (row.fixed_generation_id === generation.id
+            ? <p>위에서 미리보기를 시작해 수정된 동작을 직접 확인하세요.</p>
+            : <button type="button" className="secondary" onClick={() => onOpenGeneration(row.fixed_generation_id)}>수정본 미리보기로 이동</button>)}
+        </div>;
+      })}
+    </div>);
   const canEmbed = preview?.status === 'ready' && window.location.origin === import.meta.env.VITE_PREVIEW_FRAME_ANCESTOR
     && new URL(url()).origin !== window.location.origin;
   return <section className={workspace ? 'preview-workspace' : 'preview-actions'} id={`delivery-${generation.id}`} aria-label="직접 확인과 결과물">
@@ -78,6 +93,7 @@ export default function Delivery({ projectId, generation, available, disabled, o
         if (preview || await act('/previews', { request_id: newRequestId() })) onPreview();
       }}>{busy ? '미리보기 요청 중…' : '미리보기 열기'}</button>
       {error && <p role="alert" className="failure">{error}</p>}
+      {feedbackHistory}
     </div>}
     {workspace && <>
     {preview?.status !== 'ready' && <p role="status">{preview ? '미리보기 준비 중…' : state?.previews[0]?.error ?? '실행 중인 미리보기가 없습니다.'}</p>}
@@ -112,21 +128,7 @@ export default function Delivery({ projectId, generation, available, disabled, o
       </form>}
     </>}
     {feedbackError && <p role="alert" className="failure">{feedbackError}</p>}
-    {feedback.length > 0 && <div aria-label="미리보기 요청 내역">
-      <h5>미리보기 요청 내역</h5>
-      {feedback.map(row => {
-        const revise = row.kind === 'requirements_change' || row.error === 'preview_requirements_change';
-        return <div key={row.id}>
-          <p>{row.note}</p>
-          <p role="status">{revise ? '요구사항 변경 · 새 버전 검토 및 승인 필요' : feedbackStatuses[row.verification_status]}</p>
-          {revise && available && <button type="button" disabled={disabled || busy} onClick={() => onRevise(row.note)}>요구사항 편집·재승인으로 이동</button>}
-          {row.error && !revise && <p className="failure">{feedbackErrors[row.error] ?? '요청이 보류됐습니다. 검증 기록에서 사유를 확인하세요.'}</p>}
-          {row.fixed_generation_id && (row.fixed_generation_id === generation.id
-            ? <p>위에서 미리보기를 시작해 수정된 동작을 직접 확인하세요.</p>
-            : <button type="button" className="secondary" onClick={() => onOpenGeneration(row.fixed_generation_id)}>수정본 상태로 이동</button>)}
-        </div>;
-      })}
-    </div>}
+    {feedbackHistory}
     {state?.previews[0]?.error && <p className="failure">{state.previews[0].error}</p>}
     {state?.blockers.map(message => <p className="failure" key={message}>{message}</p>)}
     {ids.map(id => <div key={id}>

@@ -37,7 +37,7 @@ export async function reserveGeneration(projectId, document) {
   return generation;
 }
 
-export default function CodeGeneration({ projectId, document, available, disabled, onRevise, stage, previewGeneration, onPreview, onOpenGeneration }) {
+export default function CodeGeneration({ projectId, document, available, disabled, onRevise, stage, previewGeneration, onPreview }) {
   const [rows, setRows] = useState([]);
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
@@ -68,7 +68,7 @@ export default function CodeGeneration({ projectId, document, available, disable
   if (stage === 4) {
     const generation = rows.find(row => row.id === previewGeneration);
     return generation ? <Delivery key={generation.id} projectId={projectId} generation={generation}
-      available={available} disabled={disabled} onRevise={onRevise} onOpenGeneration={onOpenGeneration} workspace />
+      available={available} disabled={disabled} onRevise={onRevise} onOpenGeneration={onPreview} workspace />
       : <p role="status">미리보기의 생성본을 확인하고 있습니다.</p>;
   }
   return <div className="approval-action">
@@ -89,7 +89,7 @@ export default function CodeGeneration({ projectId, document, available, disable
         <ExecutionRuns projectId={projectId} generation={row} available={available} disabled={disabled || pending || sending} />
         <VerificationRuns projectId={projectId} generation={row} available={available} disabled={disabled || pending || sending} />
         <Delivery projectId={projectId} generation={row} available={available} disabled={disabled || pending || sending}
-          onPreview={() => onPreview(row.id)} />
+          onPreview={() => onPreview(row.id)} onOpenGeneration={onPreview} />
       </>}
     </div>)}
   </div>;

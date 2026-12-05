@@ -159,11 +159,7 @@ export default function Requirements({
     <CodeGeneration key={document.id} projectId={projectId} document={document}
       available={loaded && !!review?.available_for_implementation} disabled={disabled || acting}
       onRevise={editDocument} stage={stage} previewGeneration={previewGeneration}
-      onPreview={id => { setPreviewGeneration(id); onNavigate(4); }}
-      onOpenGeneration={id => {
-        onNavigate(3);
-        requestAnimationFrame(() => window.document.getElementById(`delivery-${id}`)?.scrollIntoView());
-      }} />
+      onPreview={id => { setPreviewGeneration(id); onNavigate(4); }} />
   </>;
   return <>
     <h1>요구사항 분석 결과</h1>
