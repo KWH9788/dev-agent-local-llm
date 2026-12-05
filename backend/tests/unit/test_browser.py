@@ -473,6 +473,48 @@ class BrowserPlanTests(unittest.TestCase):
         self.assertNotIn('retained_display_observation', browser_model.expected_conditions(
             scenario, "초기에는 '공개 범위 일부'를 표시한다.")[1])
 
+    def test_retained_edit_compiles_distinct_post_submit_observations(self):
+        scenario = {'kind':'exception','steps':['범위 편집을 누른다','별칭을 비운다','변경 저장을 누른다'],
+                    'expected':'별칭을 입력하세요. 문구가 표시되며 확정된 공개 범위 전체와 편집 상태가 유지된다.'}
+        description = ("초기에는 '공개 범위 전체'를 표시한다. 편집 조작 이름은 정확히 '범위 편집'이다. "
+                       "입력의 접근 가능한 이름은 정확히 '별칭'이다. 제출 조작 이름은 정확히 '변경 저장'이다. "
+                       "빈 값은 '별칭을 입력하세요.'를 표시한다.")
+        doc = document()
+        doc['content']['requirements'][0].update(description=description,scenarios=[scenario])
+        field = {'by':'input','value':'editable'}
+        first = {'op':'click','target':browser_obligations.current_button('범위 편집')}
+        clear = {'op':'fill','target':field,'value':''}
+        last = {'op':'click','target':browser_obligations.current_button('변경 저장')}
+        proposed = {'id':'REQ-001:1','procedures':[
+            {'source_step':i,'rationale':text,'steps':[step],'observation':None}
+            for i,(text,step) in enumerate(zip(scenario['steps'],[first,clear,last]),1)]}
+        proposed['procedures'][1]['name_observations'] = [{'after_step':0,'target':field}]
+        refs = [{'source_step':3,'step_index':position} for position in (2,3,4)]
+        outcome = {'condition_index':1,'scope':'specific','status':'covered','reason':'세 가지 결과 확인','observations':refs}
+        reviewed = {'procedures':[{'source_step':i,'status':'covered','reason':'승인된 조작과 결과', 'checked_steps':checks}
+                                  for i,checks in enumerate(([1,3],[1,3],[2,3,4]),1)],
+                    'expected_conditions':[outcome]}
+        incomplete = {**reviewed,'expected_conditions':[{**outcome,'observations':refs[:-1]}]}
+        with patch.object(code_model,'request_json',side_effect=[proposed,incomplete,proposed,reviewed]) as client:
+            case, = browser_model.generate(doc)['cases']
+        self.assertEqual([s['op'] for s in case['steps']],['expect','click','expect','expect','fill','expect',
+                                                         'click','expect','expect','expect'])
+        message, retained, editing = case['steps'][-3:]
+        self.assertEqual(message['target'],{'by':'text','value':'별칭을 입력하세요.'})
+        self.assertEqual((retained['target']['value'],retained['property'],retained['value']),('공개 범위 전체','count',1))
+        self.assertEqual(editing, {'op':'expect','target':field,'property':'visible','value':True})
+        proposal_call, review_call, retry_call, _ = client.call_args_list
+        entries = proposal_call.kwargs['schema']['anyOf'][0]['properties']['procedures']['prefixItems']
+        self.assertTrue(all(entry['properties']['observation']=={'type':'null'} for entry in entries))
+        names = entries[1]['properties']['name_observations']['items']['properties']
+        self.assertEqual(names['after_step']['const'],0)
+        approved = review_call.args[1]['approved_expected_conditions']
+        self.assertEqual(approved[0]['required_observations'],refs)
+        self.assertEqual(retry_call.args[1]['previous_proposal']['findings'][0]['condition_index'],1)
+        actions = browser_obligations.approved_screen_actions(description,scenario['steps'],[])
+        extra = {**scenario,'expected':scenario['expected']+' 뒤로 버튼은 표시된다.'}
+        self.assertNotIn('retained_edit_observation',browser_model.expected_conditions(extra,description,screen_actions=actions)[0])
+
     def test_localized_clear_and_submit_bind_only_approved_controls(self):
         description = "적용 조작 이름은 정확히 '수량 반영'이다."
         procedures = ['수량에 12를 입력한다','수량을 비운다','수량 반영을 누른다','새로고침한다','승인되지 않은 버튼을 누른다']
