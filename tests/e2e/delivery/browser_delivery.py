@@ -53,6 +53,14 @@ try:
         '-e','FIXED_GENERATION='+(generation if fixture.get('feedback_submitted') else ''),
         '-v',str(Path('tests/e2e/delivery/browser_preview.py').resolve())+':/probe.py:ro',
         'dev-agent-browser:1.56.0','/probe.py'],check=True,timeout=90,text=True)
+    for _ in range(30):
+        state=request(path)
+        if not submit_feedback:
+            assert not state['blockers'],state['blockers']
+        if any(p['id']==identifier and p['status']=='ready' and p['requests']>0 for p in state['previews']):break
+        time.sleep(1)
+    else:raise AssertionError({'error':'Actual preview requests were not recorded',
+        'previews':[{key:p.get(key) for key in ('status','requests','error')} for p in state['previews']]})
     if submit_feedback:
         # The reviewed UI defers feedback. Exercise the existing server endpoints independently.
         change = request(path+'/feedback', {'preview_id':identifier, 'kind':'requirements_change',
@@ -69,13 +77,6 @@ try:
         submitted = True
         print('PASS: Chromium preview and feedback API -> version-bound defect and requirements change')
         sys.exit(0)
-    for _ in range(30):
-        state=request(path)
-        assert not state['blockers'],state['blockers']
-        if any(p['id']==identifier and p['status']=='ready' and p['requests']>0 for p in state['previews']):break
-        time.sleep(1)
-    else:raise AssertionError({'error':'Actual preview requests were not recorded',
-        'previews':[{key:p.get(key) for key in ('status','requests','error')} for p in state['previews']]})
     assert not state['approved']
     request(path+'/approval',{'request_id':str(uuid4()),'preview_id':identifier,'verification_id':record['id'],'confirmed':True,
         'observations':[{'scenario_id':key,'passed':True,'note':'합성 통합 검사: 실제 미리보기 조작 후 서버에 최종 확인 제출'} for key in state['scenarios']]})
