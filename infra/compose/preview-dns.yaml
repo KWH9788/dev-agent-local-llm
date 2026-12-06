@@ -1,0 +1,16 @@
+services:
+  dns:
+    build:
+      context: .
+      dockerfile: preview-dns.Dockerfile
+    command: [-conf, /Corefile]
+    environment:
+      PREVIEW_DNS_ADDRESS: ${PREVIEW_DNS_ADDRESS:?Set the DGX Tailscale IPv4 address}
+    ports:
+      - "${PREVIEW_DNS_ADDRESS}:53:1053/udp"
+      - "${PREVIEW_DNS_ADDRESS}:53:1053/tcp"
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
