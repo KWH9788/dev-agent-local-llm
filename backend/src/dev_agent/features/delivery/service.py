@@ -1,6 +1,7 @@
 """Approval-bound previews, human observations and reproducible delivery bundles."""
 import io
 import json
+import os
 import re
 import sys
 import zipfile
@@ -355,9 +356,12 @@ def worker(action, preview_id=None, token=None, data=None):
             if type(port) is not int or not 1024<=port<=65535:
                 raise ValueError('Invalid preview port')
             hostname=data.get('hostname')
-            if (source['implementation'] or {}).get('storage')=='localStorage':
-                if not isinstance(hostname,str) or not re.fullmatch(r'preview-[0-9a-f]{32}\.localhost',hostname):
-                    raise ValueError('Browser storage needs an isolated preview hostname')
+            storage = (source['implementation'] or {}).get('storage') == 'localStorage'
+            tailnet = bool(os.environ.get('PREVIEW_TAILNET_CLIENTS'))
+            suffix = 'test' if tailnet else 'localhost'
+            if storage or tailnet:
+                if not isinstance(hostname, str) or not re.fullmatch(rf'preview-[0-9a-f]{{32}}\.{suffix}', hostname):
+                    raise ValueError('Expected an isolated preview hostname')
             elif hostname is not None:
                 raise ValueError('Unexpected preview hostname')
             db.execute("UPDATE app_preview SET status='ready',port=%s,hostname=%s,heartbeat=now() WHERE id=%s",

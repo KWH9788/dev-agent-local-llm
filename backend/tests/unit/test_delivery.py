@@ -50,6 +50,21 @@ class DeliveryTests(unittest.TestCase):
         delivery.worker('ready',row['id'],token,{'port':18089})
         return row,token
 
+    def test_tailnet_requires_a_session_hostname_on_ready(self):
+        row = delivery.reserve_preview(self.project, self.generation, delivery.Request(request_id=uuid4()))
+        claim = delivery.worker('claim', row['id'])
+        token = UUID(claim['preview']['token'])
+        hostname = f'preview-{uuid4().hex}.test'
+        with self.assertRaises(ValueError):
+            delivery.worker('ready', row['id'], token, {'port': 18089, 'hostname': hostname})
+        with patch.dict(delivery.os.environ, {'PREVIEW_TAILNET_CLIENTS': '100.64.0.2'}):
+            for invalid in (None, 'example.test', hostname.replace('.test', '.localhost')):
+                with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                    delivery.worker('ready', row['id'], token, {'port': 18089, 'hostname': invalid})
+            delivery.worker('ready', row['id'], token, {'port': 18089, 'hostname': hostname})
+        state = delivery.review(self.project, self.generation)
+        self.assertEqual(state['previews'][0]['hostname'], hostname)
+
     def approval(self,preview):
         source=generation.get_generation(self.project,self.generation)
         return delivery.Approval(request_id=uuid4(),preview_id=preview['id'],

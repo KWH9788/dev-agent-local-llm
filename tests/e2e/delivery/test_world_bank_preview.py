@@ -3,6 +3,7 @@ import base64
 from email.message import Message
 import http.client
 import importlib
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -74,10 +75,10 @@ class PreviewTests(unittest.TestCase):
     def test_preview_embedding_is_opt_in_to_one_distinct_loopback_origin(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(gateway, "ROOT", Path(tmp)):
             with patch.dict(os.environ, {}, clear=True):
-                self.assertEqual(gateway.settings()[-1], "'none'")
+                self.assertEqual(gateway.settings()[3], "'none'")
             allowed = "http://127.0.0.1:18546"
             with patch.dict(os.environ, {"PREVIEW_FRAME_ANCESTOR": allowed}, clear=True):
-                self.assertEqual(gateway.settings()[-1], allowed)
+                self.assertEqual(gateway.settings()[3], allowed)
             for settings in ({"PREVIEW_FRAME_ANCESTOR": "*"},
                              {"PREVIEW_FRAME_ANCESTOR": "http://127.0.0.1:8089"},
                              {"PREVIEW_FRAME_ANCESTOR": "http://127.0.0.1:18546; default-src *"},
@@ -93,7 +94,88 @@ class PreviewTests(unittest.TestCase):
               patch.object(gateway, "cli", return_value=identifier),
               patch.object(gateway, "serve") as serve):
             gateway.work(Path("/workspace"), "127.0.0.1", 18549, None, origin)
-        serve.assert_called_once_with(identifier, Path("/workspace") / identifier, "127.0.0.1", 18549, None, origin)
+        serve.assert_called_once_with(identifier, Path("/workspace") / identifier, "127.0.0.1", 18549, None, origin, frozenset())
+
+    def test_tailnet_requires_explicit_peers_and_exact_origin(self):
+        valid = {"BIND_ADDRESS": "100.64.0.1", "PREVIEW_PORT": "18579",
+                 "PREVIEW_FRAME_ANCESTOR": "http://100.64.0.1:18576",
+                 "PREVIEW_TAILNET_CLIENTS": "100.64.0.2, 100.64.0.3"}
+        with tempfile.TemporaryDirectory() as tmp, patch.object(gateway, "ROOT", Path(tmp)):
+            with patch.dict(os.environ, valid, clear=True):
+                self.assertEqual(gateway.settings(),
+                    ("100.64.0.1", 18579, None, valid["PREVIEW_FRAME_ANCESTOR"],
+                     frozenset(map(ipaddress.IPv4Address, ("100.64.0.2", "100.64.0.3")))))
+            for override in (
+                    {"PREVIEW_TAILNET_CLIENTS": ""},
+                    {"PREVIEW_TAILNET_CLIENTS": "192.168.0.10"},
+                    {"PREVIEW_FRAME_ANCESTOR": ""},
+                    {"PREVIEW_FRAME_ANCESTOR": "http://100.64.0.2:18576"},
+                    {"PREVIEW_FRAME_ANCESTOR": "http://100.64.0.1:18579"},
+                    {"PREVIEW_WORLD_BANK_GENERATION": str(uuid4())},
+                    {"BIND_ADDRESS": "0.0.0.0"}):
+                with self.subTest(override=override), patch.dict(os.environ, {**valid, **override}, clear=True):
+                    with self.assertRaises(ValueError):
+                        gateway.settings()
+
+    def test_tailnet_session_listener_rejects_other_hosts_and_clients(self):
+        origin = "http://100.64.0.1:18576"
+        for storage in (None, "localStorage"):
+            with self.subTest(storage=storage), tempfile.TemporaryDirectory() as temp:
+                with socket.socket() as address:
+                    address.bind(("127.0.0.1", 0))
+                    port = address.getsockname()[1]
+                ready = threading.Event()
+                advertised = {}
+
+                def cli(action, *args):
+                    if action == "claim":
+                        return {"id": str(uuid4()), "preview": {"token": str(uuid4())},
+                                "implementation": {"storage": storage}}
+                    if action == "ready":
+                        advertised.update(args[-1])
+                        ready.set()
+                    return True
+
+                def run(args, data=None, timeout=20):
+                    if args[-1] == "--prepare-application":
+                        return "python-3.12-stdlib"
+                    if args[:3] == ["docker", "exec", "-i"]:
+                        return json.dumps({"status": 200, "content_type": "text/plain", "body": "b2s="})
+                    return "true"
+
+                def request(host, source="127.0.0.1"):
+                    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3, source_address=(source, 0))
+                    try:
+                        conn.request("GET", "/", headers={"Host": f"{host}:{port}"})
+                        response = conn.getresponse()
+                        return response.status, response.getheader("Content-Security-Policy")
+                    finally:
+                        conn.close()
+
+                with (patch.object(gateway, "run", side_effect=run),
+                      patch.object(gateway, "cli", side_effect=cli),
+                      patch.object(gateway.subprocess, "run"),
+                      patch.object(gateway, "stop", threading.Event())):
+                    # Exercise the real socket with loopback peers in the network-disabled CI container.
+                    worker = threading.Thread(target=gateway.serve, daemon=True,
+                        args=(uuid4(), Path(temp) / "preview", "127.0.0.1", port, None,
+                              origin, frozenset({ipaddress.IPv4Address("127.0.0.1")})))
+                    worker.start()
+                    try:
+                        self.assertTrue(ready.wait(5))
+                        host = advertised["hostname"]
+                        self.assertRegex(host, r"^preview-[0-9a-f]{32}\.test$")
+                        status, policy = request(host)
+                        self.assertEqual(status, 200)
+                        self.assertIn("frame-ancestors " + origin, policy)
+                        self.assertEqual("allow-same-origin" in policy, bool(storage))
+                        self.assertEqual(request("preview-" + uuid4().hex + ".test")[0], 421)
+                        with self.assertRaises((ConnectionResetError, http.client.RemoteDisconnected)):
+                            request(host, source="127.0.0.2")
+                    finally:
+                        gateway.stop.set()
+                        worker.join(6)
+                    self.assertFalse(worker.is_alive())
 
     def test_preview_route_is_bound_to_generation_and_visible_to_the_browser(self):
         generation = str(uuid4())

@@ -33,36 +33,49 @@ def cli(action, identifier=None, token=None, data=None):
     return json.loads(run(COMMAND+args,data or {}))
 
 
+TAILNET_IPV4 = ipaddress.IPv4Network('100.64.0.0/10')
+
+
 def settings():
     values={}
     path=ROOT/'.env'
+    keys=('BIND_ADDRESS','PREVIEW_PORT','PREVIEW_WORLD_BANK_GENERATION','PREVIEW_FRAME_ANCESTOR',
+          'PREVIEW_TAILNET_CLIENTS')
     if path.exists():
         for line in path.read_text().splitlines():
             key,sep,value=line.partition('=')
-            if sep and key in ('BIND_ADDRESS','PREVIEW_PORT','PREVIEW_WORLD_BANK_GENERATION','PREVIEW_FRAME_ANCESTOR'):
-                values[key]=value.strip().strip('\"\'')
+            if sep and key in keys:
+                values[key]=value.strip().strip('"\'')
     bind=os.environ.get('BIND_ADDRESS',values.get('BIND_ADDRESS','127.0.0.1'))
-    ipaddress.ip_address(bind)
+    address=ipaddress.ip_address(bind)
     port=int(os.environ.get('PREVIEW_PORT',values.get('PREVIEW_PORT','8089')))
     if not 1024<=port<=65535:
         raise ValueError('Invalid PREVIEW_PORT')
     world_bank=os.environ.get('PREVIEW_WORLD_BANK_GENERATION',values.get('PREVIEW_WORLD_BANK_GENERATION',''))
     ancestor=os.environ.get('PREVIEW_FRAME_ANCESTOR',values.get('PREVIEW_FRAME_ANCESTOR',''))
+    clients=os.environ.get('PREVIEW_TAILNET_CLIENTS',values.get('PREVIEW_TAILNET_CLIENTS',''))
+    tailnet_clients=frozenset(ipaddress.IPv4Address(value.strip()) for value in clients.split(',')) if clients else frozenset()
+    if tailnet_clients and (address not in TAILNET_IPV4
+                            or not all(client in TAILNET_IPV4 for client in tailnet_clients)
+                            or not ancestor or world_bank):
+        raise ValueError('Tailnet previews require private Tailscale IPv4 peers and one frame origin')
     if ancestor:
-        match=re.fullmatch(r'http://127[.]0[.]0[.]1:([0-9]{4,5})',ancestor)
-        if not match or not 1024<=int(match[1])<=65535 or int(match[1])==port or bind!='127.0.0.1':
-            raise ValueError('PREVIEW_FRAME_ANCESTOR requires a distinct loopback test origin')
-    return bind,port,str(UUID(world_bank)) if world_bank else None,ancestor or "'none'"
+        match=re.fullmatch(rf'http://{re.escape(bind)}:([0-9]{{4,5}})',ancestor)
+        if (not match or not 1024<=int(match[1])<=65535 or int(match[1])==port
+                or (not tailnet_clients and bind!='127.0.0.1')):
+            raise ValueError('PREVIEW_FRAME_ANCESTOR must be the exact UI origin on a different port')
+    return bind,port,str(UUID(world_bank)) if world_bank else None,ancestor or "'none'",tailnet_clients
 
 
-def serve(identifier, output, bind, port, world_bank_generation=None, frame_ancestor="'none'"):
+def serve(identifier, output, bind, port, world_bank_generation=None, frame_ancestor="'none'", tailnet_clients=frozenset()):
     artifact=cli('claim',identifier)
     if not artifact:
         return
     token=artifact['preview']['token']
     storage=(artifact.get('implementation') or {}).get('storage')=='localStorage'
     world_bank=world_bank_generation is not None and str(artifact['id'])==world_bank_generation
-    hostname=f'preview-{uuid4().hex}.localhost' if storage else None
+    suffix = 'test' if tailnet_clients else 'localhost'
+    hostname=f'preview-{uuid4().hex}.{suffix}' if storage or tailnet_clients else None
     expected_hosts=()
     if hostname:
         expected_hosts=(f'{hostname}:{port}',)
@@ -117,7 +130,7 @@ def serve(identifier, output, bind, port, world_bank_generation=None, frame_ance
                 nonlocal pending_observations
                 host=self.headers.get('Host','').lower()
                 if (expected_hosts and host not in expected_hosts) or (not expected_hosts and re.fullmatch(
-                        r'preview-[0-9a-f]{32}\.localhost',host.split(':',1)[0].rstrip('.'))):
+                        r'preview-[0-9a-f]{32}\.(?:localhost|test)',host.split(':',1)[0].rstrip('.'))):
                     self.send_error(421)
                     return
                 if not active.is_set() or not slots.acquire(timeout=8):
@@ -184,7 +197,12 @@ def serve(identifier, output, bind, port, world_bank_generation=None, frame_ance
             def log_message(self,*args):
                 pass
 
-        server=ThreadingHTTPServer(('127.0.0.1' if storage or world_bank else bind,port),Handler)
+        class PreviewServer(ThreadingHTTPServer):
+            def verify_request(self, request, client_address):
+                return not tailnet_clients or ipaddress.IPv4Address(client_address[0]) in tailnet_clients
+
+        listen_address = '127.0.0.1' if not tailnet_clients and (storage or world_bank) else bind
+        server=PreviewServer((listen_address,port),Handler)
         server.daemon_threads=True
         active.set()
         thread=threading.Thread(target=server.serve_forever,daemon=True)
@@ -227,12 +245,12 @@ def main():
         subprocess.run(COMMAND+['--stop',channel],input=b'',stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=5)
 
 
-def work(output,bind,port,world_bank_generation,frame_ancestor):
+def work(output,bind,port,world_bank_generation,frame_ancestor,tailnet_clients=frozenset()):
     while not stop.is_set():
         identifier=cli('next')
         if identifier:
             UUID(identifier)
-            serve(identifier,output/identifier,bind,port,world_bank_generation,frame_ancestor)
+            serve(identifier,output/identifier,bind,port,world_bank_generation,frame_ancestor,tailnet_clients)
 
 
 if __name__=='__main__':
