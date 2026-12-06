@@ -6,4 +6,5 @@ RUN install -m 0555 /upstream-coredns /coredns
 
 FROM scratch
 COPY --from=binary /coredns /coredns
+COPY --chmod=0444 preview-dns.Corefile /Corefile
 ENTRYPOINT ["/coredns"]

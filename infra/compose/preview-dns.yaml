@@ -9,8 +9,6 @@ services:
     ports:
       - "${PREVIEW_DNS_ADDRESS}:53:1053/udp"
       - "${PREVIEW_DNS_ADDRESS}:53:1053/tcp"
-    volumes:
-      - ./preview-dns.Corefile:/Corefile:ro
     user: "65532:65532"
     read_only: true
     cap_drop: [ALL]
