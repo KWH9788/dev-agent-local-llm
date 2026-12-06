@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { api, jsonRequest, readSaved, removeSaved, save } from '../../shared/api.js';
 import { newRequestId } from '../../shared/request-id.js';
 import Delivery from '../delivery/Delivery.jsx';
-import ExecutionRuns from '../execution/ExecutionRuns.jsx';
 import VerificationRuns from '../verification/VerificationRuns.jsx';
 
 const failureMessages = {
@@ -38,6 +37,8 @@ export async function reserveGeneration(projectId, document) {
 }
 
 export default function CodeGeneration({ projectId, document, available, disabled, onRevise, stage, previewGeneration, onPreview }) {
+  const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState('');
   const [rows, setRows] = useState([]);
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
@@ -45,7 +46,8 @@ export default function CodeGeneration({ projectId, document, available, disable
     try {
       const result = await api(`/api/projects/${projectId}/generations`);
       setRows(result.generations.filter(row => row.document_id === document.id));
-    } catch (failure) { setError(failure.message); }
+      setLoaded(true); setLoadError('');
+    } catch (failure) { setLoadError(failure.message); }
   }, [projectId, document.id]);
   useEffect(() => { load(); const timer = setInterval(load, 3000); return () => clearInterval(timer); }, [load]);
   const pending = rows.some(row => row.status === 'pending');
@@ -57,14 +59,6 @@ export default function CodeGeneration({ projectId, document, available, disable
     } catch (failure) { setError(failure.message); }
     finally { setSending(false); }
   }
-  async function download(id) {
-    try {
-      const result = await api(`/api/projects/${projectId}/generations/${id}`);
-      const url = URL.createObjectURL(new Blob([JSON.stringify(result, null, 2)], { type: 'application/json' }));
-      const link = window.document.createElement('a'); link.href = url; link.download = `generation-${id}.json`; link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch (failure) { setError(failure.message); }
-  }
   if (stage === 4) {
     const generation = rows.find(row => row.id === previewGeneration);
     return generation ? <Delivery key={generation.id} projectId={projectId} generation={generation}
@@ -72,44 +66,26 @@ export default function CodeGeneration({ projectId, document, available, disable
       : <p role="status">미리보기의 생성본을 확인하고 있습니다.</p>;
   }
   const latest = rows[0];
-  if (latest?.status === 'failed') {
-    const previous = rows.find(row => row.status === 'completed');
-    return <section aria-label="최신 생성 결과">
-      <h2>최신 생성 실패</h2>
-      <p>승인 문서 v{document.version} · 생성본 {latest.id.slice(0, 8)}</p>
-      <p className="failure">{failureMessages[latest.error] ?? '코드 생성을 완료하지 못했습니다.'}</p>
-      {error && <p role="alert">{error}</p>}
-      {previous && available ? <>
-        <VerificationRuns key={previous.id} projectId={projectId} generation={previous} available={available}
-          disabled={disabled || pending || sending} summaryOnly />
-        <Delivery key={previous.id} projectId={projectId} generation={previous} available={available}
-          disabled={disabled || pending || sending} onRevise={onRevise} onOpenGeneration={onPreview}
-          launchLabel={`이전 버전 미리보기 열기 · 생성본 ${previous.id.slice(0, 8)}`}
-          onPreview={() => onPreview(previous.id)} />
-      </> : <p>이 승인 문서에서 열 수 있는 이전 생성본이 없습니다.</p>}
-      <button className="secondary" disabled={!available || disabled || pending || sending} onClick={start}>코드 생성 다시 요청</button>
-    </section>;
-  }
-  return <div className="approval-action">
-    <h3>코드 생성</h3>
-    <p className="muted">승인 문서에 따라 Python 또는 Node 표준 라이브러리 환경으로 앱·테스트와 HTML·CSS·JS 화면을 생성합니다. 현재는 메모리 내 상태를 지원합니다.</p>
-    {!available && <p className="muted">현재 개발 기준이 아닌 문서의 결과는 이전 생성 기록입니다.</p>}
-    <button type="button" disabled={!available || disabled || pending || sending} onClick={start}>
-      {pending || sending ? '코드 생성 중…' : '승인 문서로 코드 생성'}
-    </button>
-    {error && <p className="failure" role="alert">{error}</p>}
-    {rows.map(row => <div key={row.id}>
-      <p>생성본 {row.id} · 문서 v{row.document_version} · {row.status === 'pending' ? '생성 중' : row.status === 'completed' ? '생성됨' : `생성 실패: ${failureMessages[row.error] ?? '오류를 확인하세요.'}`}</p>
-      {row.status === 'completed' && <>
-        <p>기술 선택 · {row.implementation?.runtime ?? '기존 Python 생성본'}</p>
-        {row.implementation?.interface && <p>앱 형식 · {row.implementation.interface === 'http-api' ? 'HTTP API' : '웹 화면 (HTML·CSS·JS)'}</p>}
-        <p>{row.implementation?.reason ?? '기술 선택 이유가 기록되기 전의 생성본입니다.'}</p>
-        <button type="button" className="secondary" onClick={() => download(row.id)}>생성 파일 다운로드</button>
-        <ExecutionRuns projectId={projectId} generation={row} available={available} disabled={disabled || pending || sending} />
-        <VerificationRuns projectId={projectId} generation={row} available={available} disabled={disabled || pending || sending} />
-        <Delivery projectId={projectId} generation={row} available={available} disabled={disabled || pending || sending}
-          onPreview={() => onPreview(row.id)} onOpenGeneration={onPreview} />
-      </>}
-    </div>)}
-  </div>;
+  const target = rows.find(row => row.status === 'completed');
+  const canPreview = !!target && available && !loadError;
+  const failed = latest?.status === 'failed';
+  const generating = pending || sending;
+  return <>
+    <h1>{failed ? '최신 생성 실패' : generating ? '코드 생성 중' : canPreview
+      ? '앱을 미리보기로 열 수 있어요' : '생성·검사'}</h1>
+    {!loaded && !loadError && <p role="status">생성 상태를 확인하고 있습니다.</p>}
+    {latest && <p>승인 문서 v{document.version} · 생성본 {latest.id.slice(0, 8)}</p>}
+    {failed && <p className="failure">{failureMessages[latest.error] ?? '코드 생성을 완료하지 못했습니다.'}</p>}
+    {failed && !canPreview && <p>이 승인 문서에서 열 수 있는 이전 생성본이 없습니다.</p>}
+    {loaded && !available && <p>현재 승인 문서에서 생성과 미리보기를 진행할 수 있습니다.</p>}
+    {(error || loadError) && <p role="alert" className="failure">{error || loadError}</p>}
+    {canPreview && <VerificationRuns key={target.id} projectId={projectId} generation={target} available={available}
+      disabled={disabled || generating} />}
+    {loaded && available && (!latest || failed) && <button type="button" className={canPreview ? 'secondary' : undefined}
+      disabled={disabled || generating || !!loadError} onClick={start}>{failed ? '코드 생성 다시 요청' : '승인 문서로 코드 생성'}</button>}
+    {canPreview && <Delivery key={target.id} projectId={projectId} generation={target} available={available}
+      disabled={disabled || generating} onRevise={onRevise} onOpenGeneration={onPreview}
+      launchLabel={latest.id === target.id ? '미리보기 열기' : `이전 버전 미리보기 열기 · 생성본 ${target.id.slice(0, 8)}`}
+      onPreview={() => onPreview(target.id)} />}
+  </>;
 }

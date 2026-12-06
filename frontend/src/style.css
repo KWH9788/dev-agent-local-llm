@@ -65,14 +65,12 @@ h4 { overflow-wrap: anywhere; }
   margin: 0;
   padding: 12px clamp(12px, 1.5vw, 24px);
 }
-.workspace-header, .workspace-header nav {
+.workspace-header {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
 }
-.workspace-header { border-bottom: 1px solid #38515f; padding-bottom: 10px; }
-.workspace-header nav { margin-left: auto; }
 .workspace-header button { padding: 6px 10px; }
 .workspace-header [aria-current="step"] { background: #83d8bd; color: #101820; }
 .research-workspace h1 { margin: .5em 0; }
@@ -148,7 +146,7 @@ h4 { overflow-wrap: anywhere; }
 .preview-workspace { border: 0; padding: 0; background: none; margin: 8px 0; }
 .preview-actions { border: 0; padding: 0; background: none; }
 
-body:has(.research-workspace) { background: #f5f5f0; color: #202e29; }
+body:has(.research-workspace) { min-height: 100dvh; background: #f5f5f0; color: #202e29; }
 .research-workspace {
   --workspace-accent: #204d3c;
   --workspace-border: #b9c3ba;
@@ -158,7 +156,8 @@ body:has(.research-workspace) { background: #f5f5f0; color: #202e29; }
 .research-workspace :is(.workspace-header, section, article, .analysis-card, .approval-review, .requirement-editor, .editor-item, .editor-scenario, .scenario-observation) {
   border-color: var(--workspace-border);
 }
-.research-workspace :is(section, input, select, textarea, .preview-handle, .preview-panel:has(.preview-panel-header), .preview-panel-header) {
+.research-workspace :is(section, input, select, textarea, .preview-handle, .preview-panel-header),
+.research-workspace .preview-panel:has(.preview-panel-header) {
   background: var(--workspace-surface);
   border-color: var(--workspace-border);
 }
@@ -176,3 +175,59 @@ body:has(.research-workspace) { background: #f5f5f0; color: #202e29; }
 .research-workspace .user { background: #e3efe3; }
 .research-workspace .conversation-log .assistant { background: #f5f5f0; }
 .research-workspace :is(.preview-workspace, .preview-actions) { background: none; }
+
+.research-banner {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  border-bottom: 1px solid var(--workspace-border);
+  padding: 4px 0 12px;
+}
+.research-banner span { overflow-wrap: anywhere; }
+.workspace-header { border: 0; padding: 10px 0 0; margin-bottom: 12px; }
+.screen-heading, .project-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.research-workspace h1 { font-size: clamp(28px, 5vw, 46px); line-height: 1.16; letter-spacing: -.04em; }
+.research-workspace .project-card {
+  margin: 12px 0;
+  padding: 16px 20px;
+  border: 1px solid var(--workspace-border);
+  border-radius: 14px;
+  background: var(--workspace-surface);
+}
+.project-card > div { min-width: 0; }
+.project-card h2 { margin: 0; overflow-wrap: anywhere; }
+.project-card p { margin: 4px 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-card button { flex-shrink: 0; }
+.research-workspace dialog {
+  width: min(420px, 90vw);
+  padding: 20px;
+  color: inherit;
+  background: var(--workspace-surface);
+  border: 1px solid var(--workspace-border);
+  border-radius: 14px;
+}
+.research-workspace dialog::backdrop { background: #14251f66; }
+.conversation-log section { padding: 4px 8px; border: 0; background: transparent; }
+.conversation-log .message { border: 1px solid var(--workspace-border); }
+.research-workspace .conversation-log .assistant { background: var(--workspace-surface); }
+.conversation-tools { margin: 0; }
+.conversation-tools .actions { justify-content: flex-end; }
+.requirement-document :is(.analysis-overview, .approval-review), .verification-summary { margin: 12px 0; padding: 16px 20px; }
+.analysis-overview .markdown { font-weight: 700; font-size: 1.2rem; }
+.requirement-document details, .verification-summary details { margin-top: 8px; }
+.verification-summary > button { margin-top: 12px; }
+.approval-review .secondary { margin: 8px 0 0 8px; }
+.preview-launch { margin-top: 36px; }
+@media (max-width: 650px) {
+  .screen-heading { flex-wrap: wrap; }
+  .workspace-header button { font-size: .85rem; }
+  .research-workspace .project-card { padding: 12px; }
+}
+.conversation-composer { display: flex; align-items: end; gap: 10px; }
+.conversation-composer textarea { flex: 1; min-width: 0; }

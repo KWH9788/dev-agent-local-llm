@@ -9,14 +9,14 @@ with sync_playwright() as p:
     def open_product():
         page.goto(os.environ['PRODUCT_URL']+'/projects')
         page.get_by_role('article', name='Synthetic preview feedback').get_by_role(
-            'button', name='이어서 채팅').click()
+            'button', name='대화 열기').click()
         page.get_by_role('button', name='분석 결과 보기').click()
-        page.get_by_role('button', name='코드 생성·디버깅 상태 보기').click()
-        expect(page.get_by_role('heading', name='코드 생성·디버깅 상태', exact=True)).to_be_visible()
+        page.get_by_role('button', name='생성·검사 보기').click()
+        expect(page.get_by_role('heading', name='앱을 미리보기로 열 수 있어요', exact=True)).to_be_visible()
 
     def open_preview_management():
         page.get_by_role('button',name='미리보기 열기',exact=True).click()
-        expect(page.get_by_role('heading',name='웹앱 미리보기')).to_be_visible()
+        expect(page.get_by_role('heading',name='미리보기')).to_be_visible()
         page.get_by_role('button',name='확인 항목 ▸').click()
         page.get_by_role('button',name='확인 결과 보기').click()
         page.get_by_text('개선 요청',exact=True).click()
@@ -25,7 +25,7 @@ with sync_playwright() as p:
         fixed=os.environ.get('FIXED_GENERATION')
         if fixed:
             open_product()
-            page.get_by_role('button',name='수정본 미리보기로 이동').click()
+            page.get_by_role('button',name='미리보기 열기',exact=True).click()
             product = page
             product.get_by_role('button',name='확인 항목 ▸').click()
             product.get_by_role('button',name='관리',exact=True).click()
@@ -106,7 +106,7 @@ with sync_playwright() as p:
             editor=page.get_by_role('form',name='요구사항 문서 편집')
             expect(editor.get_by_text(change,exact=False)).to_be_visible()
             editor.get_by_role('button',name='편집 닫기').click()
-            page.get_by_role('button', name='코드 생성·디버깅 상태 보기').click()
+            page.get_by_role('button', name='생성·검사 보기').click()
             open_preview_management()
             kind.select_option('defect')
             defect='Amount 2에서 Add를 누르면 Value가 0 그대로입니다.'

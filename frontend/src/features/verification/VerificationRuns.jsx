@@ -4,7 +4,7 @@ import { newRequestId } from '../../shared/request-id.js';
 
 const labels = { queued: '독립 검사 대기', running: '독립 검사 중', repair_queued: '자동 수정 대기', repairing: '코드 수정 중', passed: '자동 검사 통과 · 직접 확인 필요', held: '보류 · 확인 필요' };
 
-export default function VerificationRuns({ projectId, generation, available, disabled, summaryOnly = false }) {
+export default function VerificationRuns({ projectId, generation, available, disabled }) {
   const base = `/api/projects/${projectId}/generations/${generation.id}/verifications`;
   const [loaded, setLoaded] = useState(false);
   const [record, setRecord] = useState(null);
@@ -45,32 +45,21 @@ export default function VerificationRuns({ projectId, generation, available, dis
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (failure) { setError(failure.message); }
   }
-  if (summaryOnly) return <section aria-label="이전 생성본 검사">
-    <h3>이전 생성본 검사</h3>
-    {error ? <p role="alert">{error}</p> : record ? <>
-      <p>{labels[record.status]}</p>
-      {record.help && <p>{record.help}</p>}
-      {record.error && <p>{record.error}</p>}
-      <button className="secondary" onClick={download}>검사 기록 다운로드</button>
-    </> : <p>{loaded ? '등록된 검사 기록이 없습니다.' : '검사 기록을 확인하고 있습니다.'}</p>}
-  </section>;
-  return <section aria-label="독립 검증">
-    <h4>독립 검증과 자동 수정</h4>
-    <p className="muted">승인된 정상·예외·권한 시나리오를 별도로 검사합니다. 실패하면 같은 검사로 재검증하며 동일 문제의 자동 수정은 최대 3회입니다.</p>
-    {(!record || (['passed', 'held'].includes(record.status) && record.current && record.current_generation_id === generation.id)) && <button type="button" disabled={!available || disabled || busy || !!error} onClick={reserve}>
-      {record ? '새 독립 검증 예약' : '독립 검증·수정 예약'}</button>}
+  return <section className="verification-summary" aria-label="독립 검증">
+    <h2>자동 검사</h2>
+    {!record && !error && <p role="status">{loaded ? '아직 실행한 자동 검사가 없습니다.' : '검사 기록을 확인하고 있습니다.'}</p>}
     {error && <p role="alert" className="failure">{error}</p>}
     {record && <>
       <p role="status">{labels[record.status]}</p>
       {!record.current && <p className="failure">현재 승인본·코드·검사 기준을 충족하는 기록이 아닙니다. 현재 버전의 통과 근거로 사용할 수 없습니다.</p>}
-      <p>현재 검사 생성본 {record.current_generation_id} · 검사 버전 {record.plan_sha256 ?? '준비 중'}</p>
-      {record.plan && <p>검사 방식 · {[5, 6].includes(record.plan.schema_version) ? '독립 Chromium 브라우저' : '독립 HTTP 응답'}</p>}
       {record.help && <p className="failure">{record.help}</p>}
       {record.error && <p className="failure">{record.error}</p>}
       {['queued', 'repair_queued'].includes(record.status) && <>
         <p>검증을 기다리고 있습니다. 개발 세션이 실행 중이면 자동으로 진행됩니다.</p><button type="button" disabled={busy} onClick={cancel}>예약 취소</button>
       </>}
       <details><summary>검사 기록 보기</summary>
+      <p>현재 검사 생성본 {record.current_generation_id} · 검사 버전 {record.plan_sha256 ?? '준비 중'}</p>
+      {record.plan && <p>검사 방식 · {[5, 6].includes(record.plan.schema_version) ? '독립 Chromium 브라우저' : '독립 HTTP 응답'}</p>}
       {record.attempts.map(attempt => <details key={attempt.id}>
         <summary>검사 {new Date(attempt.created_at).toLocaleString()} · {attempt.status}</summary>
         <p>생성본 {attempt.generation_id} · 종료 코드 {attempt.exit_code ?? '실행 전'}</p>
@@ -95,6 +84,9 @@ export default function VerificationRuns({ projectId, generation, available, dis
       <button type="button" className="secondary" onClick={download}>검증·결함·수정 기록 다운로드</button>
       </details>
     </>}
-    <p className="muted">자동 검사 통과 후에도 직접 앱 확인과 최종 승인이 필요합니다.</p>
+    {loaded && (!record || (['passed', 'held'].includes(record.status) && record.current && record.current_generation_id === generation.id)) &&
+      <button type="button" className="secondary" disabled={!available || disabled || busy || !!error} onClick={reserve}>
+        {record ? '새 독립 검증 예약' : '독립 검증·수정 예약'}
+      </button>}
   </section>;
 }

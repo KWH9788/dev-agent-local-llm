@@ -88,7 +88,7 @@ export default function Delivery({ projectId, generation, available, disabled, o
         if (preview || await act('/previews', { request_id: newRequestId() })) onPreview();
       }}>{busy ? '미리보기 요청 중…' : launchLabel}</button>
       {error && <p role="alert" className="failure">{error}</p>}
-      {feedbackHistory}
+      {feedback.length > 0 && <details><summary>개선 요청 내역</summary>{feedbackHistory}</details>}
     </div>}
     {workspace && <>
       {canEmbed && <iframe className="app-preview-frame" title="생성된 웹앱" src={url()}
