@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -34,6 +35,7 @@ def cli(action, identifier=None, token=None, data=None):
 
 
 TAILNET_IPV4 = ipaddress.IPv4Network('100.64.0.0/10')
+TAILNET_INTERFACE = b'tailscale0\0'
 
 
 def settings():
@@ -54,11 +56,14 @@ def settings():
     world_bank=os.environ.get('PREVIEW_WORLD_BANK_GENERATION',values.get('PREVIEW_WORLD_BANK_GENERATION',''))
     ancestor=os.environ.get('PREVIEW_FRAME_ANCESTOR',values.get('PREVIEW_FRAME_ANCESTOR',''))
     clients=os.environ.get('PREVIEW_TAILNET_CLIENTS',values.get('PREVIEW_TAILNET_CLIENTS',''))
-    tailnet_clients=frozenset(ipaddress.IPv4Address(value.strip()) for value in clients.split(',')) if clients else frozenset()
-    if tailnet_clients and (address not in TAILNET_IPV4
-                            or not all(client in TAILNET_IPV4 for client in tailnet_clients)
-                            or not ancestor or world_bank):
-        raise ValueError('Tailnet previews require private Tailscale IPv4 peers and one frame origin')
+    if clients == 'all':
+        tailnet_clients = TAILNET_IPV4
+    else:
+        tailnet_clients = frozenset(ipaddress.IPv4Address(value.strip()) for value in clients.split(',')) if clients else frozenset()
+        if any(client not in TAILNET_IPV4 for client in tailnet_clients):
+            raise ValueError('Tailnet preview clients require Tailscale IPv4 addresses')
+    if tailnet_clients and (address not in TAILNET_IPV4 or not ancestor or world_bank):
+        raise ValueError('Tailnet previews require a Tailscale IPv4 bind address and one frame origin')
     if ancestor:
         match=re.fullmatch(rf'http://{re.escape(bind)}:([0-9]{{4,5}})',ancestor)
         if (not match or not 1024<=int(match[1])<=65535 or int(match[1])==port
@@ -198,6 +203,12 @@ def serve(identifier, output, bind, port, world_bank_generation=None, frame_ance
                 pass
 
         class PreviewServer(ThreadingHTTPServer):
+            def server_bind(self):
+                if tailnet_clients is TAILNET_IPV4:
+                    # Only Tailscale policy authorizes connections in this mode.
+                    self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, TAILNET_INTERFACE)
+                super().server_bind()
+
             def verify_request(self, request, client_address):
                 return not tailnet_clients or ipaddress.IPv4Address(client_address[0]) in tailnet_clients
 

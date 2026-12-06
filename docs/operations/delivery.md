@@ -54,7 +54,7 @@ Tailscale 접속 기기에서 운영 미리보기를 여는 계획과 후속 외
 
 테스트 설정의 `BIND_ADDRESS`에는 DGX의 Tailscale IPv4, `PREVIEW_TAILNET_CLIENTS`에는 허용할 기기의 Tailscale IPv4를 쉼표로 구분해 적는다. `PREVIEW_FRAME_ANCESTOR`는 이 바인딩 주소와 `HTTP_PORT`를 포함한 정확한 HTTP 오리진으로 지정한다. `PREVIEW_PORT`는 시스템 화면과 별도로 잡는다. 워커와 Compose 백엔드는 같은 설정을 읽으며, 프런트엔드는 프레임 허용 오리진을 빌드에 사용한다. 준비된 URL은 세션마다 다른 `preview-<식별자>.test`다.
 
-이 모드에서 미리보기 HTTP는 지정한 IPv4 기기와 현재 세션의 호스트 이름을 확인한다. 브라우저 접속은 승인된 DNS 설정에서 이 이름을 DGX의 Tailscale IPv4로 해석해야 한다. 해당 모드는 별도 테스트 DB와 포트에서 검증했다. 세계은행 데이터를 사용하는 기존 개발 미리보기는 루프백 실행 경로를 사용한다.
+`PREVIEW_TAILNET_CLIENTS=all`은 기기별 목록 없이 Tailscale 정책이 이 미리보기 포트에 허용한 기기를 받는다. 이 모드는 Linux의 `tailscale0`에서만 연결을 받으며 Tailscale IPv4 범위와 현재 세션의 호스트 이름을 확인한다. 기기 목록을 지정하면 기존과 같이 해당 IPv4만 허용한다. 브라우저 접속은 승인된 DNS 설정에서 미리보기 이름을 DGX의 Tailscale IPv4로 해석해야 한다. 세계은행 데이터를 사용하는 기존 개발 미리보기는 루프백 실행 경로를 사용한다.
 
 ### 미리보기 DNS 최초 설정
 
