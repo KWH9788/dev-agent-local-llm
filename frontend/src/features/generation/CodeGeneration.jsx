@@ -36,7 +36,7 @@ export async function reserveGeneration(projectId, document) {
   return generation;
 }
 
-export default function CodeGeneration({ projectId, document, available, disabled, onRevise, stage, previewGeneration, onPreview }) {
+export default function CodeGeneration({ projectId, document, available, disabled, stage, previewGeneration, onPreview }) {
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [rows, setRows] = useState([]);
@@ -62,7 +62,7 @@ export default function CodeGeneration({ projectId, document, available, disable
   if (stage === 4) {
     const generation = rows.find(row => row.id === previewGeneration);
     return generation ? <Delivery key={generation.id} projectId={projectId} generation={generation}
-      available={available} disabled={disabled} onRevise={onRevise} onOpenGeneration={onPreview} workspace />
+      available={available} disabled={disabled} workspace />
       : <p role="status">미리보기의 생성본을 확인하고 있습니다.</p>;
   }
   const latest = rows[0];
@@ -84,7 +84,7 @@ export default function CodeGeneration({ projectId, document, available, disable
     {loaded && available && (!latest || failed) && <button type="button" className={canPreview ? 'secondary' : undefined}
       disabled={disabled || generating || !!loadError} onClick={start}>{failed ? '코드 생성 다시 요청' : '승인 문서로 코드 생성'}</button>}
     {canPreview && <Delivery key={target.id} projectId={projectId} generation={target} available={available}
-      disabled={disabled || generating} onRevise={onRevise} onOpenGeneration={onPreview}
+      disabled={disabled || generating}
       launchLabel={latest.id === target.id ? '미리보기 열기' : `이전 버전 미리보기 열기 · 생성본 ${target.id.slice(0, 8)}`}
       onPreview={() => onPreview(target.id)} />}
   </>;
