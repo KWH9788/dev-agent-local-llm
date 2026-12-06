@@ -2,7 +2,7 @@
 <html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>연구실 · 다섯 화면 시안</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#f5f5f0;color:#202e29;font:16px/1.65 system-ui,sans-serif}header,main{margin:0;padding:16px clamp(12px,1.5vw,24px)}header{display:flex;align-items:center;gap:16px;border-bottom:1px solid #cbcec5}header small{margin-left:auto}nav{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:24px}button,input,textarea,select{font:inherit}button{border:1px solid #bbc5bc;background:white;color:#20392f;border-radius:8px;padding:7px 13px;cursor:pointer}button:disabled{opacity:.45;cursor:default}button[aria-current],.primary{background:#204d3c;color:white;border-color:#204d3c}h1{font-size:clamp(28px,5vw,46px);line-height:1.16;letter-spacing:-.055em;margin:14px 0 22px}h2{font-size:20px;margin:0 0 10px}p{margin:7px 0 14px}section,article,dialog,aside{background:white;border:1px solid #cbd1c9;border-radius:14px;padding:20px;margin:12px 0}dialog{margin:auto;width:min(420px,90vw)}dialog::backdrop{background:#14251f66}input:not([type=range]),textarea{padding:9px;border:1px solid #aeb9b1;border-radius:6px;max-width:100%}form,.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.spread{justify-content:space-between}.quiet{color:#53665d;font-size:.9rem}.chat{position:relative}.log{height:100%;overflow:auto;padding:4px 8px;overflow-anchor:none}.msg{max-width:80%;width:fit-content;margin:12px 0;padding:10px 15px;background:#fff;border-radius:12px;border:1px solid #cbd1c9;white-space:pre-wrap}.mine{margin-left:auto;background:#e3efe3}.msg small{display:block;font-weight:bold}.down{position:absolute;bottom:8px;left:48%;border-radius:50%}.composer input{flex:1;min-width:100px}.end{margin-top:36px}summary{cursor:pointer;font-weight:650}.stage{display:flex;gap:12px;align-items:stretch}.app{flex:1;min-width:0;padding:clamp(16px,4vw,48px);background:#f8f2e5}.app output{display:block;font-size:1.65rem;margin-top:16px}aside{position:fixed;z-index:10;right:12px;top:15dvh;margin:0;width:min(var(--panel,350px),calc(100vw - 16px));max-height:74dvh;overflow:auto;box-shadow:0 12px 40px #172b2338}
+*{box-sizing:border-box}body{margin:0;background:#f5f5f0;color:#202e29;font:16px/1.65 system-ui,sans-serif}header,main{margin:0;padding:16px clamp(12px,1.5vw,24px)}header{display:flex;align-items:center;gap:16px;border-bottom:1px solid #cbcec5}header small{margin-left:auto}nav{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:24px}button,input,textarea,select{font:inherit}button{border:1px solid #bbc5bc;background:white;color:#20392f;border-radius:8px;padding:7px 13px;cursor:pointer}button:disabled{opacity:.45;cursor:default}button[aria-current],.primary{background:#204d3c;color:white;border-color:#204d3c}h1{font-size:clamp(28px,5vw,46px);line-height:1.16;letter-spacing:-.055em;margin:14px 0 22px}h2{font-size:20px;margin:0 0 10px}p{margin:7px 0 14px}section,article,dialog,aside{background:white;border:1px solid #cbd1c9;border-radius:14px;padding:20px;margin:12px 0}dialog{margin:auto;width:min(420px,90vw)}dialog::backdrop{background:#14251f66}input:not([type=range]),textarea{padding:9px;border:1px solid #aeb9b1;border-radius:6px;max-width:100%}form,.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.spread{justify-content:space-between}.quiet{color:#53665d;font-size:.9rem}.chat{position:relative}.log{height:100%;overflow:auto;padding:4px 8px;overflow-anchor:none}.msg{max-width:80%;width:fit-content;margin:12px 0;padding:10px 15px;background:#fff;border-radius:12px;border:1px solid #cbd1c9;white-space:pre-wrap}.mine{margin-left:auto;background:#e3efe3}.msg small{display:block;font-weight:bold}.down{position:absolute;bottom:8px;left:48%;border-radius:50%}.composer input{flex:1;min-width:100px}.end{margin-top:36px}#approval-heading~.row{margin-top:12px}summary{cursor:pointer;font-weight:650}.stage{display:flex;gap:12px;align-items:stretch}.app{flex:1;min-width:0;padding:clamp(16px,4vw,48px);background:#f8f2e5}.app output{display:block;font-size:1.65rem;margin-top:16px}aside{position:fixed;z-index:10;right:12px;top:15dvh;margin:0;width:min(var(--panel,350px),calc(100vw - 16px));max-height:74dvh;overflow:auto;box-shadow:0 12px 40px #172b2338}
 .panel-tab{cursor:grab;touch-action:none;user-select:none;position:fixed;right:12px;top:15dvh;z-index:10;box-shadow:0 4px 16px #172b2326}
 .panel-head{position:sticky;top:-20px;background:white;padding:8px 0}
 .handle{cursor:grab;touch-action:none;user-select:none;flex:1;text-align:left;font-weight:bold}
@@ -25,18 +25,30 @@ const topics=['이름을 입력한다','표시 버튼으로 인사말을 확인�
 const examples=[['누가 사용하나요?','행사 참가자가 직접 이름을 입력해요.'],['입력은 무엇인가요?','이름 한 개예요.'],['어떤 결과가 보이면 될까요?','입력한 이름으로 인사하면 돼요.'],['처음 화면에 무엇이 필요한가요?','이름 입력칸과 표시 버튼이요.'],['다른 이름도 쓸 수 있나요?','네, 다시 입력할 수 있어야 해요.'],['빈 이름은 어떻게 할까요?','아직 결정하지 않았어요.'],['로그인이 필요한가요?','로그인 없이 쓰고 싶어요.'],['목표와 핵심 동작이 모였어요. 지금까지 정리할까요?','네, 내용을 확인할게요.']];
 const key='research-ux-prototype-v1';
 function fresh(name){return {name,msg:[],items:[],max:1,version:1,build:0,results:{}}}
+const blankNameQuestion = '빈 이름을 입력하면 어떤 결과가 보여야 하나요?';
 const demo=fresh('행사 이름표');
 Object.assign(demo,{msg:examples.flatMap(([a,u])=>[[0,a],[1,u]]),items:[...topics],goal:'행사 참가자가 자신의 이름으로 인사말을 확인한다.',max:2});
 let projects=JSON.parse(localStorage.getItem(key)||'null')||[demo], idx=0,step=0,editing=null,focusItem=null,panel=false,draftName='',greeting='',width=350;
+let answering = false;
+for(const project of projects){if(project.inspection==='queued')project.inspection='none';}
 const p=()=>projects[idx],save=()=>localStorage.setItem(key,JSON.stringify(projects));
-function go(n){step=n;if(n){p().max=Math.max(n,p().max);save()}render()}
-function openProject(i){idx=i;editing=null;focusItem=null;panel=false;draftName='';greeting='';go(1)}
+function go(n){if(n!==1)answering=false;step=n;if(n){p().max=Math.max(n,p().max);save()}render()}
+function openProject(i){idx=i;answering=false;editing=null;focusItem=null;panel=false;draftName='';greeting='';go(1)}
 function render(){const x=p();$('#project').textContent=step?x.name:'';$('nav').innerHTML=step?labels.map((l,i)=>'<button '+(i===step?'aria-current="page" ':'')+(i>x.max?'disabled ':'')+'onclick="go('+i+')">'+l+'</button>').join(''):'';
-$('#view').innerHTML=[home,chat,analysis,status,preview][step]();if(step===4)restorePanel();if(step===1){const log=$('.log');log.scrollTop=log.scrollHeight}if(step===2&&focusItem!==null){const el=$('#item'+focusItem);if(el){el.open=true;el.scrollIntoView({block:'center'});el.querySelector('summary').focus()}focusItem=null}}
+$('#view').innerHTML=[home,chat,analysis,status,preview][step]();if(step===4)restorePanel();if(step===1){const log=$('.log');log.scrollTop=log.scrollHeight;if(answering)$('[aria-label=메시지]').focus()}if(step===2&&focusItem!==null){const el=$('#item'+focusItem);if(el){el.open=true;el.scrollIntoView({block:'center'});el.querySelector('summary').focus()}focusItem=null}}
 function home(){return '<div class="row spread"><h1>작업할 채팅</h1><button class="primary" onclick="$(\'dialog\').showModal()">새 채팅</button></div>'+projects.map((x,i)=>'<article class="row spread"><div><h2>'+esc(x.name)+'</h2><span class="quiet">'+esc(x.msg.at(-1)?.[1]||'첫 요구사항을 입력하세요')+'</span></div><button onclick="openProject('+i+')">대화 열기</button></article>').join('')}
 $('#create').onsubmit=e=>{e.preventDefault();const name=$('#titleInput').value.trim();if(!name)return;projects.push(fresh(name));$('dialog').close();e.target.reset();openProject(projects.length-1)};
 function bubble([mine,msg]){return '<div class="msg '+(mine?'mine':'')+'"><small>'+(mine?'나':'요구사항 분석 에이전트')+'</small>'+esc(msg)+'</div>'}
-function chat(){return '<div class="row spread"><h1>요구사항 대화</h1><button onclick="summarize()" '+(!p().msg.length||editing!==null?'disabled':'')+'>지금까지 정리하기</button></div>'+(editing===null?'':'<section><small>수정할 문장</small><p>'+esc(p().items[editing])+'</p></section>')+'<div class="chat"><div class="log" onscroll="syncLatestButton()" tabindex="0" aria-label="대화 내용">'+(p().msg.map(bubble).join('')||'만들고 싶은 앱을 설명해 주세요.')+'</div><button class="down" hidden aria-label="새 답변 보기" onclick="latest()">↓</button></div><form class="composer" onsubmit="send(event)"><input required aria-label="메시지" placeholder="'+(editing===null?'요구사항을 입력하세요':'원하는 문장을 입력하세요')+'"><button class="primary">'+(editing===null?'보내기':'수정하고 돌아가기')+'</button>'+(editing===null?'':'<button type="button" onclick="returnToItem()">취소</button>')+'</form>'}
+function answerBlankName() {
+  answering = true;
+  go(1);
+}
+function returnToAnalysis() {
+  answering = false;
+  go(2);
+  $('#approval-heading').focus();
+}
+function chat(){return '<div class="row spread"><h1>요구사항 대화</h1><button onclick="summarize()" '+(!p().msg.length||editing!==null||answering?'disabled':'')+'>지금까지 정리하기</button></div>'+(answering?'<section><small>검토 중인 버전 '+p().version+'</small><p>'+blankNameQuestion+'</p></section>':'')+(editing===null?'':'<section><small>수정할 문장</small><p>'+esc(p().items[editing])+'</p></section>')+'<div class="chat"><div class="log" onscroll="syncLatestButton()" tabindex="0" aria-label="대화 내용">'+(p().msg.map(bubble).join('')||'만들고 싶은 앱을 설명해 주세요.')+'</div><button class="down" hidden aria-label="새 답변 보기" onclick="latest()">↓</button></div><form class="composer" onsubmit="send(event)"><input required aria-label="메시지" placeholder="'+(answering?'빈 이름일 때의 동작을 입력하세요':editing===null?'요구사항을 입력하세요':'원하는 문장을 입력하세요')+'"><button class="primary">'+(answering?'답하고 분석으로 돌아가기':editing===null?'보내기':'수정하고 돌아가기')+'</button>'+(answering?'<button type="button" onclick="returnToAnalysis()">취소</button>':editing===null?'':'<button type="button" onclick="returnToItem()">취소</button>')+'</form>'}
 function atLatest(log) {
   return log.scrollHeight - log.clientHeight - log.scrollTop <= 2;
 }
@@ -46,7 +58,13 @@ function syncLatestButton() {
 }
 addEventListener('resize', syncLatestButton);
 function latest(){const log=$('.log');log.scrollTop=log.scrollHeight;$('.down').hidden=true}
-function send(e){e.preventDefault();const input=e.target.querySelector('input'),msg=input.value.trim();if(!msg)return;const x=p();x.msg.push([1,msg]);if(editing!==null){x.items[editing]=msg;x.summaryCount=x.msg.filter(m=>m[0]).length;x.version++;returnToItem();return}input.value='';$('.log').insertAdjacentHTML('beforeend',bubble(x.msg.at(-1)));latest();save();const reply=x.msg.filter(m=>m[0]).length<2?'어떤 결과가 보이면 성공인가요?':'지금까지의 내용을 정리해 볼까요?';setTimeout(()=>{x.msg.push([0,reply]);save();if(step!==1||p()!==x)return;const log=$('.log'),near=atLatest(log);log.insertAdjacentHTML('beforeend',bubble(x.msg.at(-1)));if(near)latest();else $('.down').hidden=false},800)}
+function send(e){e.preventDefault();const input=e.target.querySelector('input'),msg=input.value.trim();if(!msg)return;const x=p();x.msg.push([1,msg]);if(answering){
+  x.blankNameRule = msg;
+  x.version++;
+  x.summaryCount = x.msg.filter(m=>m[0]).length;
+  returnToAnalysis();
+  return;
+}if(editing!==null){x.items[editing]=msg;x.summaryCount=x.msg.filter(m=>m[0]).length;x.version++;returnToItem();return}input.value='';$('.log').insertAdjacentHTML('beforeend',bubble(x.msg.at(-1)));latest();save();const reply=x.msg.filter(m=>m[0]).length<2?'어떤 결과가 보이면 성공인가요?':'지금까지의 내용을 정리해 볼까요?';setTimeout(()=>{x.msg.push([0,reply]);save();if(step!==1||p()!==x)return;const log=$('.log'),near=atLatest(log);log.insertAdjacentHTML('beforeend',bubble(x.msg.at(-1)));if(near)latest();else $('.down').hidden=false},800)}
 function summarize(){const x=p();if(x.summaryCount===undefined)x.summaryCount=idx===0?examples.length:0;const count=x.msg.filter(m=>m[0]).length;if(x.items.length&&count>x.summaryCount){x.items.push(...x.msg.filter(m=>m[0]).slice(x.summaryCount).map(m=>m[1]));x.version++}if(!x.items.length){const user=x.msg.filter(m=>m[0]).map(m=>m[1]);x.goal=user[0];x.items=user.slice(1);if(!x.items.length)x.items=[x.goal]}x.summaryCount=count;go(2)}
 function returnToItem() {
   focusItem = editing;
@@ -54,9 +72,80 @@ function returnToItem() {
   go(2);
 }
 function edit(i){editing=i;go(1)}
-function analysis(){const x=p();return '<h1>요구사항 분석</h1><section><small>앱 목표</small><h2>'+esc(x.goal)+'</h2><p><b>핵심 동작</b> · '+esc(x.items.join(' · '))+'</p><span class="quiet">미정 '+(idx===0?'1':'0')+'건</span></section>'+x.items.map((s,i)=>'<article><details id="item'+i+'"><summary>'+esc(s)+'</summary><p><strong>기대 동작</strong></p><ul><li>'+esc(s)+'</li></ul>'+(idx===0&&i<3?'<p>'+['참가자가 입력칸을 선택해 이름을 작성할 수 있어요. 입력한 값은 표시하기 전에 고칠 수 있어요.','표시를 누르면 화면에서 방금 입력한 이름과 인사말을 함께 읽을 수 있어요.','다른 이름을 입력하고 다시 표시하면 새 인사말을 확인할 수 있어요.'][i]+'</p>':'')+'<button onclick="edit('+i+')">이 내용 수정</button></details></article>').join('')+'<section><b>버전 '+x.version+' · '+(idx===0?'미정 1건':'미정 0건')+'</b>'+(idx===0?'<p>빈 이름을 입력했을 때의 동작</p>':'')+'<button class="primary" onclick="approve()">이 버전 승인하고 코드 생성 요청</button></section>'}
-function approve(){if(p().approved!==p().version){p().approved=p().version;p().build++;p().approvedItems=[...p().items];panel=false;greeting="";draftName=""}go(3)}
-function status(){return '<h1>앱을 미리보기로 열 수 있어요</h1><p>예시 앱 v'+p().build+' · 승인한 분석 v'+p().approved+'</p><section><h2>자동 검사 보류</h2><p>검사 계획이 길어 앱 동작을 자동으로 확인하지 못했어요.</p><details><summary>검사 기록 보기</summary><p>예시 기록 · 계획 단계에서 보류되어 실행한 업무 검사는 0건이에요.</p></details></section><div class="end"><button class="primary" onclick="go(4)">미리보기 열기</button></div>'}
+function analysis(){
+  const x=p();
+  const unresolved = idx===0 && !x.blankNameRule;
+  const sampleDetails = [
+    '참가자가 입력칸을 선택해 이름을 작성할 수 있어요. 입력한 값은 표시하기 전에 고칠 수 있어요.',
+    '표시를 누르면 화면에서 방금 입력한 이름과 인사말을 함께 읽을 수 있어요.',
+    '다른 이름을 입력하고 다시 표시하면 새 인사말을 확인할 수 있어요.',
+  ];
+  const items = x.items.map((item, i) => `<article><details id="item${i}">
+    <summary>${esc(item)}</summary><p><strong>기대 동작</strong></p><p>${esc(item)}</p>
+    ${idx===0 && sampleDetails[i]?`<p>${sampleDetails[i]}</p>`:''}
+    <button onclick="edit(${i})">이 내용 수정</button>
+  </details></article>`).join('');
+  return `<h1>요구사항 분석</h1>
+    <section><small>앱 목표</small><h2>${esc(x.goal)}</h2>
+      <p><b>핵심 동작</b> · ${esc(x.items.join(' · '))}</p><span class="quiet">미정 ${unresolved?1:0}건</span>
+    </section>
+    ${items}
+    <section aria-labelledby="approval-heading">
+      <h2 id="approval-heading" tabindex="-1">버전 ${x.version} · ${unresolved?'미정 1건':'미정 0건'}</h2>
+      ${unresolved?`<p>${blankNameQuestion}</p><button onclick="answerBlankName()">대화에서 답하기</button>`:''}
+      ${x.blankNameRule?`<p><strong>빈 이름일 때</strong> · ${esc(x.blankNameRule)}</p>`:''}
+      <div class="row"><button class="primary" ${unresolved?'disabled':''} onclick="approve()">이 버전 승인하고 코드 생성 요청</button></div>
+    </section>`;
+}
+function approve(){
+  if(idx===0 && !p().blankNameRule) return;
+  if(p().approved!==p().version){
+    p().approved=p().version;
+    p().build++;
+    p().approvedItems=[...p().items];
+    p().inspection=null;
+    panel=false;
+    greeting='';
+    draftName='';
+  }
+  go(3);
+}
+const inspectionTimers=new WeakMap();
+function updateInspection(status){
+  const project=p();
+  clearTimeout(inspectionTimers.get(project));
+  project.inspection=status;
+  save();
+  render();
+  $('#inspection-title').focus();
+  if(status==='queued'){
+    const build=project.build;
+    inspectionTimers.set(project,setTimeout(()=>{
+      if(project.build!==build || project.inspection!=='queued')return;
+      project.inspection='held';
+      save();
+      if(step===3 && project===p())render();
+    },1800));
+  }
+}
+function status(){
+  const x=p();
+  const inspection = x.inspection ?? 'none';
+  const copy = {
+    none: ['자동 검사 전', '자동 검사 결과가 있어야 직접 확인을 마친 뒤 최종 승인할 수 있어요.'],
+    queued: ['자동 검사 대기', '자동 검사가 예약됐어요. 기다리는 동안 앱을 직접 써볼 수 있어요.'],
+    held: ['자동 검사 보류', '검사 계획 단계에서 보류됐어요. 미리보기는 열 수 있고 최종 승인은 보류돼요.'],
+  }[inspection];
+  return `<h1>앱을 미리보기로 열 수 있어요</h1>
+    <p>예시 앱 v${x.build} · 승인한 분석 v${x.approved}</p>
+    <section aria-labelledby="inspection-title">
+      <h2 id="inspection-title" tabindex="-1">${copy[0]}</h2><p>${copy[1]}</p>
+      ${inspection==='none'?'<button onclick="updateInspection(\'queued\')">자동 검사 요청</button>':''}
+      ${inspection==='queued'?'<button onclick="updateInspection(\'none\')">예약 취소</button>':''}
+      ${inspection==='held'?'<details><summary>검사 기록 보기</summary><p>예시 기록 · 계획 단계에서 보류되어 실행한 업무 검사는 0건이에요.</p></details>':''}
+    </section>
+    <div class="end"><button class="primary" onclick="go(4)">미리보기 열기</button></div>`;
+}
 function checks(){const x=p();return (x.approvedItems||x.items).map((s,i)=>{const r=x.results[x.build]?.[i]||{};return '<article><b>'+esc(s)+'</b><label>직접 확인 결과 <select onchange="result('+i+',\'state\',this.value);render()">'+['미확인','예상대로 동작함','문제 있음'].map(v=>'<option '+(v===r.state?'selected':'')+'>'+v+'</option>').join('')+'</select></label>'+(r.state==='문제 있음'?'<label>메모 (선택)<textarea oninput="result('+i+',\'note\',this.value)">'+esc(r.note||'')+'</textarea></label>':'')+'</article>'}).join('')}
 function result(i,k,v){const x=p(),items=x.results[x.build]||={};(items[i]||={})[k]=v;save()}
 let panelPosition;
