@@ -4,6 +4,7 @@ from email.message import Message
 import http.client
 import importlib
 import ipaddress
+from itertools import product
 import json
 import os
 from pathlib import Path
@@ -96,7 +97,7 @@ class PreviewTests(unittest.TestCase):
             gateway.work(Path("/workspace"), "127.0.0.1", 18549, None, origin)
         serve.assert_called_once_with(identifier, Path("/workspace") / identifier, "127.0.0.1", 18549, None, origin, frozenset())
 
-    def test_tailnet_requires_explicit_peers_and_exact_origin(self):
+    def test_tailnet_requires_configured_access_and_exact_origin(self):
         valid = {"BIND_ADDRESS": "100.64.0.1", "PREVIEW_PORT": "18579",
                  "PREVIEW_FRAME_ANCESTOR": "http://100.64.0.1:18576",
                  "PREVIEW_TAILNET_CLIENTS": "100.64.0.2, 100.64.0.3"}
@@ -105,6 +106,11 @@ class PreviewTests(unittest.TestCase):
                 self.assertEqual(gateway.settings(),
                     ("100.64.0.1", 18579, None, valid["PREVIEW_FRAME_ANCESTOR"],
                      frozenset(map(ipaddress.IPv4Address, ("100.64.0.2", "100.64.0.3")))))
+            with patch.dict(os.environ, {**valid, "PREVIEW_TAILNET_CLIENTS": "all"}, clear=True):
+                self.assertIs(gateway.settings()[4], gateway.TAILNET_IPV4)
+            with patch.dict(os.environ, {**valid, "PREVIEW_TAILNET_CLIENTS": "all", "BIND_ADDRESS": "0.0.0.0"}, clear=True):
+                with self.assertRaises(ValueError):
+                    gateway.settings()
             for override in (
                     {"PREVIEW_TAILNET_CLIENTS": ""},
                     {"PREVIEW_TAILNET_CLIENTS": "192.168.0.10"},
@@ -119,8 +125,13 @@ class PreviewTests(unittest.TestCase):
 
     def test_tailnet_session_listener_rejects_other_hosts_and_clients(self):
         origin = "http://100.64.0.1:18576"
-        for storage in (None, "localStorage"):
-            with self.subTest(storage=storage), tempfile.TemporaryDirectory() as temp:
+        test_network = ipaddress.IPv4Network("127.0.0.0/30")
+        access_cases = (
+            (frozenset({ipaddress.IPv4Address("127.0.0.1")}), "127.0.0.1", "127.0.0.2"),
+            (test_network, "127.0.0.2", "127.0.0.4"),
+        )
+        for storage, (clients, allowed, denied) in product((None, "localStorage"), access_cases):
+            with self.subTest(storage=storage, clients=clients), tempfile.TemporaryDirectory() as temp:
                 with socket.socket() as address:
                     address.bind(("127.0.0.1", 0))
                     port = address.getsockname()[1]
@@ -155,23 +166,25 @@ class PreviewTests(unittest.TestCase):
                 with (patch.object(gateway, "run", side_effect=run),
                       patch.object(gateway, "cli", side_effect=cli),
                       patch.object(gateway.subprocess, "run"),
+                      patch.object(gateway, "TAILNET_IPV4", test_network),
+                      patch.object(gateway, "TAILNET_INTERFACE", b"lo\0"),
                       patch.object(gateway, "stop", threading.Event())):
                     # Exercise the real socket with loopback peers in the network-disabled CI container.
                     worker = threading.Thread(target=gateway.serve, daemon=True,
                         args=(uuid4(), Path(temp) / "preview", "127.0.0.1", port, None,
-                              origin, frozenset({ipaddress.IPv4Address("127.0.0.1")})))
+                              origin, clients))
                     worker.start()
                     try:
                         self.assertTrue(ready.wait(5))
                         host = advertised["hostname"]
                         self.assertRegex(host, r"^preview-[0-9a-f]{32}\.test$")
-                        status, policy = request(host)
+                        status, policy = request(host, source=allowed)
                         self.assertEqual(status, 200)
                         self.assertIn("frame-ancestors " + origin, policy)
                         self.assertEqual("allow-same-origin" in policy, bool(storage))
-                        self.assertEqual(request("preview-" + uuid4().hex + ".test")[0], 421)
+                        self.assertEqual(request("preview-" + uuid4().hex + ".test", source=allowed)[0], 421)
                         with self.assertRaises((ConnectionResetError, http.client.RemoteDisconnected)):
-                            request(host, source="127.0.0.2")
+                            request(host, source=denied)
                     finally:
                         gateway.stop.set()
                         worker.join(6)
