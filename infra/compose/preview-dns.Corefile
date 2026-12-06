@@ -1,0 +1,15 @@
+test:1053 {
+    # The preview worker issues these names. The HTTP worker checks which session is active.
+    template IN A {
+        match ^preview-[0-9a-f]{32}[.]test[.]$
+        answer "{{ .Name }} 30 IN A {$PREVIEW_DNS_ADDRESS}"
+        fallthrough
+    }
+    template IN ANY {
+        match ^preview-[0-9a-f]{32}[.]test[.]$
+        fallthrough
+    }
+    template ANY ANY {
+        rcode NXDOMAIN
+    }
+}

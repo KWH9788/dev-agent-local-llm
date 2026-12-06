@@ -55,3 +55,15 @@ Tailscale 접속 기기에서 운영 미리보기를 여는 계획과 후속 외
 테스트 설정의 `BIND_ADDRESS`에는 DGX의 Tailscale IPv4, `PREVIEW_TAILNET_CLIENTS`에는 허용할 기기의 Tailscale IPv4를 쉼표로 구분해 적는다. `PREVIEW_FRAME_ANCESTOR`는 이 바인딩 주소와 `HTTP_PORT`를 포함한 정확한 HTTP 오리진으로 지정한다. `PREVIEW_PORT`는 시스템 화면과 별도로 잡는다. 워커와 Compose 백엔드는 같은 설정을 읽으며, 프런트엔드는 프레임 허용 오리진을 빌드에 사용한다. 준비된 URL은 세션마다 다른 `preview-<식별자>.test`다.
 
 이 모드에서 미리보기 HTTP는 지정한 IPv4 기기와 현재 세션의 호스트 이름을 확인한다. 브라우저 접속은 승인된 DNS 설정에서 이 이름을 DGX의 Tailscale IPv4로 해석해야 한다. 해당 모드는 별도 테스트 DB와 포트에서 검증했다. 세계은행 데이터를 사용하는 기존 개발 미리보기는 루프백 실행 경로를 사용한다.
+
+### 미리보기 DNS 최초 설정
+
+DGX에서 `PREVIEW_DNS_ADDRESS`에 장비의 Tailscale IPv4를 지정하고 전용 Compose 프로젝트를 시작한다. TCP·UDP 53번을 그 주소에만 바인딩하며 `.test`의 미리보기 이름 형식에만 해당 IPv4를 반환한다. DNS 응답은 호스트를 찾는 용도다. 현재 활성 세션과 허용 기기는 미리보기 HTTP가 검증한다.
+
+```bash
+export PREVIEW_DNS_ADDRESS=$(tailscale ip -4)
+docker compose -p dev-agent-preview-dns -f infra/compose/preview-dns.yaml config --quiet
+docker compose -p dev-agent-preview-dns -f infra/compose/preview-dns.yaml up -d --build
+```
+
+기존 `.test` 설정이 있는지 확인한 뒤, 관리자가 `test`에만 적용되는 제한 DNS로 DGX 주소를 한 번 등록한다. 일반 Tailscale 기기로 테스트 미리보기 두 세션을 차례로 열어 확인한다. 검증이 성공하면 규칙과 DNS 서비스를 유지하고, 세션 발급·종료·앱 재배포 시에는 같은 규칙을 사용한다. 실패해 되돌릴 때는 추가한 분할 DNS 규칙을 먼저 제거한 다음 전용 Compose 프로젝트를 종료한다. 운영 8080에 적용하는 절차는 별도다. [Tailscale 제한 DNS](https://tailscale.com/docs/reference/dns-in-tailscale#restricted-nameservers)

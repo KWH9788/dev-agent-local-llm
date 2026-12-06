@@ -75,6 +75,8 @@ jobs:
           # Reproduce the restricted source directory permissions on Spark.
           chmod 700 backend/src/dev_agent backend/tests
           bash scripts/tests/test-foundation.sh
+      - name: Verify preview DNS service scope and transport
+        run: bash scripts/tests/test-preview-dns.sh
   interview:
     name: interview-runtime
     runs-on: ${{ vars.CI_RUNNER_MODE == 'dgx' && fromJSON('["self-hosted","Linux","ARM64","dev-agent-ci-dgx"]') || 'ubuntu-latest' }}
