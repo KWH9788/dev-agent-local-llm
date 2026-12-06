@@ -155,7 +155,10 @@ def acquire(db, *, allow_generation=False, allow_execution=False, allow_verifica
 def projects():
     with connection() as db:
         rows = db.execute("""SELECT p.id, p.title, p.created_at, COUNT(t.sequence) AS turn_count,
-            COALESCE(MAX(t.created_at), p.created_at) AS updated_at
+            COALESCE(MAX(t.created_at), p.created_at) AS updated_at,
+            (SELECT left(COALESCE(NULLIF(latest.answer, ''), latest.content), 160)
+             FROM interview_turn latest WHERE latest.project_id=p.id
+             ORDER BY latest.sequence DESC LIMIT 1) AS recent_message
             FROM interview_project p LEFT JOIN interview_turn t ON t.project_id=p.id
             GROUP BY p.id ORDER BY updated_at DESC, p.id DESC""").fetchall()
     return {"projects": rows}

@@ -8,6 +8,5 @@ export default function ApprovalAction({ version, review, confirmed, disabled, e
     <label className="check-label"><input type="checkbox" checked={confirmed} disabled={unavailable} onChange={event => onConfirm(event.target.checked)} />
       고객 역할의 운영자로서 v{version}의 요구사항·권한·정상·예외·권한 시나리오와 기대 결과를 검토했으며 미정 사항 없이 이 버전을 승인합니다.</label>
     <button type="button" disabled={!confirmed || unavailable} onClick={onApprove}>{review.approval ? `v${version} 승인됨` : '이 버전 승인하고 코드 생성 요청'}</button>
-    <p className="muted">초기 운영자의 확인을 기록합니다. 사용자 계정 인증은 후속 단계입니다.</p>
   </div>;
 }

@@ -18,15 +18,15 @@ with sync_playwright() as playwright:
     def open_preview(project):
         delivery = f"{base}/api/projects/{project['project']}/generations/{project['generation']}/delivery"
         product.goto(base + '/projects')
-        product.get_by_role('article', name=project['title']).get_by_role('button', name='이어서 채팅').click()
+        product.get_by_role('article', name=project['title']).get_by_role('button', name='대화 열기').click()
         expect(product.get_by_role('heading', name='요구사항 대화')).to_be_visible()
         product.get_by_role('button', name='분석 결과 보기').click()
-        expect(product.get_by_role('heading', name='요구사항 분석 결과')).to_be_visible()
+        expect(product.get_by_role('heading', name='요구사항 분석')).to_be_visible()
         expect(product.get_by_role('heading', name='요구사항 대화')).to_have_count(0)
-        product.get_by_role('button', name='코드 생성·디버깅 상태 보기').click()
-        expect(product.get_by_role('heading', name='코드 생성·디버깅 상태', exact=True)).to_be_visible()
-        expect(product.get_by_role('heading', name='요구사항 분석 결과')).to_have_count(0)
-        expect(product.get_by_text(f"생성본 {project['generation']} · 문서 v1 · 생성됨", exact=True)).to_be_visible()
+        product.get_by_role('button', name='생성·검사 보기').click()
+        expect(product.get_by_role('heading', name='앱을 미리보기로 열 수 있어요', exact=True)).to_be_visible()
+        expect(product.get_by_role('heading', name='요구사항 분석')).to_have_count(0)
+        expect(product.get_by_text(f"승인 문서 v1 · 생성본 {project['generation'][:8]}", exact=True)).to_be_visible()
         with product.expect_response(lambda response: response.url == delivery + '/previews'
                                      and response.request.method == 'POST') as started:
             product.get_by_role('button', name='미리보기 열기', exact=True).click()

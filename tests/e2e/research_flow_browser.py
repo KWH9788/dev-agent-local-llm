@@ -26,22 +26,26 @@ with sync_playwright() as playwright:
     page.goto(base + '/projects')
     page.get_by_role('button', name='새 채팅', exact=True).click()
     page.get_by_label('프로젝트 이름').fill(title)
-    project = submit(page, '/api/projects', page.get_by_role('button', name='새 프로젝트 만들고 채팅 열기'))
+    project = submit(page, '/api/projects', page.get_by_role('button', name='채팅 시작'))
     project_path = f"/api/projects/{project['id']}"
     chat = page.get_by_label('전달할 내용')
     send = page.get_by_role('button', name='전송', exact=True)
-    analyze = page.get_by_role('button', name='새 초안 생성')
+    analyze = page.get_by_role('button', name='지금까지 정리하기')
 
     chat.fill(initial)
     turn = submit(page, project_path + '/interview/turns', send)
     assert turn['status'] == 'completed', turn
     page.get_by_role('button', name='채팅 목록').click()
-    page.get_by_role('article', name=title).get_by_role('button', name='이어서 채팅').click()
+    card = page.get_by_role('article', name=title)
+    expect(card.locator('.muted')).to_have_text(turn['answer'][:160].strip())
+    expect(card.get_by_role('button')).to_have_count(1)
+    expect(page.get_by_role('link', name='서비스 상황판')).to_have_count(0)
+    card.get_by_role('button', name='대화 열기').click()
     history = page.request.get(base + project_path + '/interview').json()
     assert history['project']['id'] == project['id'] and history['turns'][0] == turn
     expect(page.get_by_text(initial, exact=True)).to_be_visible()
     first = submit(page, project_path + '/requirements', analyze)
-    expect(page.get_by_role('heading', name='요구사항 분석 결과')).to_be_visible()
+    expect(page.get_by_role('heading', name='요구사항 분석')).to_be_visible()
     expect(chat).to_have_count(0)
     expect(page.get_by_role('heading', name='요구사항 문서 v1 · 생성됨 · 승인 전')).to_be_visible()
     item = page.locator('details.analysis-card').first
@@ -65,6 +69,7 @@ with sync_playwright() as playwright:
     assert second['id'] != first['id'] and second['version'] == 2
     assert second['source_turns'][-1]['content'] == revision
     expect(page.get_by_role('heading', name='요구사항 문서 v2 · 생성됨 · 승인 전')).to_be_visible()
+    page.get_by_text('버전 이력', exact=True).click()
     versions = page.get_by_label('초안 버전')
     versions.select_option(first['id'])
     expect(page.get_by_role('heading', name='요구사항 문서 v1 · 생성됨 · 승인 전')).to_be_visible()
@@ -83,7 +88,7 @@ with sync_playwright() as playwright:
     assert review['approval']['document_id'] == generation['document_id'] == second['id']
     assert review['approval']['version'] == generation['document_version'] == second['version']
     assert len(page.request.get(base + generation_path).json()['generations']) == 1
-    expect(page.get_by_role('heading', name='코드 생성·디버깅 상태', exact=True)).to_be_visible()
-    expect(page.get_by_role('heading', name='요구사항 분석 결과')).to_have_count(0)
-    expect(page.get_by_text(f"생성본 {generation['id']} · 문서 v2", exact=False)).to_be_visible()
+    expect(page.get_by_role('heading', name='앱을 미리보기로 열 수 있어요', exact=True)).to_be_visible()
+    expect(page.get_by_role('heading', name='요구사항 분석')).to_have_count(0)
+    expect(page.get_by_text(f"승인 문서 v2 · 생성본 {generation['id'][:8]}", exact=False)).to_be_visible()
     print('PASS: Chromium chat recovery, draft history, approval boundary and generation status navigation')
