@@ -79,11 +79,11 @@ export default function CodeGeneration({ projectId, document, available, disable
     {failed && !canPreview && <p>이 승인 문서에서 열 수 있는 이전 생성본이 없습니다.</p>}
     {loaded && !available && <p>현재 승인 문서에서 생성과 미리보기를 진행할 수 있습니다.</p>}
     {(error || loadError) && <p role="alert" className="failure">{error || loadError}</p>}
-    {canPreview && <VerificationRuns key={target.id} projectId={projectId} generation={target} available={available}
+    {canPreview && <VerificationRuns key={`verification-${target.id}`} projectId={projectId} generation={target} available={available}
       disabled={disabled || generating} />}
     {loaded && available && (!latest || failed) && <button type="button" className={canPreview ? 'secondary' : undefined}
       disabled={disabled || generating || !!loadError} onClick={start}>{failed ? '코드 생성 다시 요청' : '승인 문서로 코드 생성'}</button>}
-    {canPreview && <Delivery key={target.id} projectId={projectId} generation={target} available={available}
+    {canPreview && <Delivery key={`delivery-${target.id}`} projectId={projectId} generation={target} available={available}
       disabled={disabled || generating}
       launchLabel={latest.id === target.id ? '미리보기 열기' : `이전 버전 미리보기 열기 · 생성본 ${target.id.slice(0, 8)}`}
       onPreview={() => onPreview(target.id)} />}

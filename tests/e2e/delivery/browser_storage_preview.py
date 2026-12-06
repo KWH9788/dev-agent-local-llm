@@ -27,6 +27,16 @@ with sync_playwright() as playwright:
         expect(product.get_by_role('heading', name='앱을 미리보기로 열 수 있어요', exact=True)).to_be_visible()
         expect(product.get_by_role('heading', name='요구사항 분석')).to_have_count(0)
         expect(product.get_by_text(f"승인 문서 v1 · 생성본 {project['generation'][:8]}", exact=True)).to_be_visible()
+        verification = product.get_by_role('region', name='독립 검증', exact=True)
+        expect(verification).to_have_count(1)
+        generation_url = f"{base}/api/projects/{project['project']}/generations"
+        for _ in range(2):
+            # Synchronize on polling, then let the browser apply the response.
+            with product.expect_response(lambda response: response.url == generation_url and response.ok) as refreshed:
+                pass
+            refreshed.value.finished()
+            product.evaluate('() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+            expect(verification).to_have_count(1)
         with product.expect_response(lambda response: response.url == delivery + '/previews'
                                      and response.request.method == 'POST') as started:
             product.get_by_role('button', name='미리보기 열기', exact=True).click()
