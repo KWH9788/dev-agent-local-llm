@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api, jsonRequest, readSaved, save, removeSaved } from '../../shared/api.js';
 import { newRequestId } from '../../shared/request-id.js';
-import RequirementsEditor from './RequirementsEditor.jsx';
 import CodeGeneration, { reserveGeneration } from '../generation/CodeGeneration.jsx';
 import Markdown from '../../shared/Markdown.jsx';
 import ApprovalAction from './ApprovalAction.jsx';
@@ -19,8 +18,6 @@ const errors = {
   invalid_document: '모델 응답이 초안 형식에 맞지 않습니다. 대화를 보완한 뒤 새 초안을 생성해 주세요.',
   interrupted: '초안 생성이 중단됐습니다. 새 초안을 생성할 수 있습니다.',
 };
-const statuses = { completed: '생성됨 · 승인 전', pending: '생성 중', failed: '생성 실패' };
-const stateLabel = row => row.approved_at ? '승인됨' : statuses[row.status];
 const kinds = { normal: '정상', exception: '예외', permission: '권한' };
 
 function Items({ items, empty = '확인된 내용 없음' }) {
@@ -28,7 +25,7 @@ function Items({ items, empty = '확인된 내용 없음' }) {
 }
 
 export default function Requirements({
-  projectId, stage, correction, setCorrection, disabled, onBusy, onFollowUp, onNavigate, onAvailability, latestSequence, children,
+  projectId, stage, correction, setCorrection, disabled, onBusy, onFollowUp, onNavigate, onAvailability, latestSequence, answering, children,
 }) {
   const key = `requirements-${projectId}-outbox`;
   const [rows, setRows] = useState([]);
@@ -37,11 +34,25 @@ export default function Requirements({
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
   const [review, setReview] = useState(null);
-  const [editing, setEditing] = useState(null);
   const [previewGeneration, setPreviewGeneration] = useState(null);
   const [returnItem, setReturnItem] = useState(null);
   const reviewItems = useRef(new Map());
-  const availableStage = previewGeneration ? 4 : review?.approval ? 3 : rows.length ? 2 : 1;
+  const heading = useRef(null);
+  const focusVersion = useRef(null);
+  const approvalHeading = useRef(null);
+  const focusApproval = useRef(null);
+  useEffect(() => {
+    if (stage !== 2 || !document || focusApproval.current !== document.id || !approvalHeading.current) return;
+    focusApproval.current = null;
+    approvalHeading.current.focus();
+  }, [stage, document, loaded]);
+  const historical = !!document && !!rows.length && rows[0].id !== document.id;
+  useEffect(() => {
+    if (stage !== 2 || !document || focusVersion.current !== document.id) return;
+    focusVersion.current = null;
+    heading.current?.focus();
+  }, [stage, document]);
+  const availableStage = !historical && previewGeneration ? 4 : !historical && review?.approval ? 3 : rows.length ? 2 : 1;
   useEffect(() => onAvailability(availableStage), [availableStage, onAvailability]);
   useEffect(() => {
     if (stage !== 2 || !returnItem || !document || selected.current !== document.id) return;
@@ -52,7 +63,6 @@ export default function Requirements({
     }
     setReturnItem(null);
   }, [stage, returnItem, document]);
-  const [confirmed, setConfirmed] = useState(false);
   const [acting, setActing] = useState(false);
   const [loadError, setLoadError] = useState('');
   const selected = useRef(null);
@@ -85,11 +95,10 @@ export default function Requirements({
     const timer = setInterval(load, 2500);
     return () => { active.current = false; clearInterval(timer); ++version.current; };
   }, [load]);
-  useEffect(() => { setConfirmed(false); }, [document?.id, review?.latest_version, review?.blockers.join('|')]);
   const pending = rows.some(row => row.status === 'pending');
   useEffect(() => { onBusy(sending || pending || acting); }, [onBusy, sending, pending, acting]);
-  async function generate() {
-    if (disabled || sending || pending || acting || editing || !loaded) return;
+  async function generate(returnToApproval = false) {
+    if (disabled || sending || pending || acting || !loaded) return;
     const payload = outbox.current ?? { request_id: newRequestId() };
     outbox.current = payload; save(key, payload);
     setSending(true); setError(''); selected.current = null;
@@ -100,16 +109,17 @@ export default function Requirements({
       });
       if (!active.current) return;
       selected.current = result.id;
+      if (returnToApproval) focusApproval.current = result.id;
       await load();
     } catch (failure) {
       if (active.current) setError(failure.name === 'TimeoutError' ? '응답 확인 시간이 초과됐습니다. 저장 여부를 확인한 뒤 같은 요청을 다시 확인할 수 있습니다.' : failure.message);
     } finally { if (active.current) setSending(false); }
   }
   async function approve() {
-    if (!confirmed || !review?.can_approve || disabled || acting || editing) return;
+    if (!review?.can_approve || historical || disabled || acting || pending) return;
     setActing(true); setError('');
     try {
-      await api(`/api/projects/${projectId}/requirements/${document.id}/approval`, jsonRequest('POST', { version: document.version, confirmed }));
+      await api(`/api/projects/${projectId}/requirements/${document.id}/approval`, jsonRequest('POST', { version: document.version, confirmed: true }));
       await reserveGeneration(projectId, document);
       if (active.current) onNavigate(3);
     } catch (failure) {
@@ -118,12 +128,6 @@ export default function Requirements({
       await load();
       if (active.current) setActing(false);
     }
-  }
-  function editDocument(feedbackNote) {
-    if (disabled || pending || sending || acting || editing || !document?.content) return;
-    setConfirmed(false);
-    setEditing({ document, latestVersion: review.latest_version, feedbackNote });
-    onNavigate(2);
   }
   const content = document?.content;
   const outdated = document?.source_turns.at(-1)?.sequence < latestSequence;
@@ -146,10 +150,9 @@ export default function Requirements({
       <h1>요구사항 대화</h1>
       <div className="conversation-tools" aria-label="요구사항 분석 요청">
         <div className="actions">
-          <button disabled={disabled || sending || pending || acting || !!editing || !loaded || !latestSequence} onClick={generate}>
+          <button disabled={disabled || sending || pending || acting || !loaded || !latestSequence || answering} onClick={() => generate()}>
             {sending || pending ? '초안 생성 중…' : outbox.current ? '이전 생성 요청 다시 확인' : '지금까지 정리하기'}
           </button>
-          {!!rows.length && <button className="secondary" onClick={() => onNavigate(2)}>분석 결과 보기</button>}
         </div>
       </div>
     </div>
@@ -161,11 +164,11 @@ export default function Requirements({
     {loadError && <p className="failure" role="alert">{loadError}</p>}
     <CodeGeneration key={document.id} projectId={projectId} document={document}
       available={loaded && !!review?.available_for_implementation} disabled={disabled || acting}
-      onRevise={editDocument} stage={stage} previewGeneration={previewGeneration}
+      stage={stage} previewGeneration={previewGeneration}
       onPreview={id => { setPreviewGeneration(id); onNavigate(4); }} />
   </>;
   return <>
-    <h1>요구사항 분석</h1>
+    <h1 ref={heading} tabIndex={-1}>요구사항 분석{document && ` · v${document.version}`}</h1>
     <div className="requirements-screen" aria-label="요구사항 문서" aria-busy={sending || pending || acting}>
       {(error || loadError) && <p className="failure" role="alert">{error || loadError}</p>}
       {!loaded && <p role="status">초안 저장소를 확인하고 있습니다.</p>}
@@ -173,10 +176,6 @@ export default function Requirements({
         ? <p role="status">모델이 초안을 작성하고 있습니다.</p>
         : <p className="muted">저장된 초안이 없습니다.</p>)}
       {loaded && document && <div className="requirement-document">
-        {editing && <RequirementsEditor key={editing.document.id} projectId={projectId} document={editing.document}
-          baseLatestVersion={editing.latestVersion} latestVersion={rows[0]?.version} feedbackNote={editing.feedbackNote}
-          disabled={disabled || sending || pending} onBusy={setActing}
-          onSaved={saved => { selected.current = saved.id; setPreviewGeneration(null); setEditing(null); load(); }} onCancel={() => setEditing(null)} />}
         {outdated && <p className="failure">이 초안에 반영되지 않은 새 대화가 있습니다. 검토 후 새 버전을 생성하세요.</p>}
         {document.status === 'pending' && <p role="status">모델이 초안을 작성하고 있습니다. 새로고침 후에도 진행 상태를 확인할 수 있습니다.</p>}
         {document.status === 'failed' && <p className="failure" role="alert">{errors[document.error] ?? '초안 생성에 실패했습니다.'}</p>}
@@ -198,37 +197,43 @@ export default function Requirements({
             }}>
             <summary>{requirement.id} · {requirement.title}</summary>
             <Markdown>{requirement.description}</Markdown>
-            <button type="button" className="secondary" disabled={disabled || pending || sending || acting || !!editing || !review}
-              onClick={() => { setCorrection({ item: requirement, document, latest: review.latest_version }); onNavigate(1); }}>이 내용 수정</button>
+            {!historical && <button type="button" className="secondary" disabled={disabled || pending || sending || acting || !review}
+              onClick={() => { setCorrection({ item: requirement, document, latest: review.latest_version }); onNavigate(1); }}>이 내용 수정</button>}
             {!requirement.scenarios.length && <p className="muted">확인 시나리오 미정</p>}
             {requirement.scenarios.map((scenario, index) => <div key={index}>
               <strong>{kinds[scenario.kind]} 시나리오</strong><Items items={scenario.steps} />
               <strong>기대 결과</strong><Markdown>{scenario.expected}</Markdown>
             </div>)}
           </details></article>)}
-          {content.open_questions.length > 0 && <section><h2>미정 사항</h2><ul>{content.open_questions.map((question, index) => <li key={index}>
-            <Markdown>{question}</Markdown>
-            {document.id === rows[0]?.id && <button type="button" className="secondary"
-              disabled={disabled || pending || sending || acting || !!editing} onClick={() => onFollowUp(question)}>인터뷰에서 답하기</button>}
-          </li>)}</ul></section>}
         </>}
-        {review && <section className="approval-review" aria-label="승인 대상">
-          <h2>요구사항 문서 v{document.version} · {stateLabel(rows.find(row => row.id === document.id) ?? document)}</h2>
+        {review && <section className="approval-review" aria-labelledby="approval-heading">
+          <h2 id="approval-heading" ref={approvalHeading} tabIndex={-1}>
+            버전 {document.version} · 미정 {content?.open_questions.length ?? 0}건
+          </h2>
+          {content?.open_questions.map((question, index) => <div key={index}>
+            <Markdown>{question}</Markdown>
+            {!historical && <button className="secondary" disabled={disabled || pending || sending || acting}
+              onClick={() => onFollowUp({
+                question, version: document.version,
+                onAnswered: () => generate(true),
+                onCancel: () => { focusApproval.current = document.id; onNavigate(2); },
+              })}>대화에서 답하기</button>}
+          </div>)}
           {!!review.blockers.length && <Items items={review.blockers} />}
-          {review.approval ? <button type="button" disabled={acting || !!editing}
-            onClick={() => onNavigate(3)}>생성·검사 보기</button>
-            : <ApprovalAction version={document.version} review={review} confirmed={confirmed}
-              disabled={acting || disabled || pending || sending} editing={!!editing} onConfirm={setConfirmed} onApprove={approve} />}
-          <button type="button" className="secondary" disabled={disabled || pending || sending || acting || !!editing || !content}
-            onClick={() => editDocument()}>이 버전 편집</button>
+          {historical ? <p className="muted">이전 분석 기록</p>
+            : <ApprovalAction review={review} disabled={acting || disabled || pending || sending} onApprove={approve} />}
         </section>}
-      {!!rows.length && <details className="draft-picker"><summary>버전 이력</summary><label htmlFor="draft-version">초안 버전</label>
-        <select id="draft-version" value={document?.id ?? ''} disabled={!!editing || acting} onChange={event => { selected.current = event.target.value; setPreviewGeneration(null); load(); }}>
-          {rows.map(row => <option key={row.id} value={row.id}>v{row.version} · {stateLabel(row)}</option>)}
-        </select></details>}
-        <details><summary>초안에 사용한 원본 대화</summary>{document.source_turns.map(turn => <article key={turn.sequence}>
-          <strong>대화 #{turn.sequence} · 나</strong><Markdown>{turn.content}</Markdown><strong>인터뷰 담당자</strong><Markdown>{turn.answer}</Markdown>
-        </article>)}</details>
+        <nav className="version-pages" aria-label="분석 버전 페이지">
+          {[...rows].reverse().map(row => <button key={row.id} type="button" className="secondary"
+            aria-label={`버전 ${row.version}`} aria-current={row.id === document.id ? 'page' : undefined}
+            disabled={acting} onClick={() => {
+              if (row.id === document.id) return;
+              focusVersion.current = row.id;
+              selected.current = row.id;
+              setPreviewGeneration(null);
+              load();
+            }}>v{row.version}</button>)}
+        </nav>
       </div>}
     </div>
   </>;

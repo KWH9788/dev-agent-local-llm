@@ -1,4 +1,4 @@
-"""Actual UI pipeline to preview, explicit synthetic confirmation and exact-code ZIP."""
+"""Browser preview and independent server checks for deferred delivery actions."""
 import base64
 import hashlib
 import io
@@ -52,9 +52,14 @@ try:
         '-e','PRODUCT_URL='+base,
         '-e','FIXED_GENERATION='+(generation if fixture.get('feedback_submitted') else ''),
         '-v',str(Path('tests/e2e/delivery/browser_preview.py').resolve())+':/probe.py:ro',
-        'dev-agent-browser:1.56.0','/probe.py'],check=True,timeout=90,capture_output=submit_feedback,text=True)
+        'dev-agent-browser:1.56.0','/probe.py'],check=True,timeout=90,text=True)
     if submit_feedback:
-        report=json.loads(browser.stdout)
+        # The reviewed UI defers feedback. Exercise the existing server endpoints independently.
+        change = request(path+'/feedback', {'preview_id':identifier, 'kind':'requirements_change',
+            'note':'기본 Amount를 3으로 바꿔 주세요.', 'request_id':str(uuid4())})
+        assert change['kind']=='requirements_change' and change['verification_id'] is None
+        report = request(path+'/feedback', {'preview_id':identifier, 'kind':'defect',
+            'note':'Amount 2에서 Add를 누르면 Value가 0 그대로입니다.', 'request_id':str(uuid4())})
         fixture['session_id']=report['verification_id']
         fixture['feedback_submitted']=True
         assert report['generation_id']==generation and report['preview_id']==identifier
@@ -62,7 +67,7 @@ try:
         assert request(path+'/feedback', {**payload,'request_id':report['id']})['id']==report['id']
         Path(sys.argv[1]).write_text(json.dumps(fixture))
         submitted = True
-        print('PASS: Chromium preview and product feedback form -> version-bound defect and reapproval route')
+        print('PASS: Chromium preview and feedback API -> version-bound defect and requirements change')
         sys.exit(0)
     for _ in range(30):
         state=request(path)
@@ -71,12 +76,12 @@ try:
         time.sleep(1)
     else:raise AssertionError({'error':'Actual preview requests were not recorded',
         'previews':[{key:p.get(key) for key in ('status','requests','error')} for p in state['previews']]})
-    if fixture.get('feedback_submitted'):
-        assert state['approved'] and state['current_approval']['preview_id']==identifier
-        assert state['current_approval']['verification_id']==record['id']
-    else:
-        request(path+'/approval',{'request_id':str(uuid4()),'preview_id':identifier,'verification_id':record['id'],'confirmed':True,
-            'observations':[{'scenario_id':key,'passed':True,'note':'합성 통합 검사: 실제 미리보기 조작 후 최종 확인을 모형으로 제출'} for key in state['scenarios']]})
+    assert not state['approved']
+    request(path+'/approval',{'request_id':str(uuid4()),'preview_id':identifier,'verification_id':record['id'],'confirmed':True,
+        'observations':[{'scenario_id':key,'passed':True,'note':'합성 통합 검사: 실제 미리보기 조작 후 서버에 최종 확인 제출'} for key in state['scenarios']]})
+    approved = request(path)
+    assert approved['approved'] and approved['current_approval']['preview_id']==identifier
+    assert approved['current_approval']['verification_id']==record['id']
     with zipfile.ZipFile(io.BytesIO(request(path+'/bundle',raw=True))) as archive:
         manifest=json.loads(archive.read('manifest.json'));evidence=json.loads(archive.read('verification.json'))
         assert manifest['generation_id']==record['current_generation_id']

@@ -37,20 +37,11 @@ export default function VerificationRuns({ projectId, generation, available, dis
     catch (failure) { setError(failure.message); }
     finally { setBusy(false); }
   }
-  async function download() {
-    try {
-      const data = await api(`${base}/${record.id}`);
-      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
-      const link = document.createElement('a'); link.href = url; link.download = `verification-${record.id}.json`; link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch (failure) { setError(failure.message); }
-  }
   return <section className="verification-summary" aria-label="독립 검증">
-    <h2>자동 검사</h2>
+    <h2>{record?.status === 'held' ? '자동 검사 보류' : record ? labels[record.status] : '자동 검사 전'}</h2>
     {!record && !error && <p role="status">{loaded ? '아직 실행한 자동 검사가 없습니다.' : '검사 기록을 확인하고 있습니다.'}</p>}
     {error && <p role="alert" className="failure">{error}</p>}
     {record && <>
-      <p role="status">{labels[record.status]}</p>
       {!record.current && <p className="failure">현재 승인본·코드·검사 기준을 충족하는 기록이 아닙니다. 현재 버전의 통과 근거로 사용할 수 없습니다.</p>}
       {record.help && <p className="failure">{record.help}</p>}
       {record.error && <p className="failure">{record.error}</p>}
@@ -81,12 +72,11 @@ export default function VerificationRuns({ projectId, generation, available, dis
         <pre className="execution-log">{attempt.log || '실행 로그 대기 중'}</pre>
       </details>)}
       {record.repairs.map(repair => <p key={repair.id}>수정 {JSON.stringify(repair.issue_counts)} · {repair.status} · 생성본 {repair.generation_id}{repair.error && ` · ${repair.error}`}</p>)}
-      <button type="button" className="secondary" onClick={download}>검증·결함·수정 기록 다운로드</button>
       </details>
     </>}
-    {loaded && (!record || (['passed', 'held'].includes(record.status) && record.current && record.current_generation_id === generation.id)) &&
+    {loaded && !record &&
       <button type="button" className="secondary" disabled={!available || disabled || busy || !!error} onClick={reserve}>
-        {record ? '새 독립 검증 예약' : '독립 검증·수정 예약'}
+        자동 검사 요청
       </button>}
   </section>;
 }

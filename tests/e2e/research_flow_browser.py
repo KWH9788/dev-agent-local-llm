@@ -28,8 +28,8 @@ with sync_playwright() as playwright:
     page.get_by_label('프로젝트 이름').fill(title)
     project = submit(page, '/api/projects', page.get_by_role('button', name='채팅 시작'))
     project_path = f"/api/projects/{project['id']}"
-    chat = page.get_by_label('전달할 내용')
-    send = page.get_by_role('button', name='전송', exact=True)
+    chat = page.get_by_label('메시지')
+    send = page.get_by_role('button', name='보내기', exact=True)
     analyze = page.get_by_role('button', name='지금까지 정리하기')
 
     chat.fill(initial)
@@ -45,9 +45,9 @@ with sync_playwright() as playwright:
     assert history['project']['id'] == project['id'] and history['turns'][0] == turn
     expect(page.get_by_text(initial, exact=True)).to_be_visible()
     first = submit(page, project_path + '/requirements', analyze)
-    expect(page.get_by_role('heading', name='요구사항 분석')).to_be_visible()
+    expect(page.get_by_role('heading', name='요구사항 분석 · v1')).to_be_visible()
     expect(chat).to_have_count(0)
-    expect(page.get_by_role('heading', name='요구사항 문서 v1 · 생성됨 · 승인 전')).to_be_visible()
+    expect(page.get_by_role('heading', name='요구사항 분석 · v1')).to_be_visible()
     item = page.locator('details.analysis-card').first
     item.locator('summary').click()
     item.get_by_role('button', name='이 내용 수정').click()
@@ -68,21 +68,25 @@ with sync_playwright() as playwright:
     second = submit(page, project_path + '/requirements', analyze)
     assert second['id'] != first['id'] and second['version'] == 2
     assert second['source_turns'][-1]['content'] == revision
-    expect(page.get_by_role('heading', name='요구사항 문서 v2 · 생성됨 · 승인 전')).to_be_visible()
-    page.get_by_text('버전 이력', exact=True).click()
-    versions = page.get_by_label('초안 버전')
-    versions.select_option(first['id'])
-    expect(page.get_by_role('heading', name='요구사항 문서 v1 · 생성됨 · 승인 전')).to_be_visible()
-    versions.select_option(second['id'])
-    expect(page.get_by_role('heading', name='요구사항 문서 v2 · 생성됨 · 승인 전')).to_be_visible()
+    expect(page.get_by_role('heading', name='요구사항 분석 · v2')).to_be_visible()
+    versions = page.get_by_role('navigation', name='분석 버전 페이지')
+    def choose_version(version):
+        versions.get_by_role('button', name=f'버전 {version}', exact=True).click()
+        expect(page.get_by_role('heading', name=f'요구사항 분석 · v{version}', exact=True)).to_be_focused()
+        expect(versions.get_by_role('button', name=f'버전 {version}', exact=True)).to_have_attribute('aria-current', 'page')
+
+    choose_version(1)
+    expect(page.get_by_text('이전 분석 기록', exact=True)).to_be_visible()
+    expect(page.get_by_role('button', name='이 버전 승인하고 코드 생성 요청')).to_have_count(0)
+    choose_version(2)
+    expect(page.get_by_role('heading', name='요구사항 분석 · v2')).to_be_visible()
 
     generation_path = project_path + '/generations'
     payload = {'request_id': str(uuid4()), 'document_id': second['id'], 'version': second['version']}
     assert page.request.post(base + generation_path, data=payload).status == 409
     assert page.request.get(base + generation_path).json()['generations'] == []
     generate = page.get_by_role('button', name='이 버전 승인하고 코드 생성 요청')
-    expect(generate).to_be_disabled()
-    page.get_by_role('checkbox', name='고객 역할의 운영자로서', exact=False).check()
+    expect(generate).to_be_enabled()
     generation = submit(page, generation_path, generate)
     review = page.request.get(base + project_path + '/requirements/' + second['id'] + '/review').json()
     assert review['approval']['document_id'] == generation['document_id'] == second['id']

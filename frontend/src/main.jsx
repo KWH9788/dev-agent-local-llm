@@ -157,31 +157,35 @@ function Chat({ projectId, onBack }) {
   useEffect(() => { save(draftKey, draft); }, [draftKey, draft]);
   const pending = history?.turns.some(turn => turn.status === 'pending');
   const answerInput = useRef(null);
-  const focusAnswer = useRef(false);
+  const [followUp, setFollowUp] = useState(null);
+  const [followUpAnswer, setFollowUpAnswer] = useState('');
   useEffect(() => {
-    if (!analysis && focusAnswer.current) {
-      answerInput.current?.focus();
-      focusAnswer.current = false;
-    }
-  }, [analysis]);
-  function followUp(question) {
-    setDraft(value => value || `질문: ${question.slice(0, 3800)}\n답변: `);
-    focusAnswer.current = true;
+    if (followUp) answerInput.current?.focus();
+  }, [followUp]);
+  function openFollowUp(question) {
+    setFollowUpAnswer('');
+    setError('');
+    setFollowUp(question);
     navigate(1);
   }
   async function submit(event) {
     event.preventDefault();
-    if (!draft.trim() || sending || pending || documentBusy || !loaded) return;
-    const content = draft.trim();
+    const answer = followUp ? followUpAnswer.trim() : draft.trim();
+    if (!answer || sending || pending || documentBusy || !loaded) return;
+    const content = followUp ? `질문: ${followUp.question.slice(0, 1800)}\n답변: ${answer}` : answer;
     const previous = outbox.current;
     const payload = previous?.content === content ? previous : { request_id: newRequestId(), content };
     outbox.current = payload; save(outboxKey, payload);
     setSending(true); setError('');
     try {
-      await api(`/api/projects/${projectId}/interview/turns`, {
+      const turn = await api(`/api/projects/${projectId}/interview/turns`, {
         ...jsonRequest('POST', payload), signal: AbortSignal.timeout(750000),
       });
       await load();
+      if (followUp && turn.status === 'completed' && active.current) {
+        setFollowUp(null);
+        await followUp.onAnswered();
+      }
     } catch (failure) {
       if (active.current) setError(failure.name === 'TimeoutError' ? '응답 확인 시간이 초과됐습니다. 저장된 기록을 확인한 뒤 다시 전송해 주세요.' : failure.message);
     } finally { if (active.current) setSending(false); }
@@ -193,14 +197,18 @@ function Chat({ projectId, onBack }) {
     <nav className="workspace-header" aria-label="프로젝트 단계">
       <button className="secondary" onClick={onBack}>채팅 목록</button>
         {['대화', '요구사항 분석', '생성·검사', '미리보기'].map((name, index) =>
-          <button type="button" key={name} className="secondary" disabled={index + 1 > availableStage || !!correction}
+          <button type="button" key={name} className="secondary" disabled={index + 1 > availableStage || !!correction || !!followUp}
             aria-current={stage === index + 1 ? 'step' : undefined} onClick={() => navigate(index + 1)}>{name}</button>)}
     </nav>
     <Requirements projectId={projectId} stage={stage} correction={correction} setCorrection={setCorrection}
-      disabled={!loaded || sending || !!pending} onBusy={setDocumentBusy} onFollowUp={followUp}
+      disabled={!loaded || sending || !!pending} onBusy={setDocumentBusy} onFollowUp={openFollowUp} answering={!!followUp}
       onNavigate={navigate} onAvailability={setAvailableStage}
       latestSequence={history?.turns.filter(turn => turn.status === 'completed').at(-1)?.sequence}>
       {!analysis && !correction && <>
+        {followUp && <section>
+          <small>검토 중인 버전 {followUp.version}</small>
+          <Markdown>{followUp.question}</Markdown>
+        </section>}
         <div className="conversation-log">
         <section ref={chatLog} onScroll={trackScroll} tabIndex={0} aria-label="인터뷰 대화" aria-busy={!!pending}>
           {!history?.turns.length && <p className="muted">만들고 싶은 앱을 알려주세요.</p>}
@@ -210,7 +218,7 @@ function Chat({ projectId, onBack }) {
               {turn.status === 'completed' ? <Markdown>{turn.answer}</Markdown> : turn.status === 'pending'
                 ? <p role="status">답변을 작성하고 있습니다.</p>
                 : <><p className="failure">{errors[turn.error] ?? '응답 작성에 실패했습니다.'}</p>
-                  <button type="button" disabled={sending || pending || documentBusy} onClick={() => setDraft(turn.content)}>질문 다시 입력</button></>}
+                  <button type="button" disabled={sending || pending || documentBusy} onClick={() => followUp ? answerInput.current?.focus() : setDraft(turn.content)}>질문 다시 입력</button></>}
             </div>
           </article>)}
           {sending && !pending && outbox.current && <article>
@@ -223,9 +231,15 @@ function Chat({ projectId, onBack }) {
         {(error || loadError) && <p className="failure" role="alert">{error || loadError}</p>}
         {outbox.current && !sending && !pending && <p className="muted">전송한 질문의 저장 여부를 확인 중입니다. 기록에 없다면 같은 내용을 다시 전송할 수 있습니다.</p>}
         <form className="conversation-composer" onSubmit={submit}>
-          <textarea id="answer" aria-label="전달할 내용" ref={answerInput} value={draft} onChange={event => setDraft(event.target.value)} maxLength={4000}
-            rows={2} disabled={sending || !!pending || documentBusy} placeholder="만들고 싶은 앱이나 질문에 대한 답을 입력하세요." />
-          <button disabled={!loaded || !draft.trim() || sending || !!pending || documentBusy}>전송</button>
+          <input id="answer" aria-label="메시지" ref={answerInput} value={followUp ? followUpAnswer : draft}
+            onChange={event => followUp ? setFollowUpAnswer(event.target.value) : setDraft(event.target.value)}
+            maxLength={followUp ? 2000 : 4000} disabled={sending || !!pending || documentBusy}
+            placeholder="요구사항을 입력하세요" />
+          <button disabled={!loaded || !(followUp ? followUpAnswer : draft).trim() || sending || !!pending || documentBusy}>
+            {followUp ? '답하고 분석으로 돌아가기' : '보내기'}
+          </button>
+          {followUp && <button type="button" className="secondary" disabled={sending || pending || documentBusy}
+            onClick={() => { setFollowUp(null); followUp.onCancel(); }}>취소</button>}
         </form>
       </>}
     </Requirements>
