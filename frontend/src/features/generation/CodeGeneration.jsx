@@ -36,12 +36,13 @@ export async function reserveGeneration(projectId, document) {
   return generation;
 }
 
-export default function CodeGeneration({ projectId, document, available, disabled, stage, previewGeneration, onPreview }) {
+export default function CodeGeneration({ projectId, document, available, disabled, stage, previewGeneration, onPreview, onNavigate }) {
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [rows, setRows] = useState([]);
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
+  const [evidenceGeneration, setEvidenceGeneration] = useState(null);
   const load = useCallback(async () => {
     try {
       const result = await api(`/api/projects/${projectId}/generations`);
@@ -62,11 +63,14 @@ export default function CodeGeneration({ projectId, document, available, disable
   if (stage === 4) {
     const generation = rows.find(row => row.id === previewGeneration);
     return generation ? <Delivery key={generation.id} projectId={projectId} generation={generation}
-      available={available} disabled={disabled} workspace />
-      : <p role="status">미리보기의 생성본을 확인하고 있습니다.</p>;
+      available={available} disabled={disabled} workspace
+      onInspection={() => { setEvidenceGeneration(generation.id); onNavigate(3); }} />
+      : <><h1>미리보기</h1><p role="status">미리보기의 생성본을 확인하고 있습니다.</p></>;
   }
   const latest = rows[0];
   const target = rows.find(row => row.status === 'completed');
+  const evidence = rows.find(row => row.id === evidenceGeneration);
+  const verificationTarget = evidence ?? target;
   const canPreview = !!target && available && !loadError;
   const failed = latest?.status === 'failed';
   const generating = pending || sending;
@@ -79,13 +83,14 @@ export default function CodeGeneration({ projectId, document, available, disable
     {failed && !canPreview && <p>이 승인 문서에서 열 수 있는 이전 생성본이 없습니다.</p>}
     {loaded && !available && <p>현재 승인 문서에서 생성과 미리보기를 진행할 수 있습니다.</p>}
     {(error || loadError) && <p role="alert" className="failure">{error || loadError}</p>}
-    {canPreview && <VerificationRuns key={`verification-${target.id}`} projectId={projectId} generation={target} available={available}
+    {verificationTarget && (canPreview || evidence) && <VerificationRuns key={`verification-${verificationTarget.id}`}
+      projectId={projectId} generation={verificationTarget} available={available} showRecord={!!evidence}
       disabled={disabled || generating} />}
     {loaded && available && (!latest || failed) && <button type="button" className={canPreview ? 'secondary' : undefined}
       disabled={disabled || generating || !!loadError} onClick={start}>{failed ? '코드 생성 다시 요청' : '승인 문서로 코드 생성'}</button>}
     {canPreview && <Delivery key={`delivery-${target.id}`} projectId={projectId} generation={target} available={available}
       disabled={disabled || generating}
       launchLabel={latest.id === target.id ? '미리보기 열기' : `이전 버전 미리보기 열기 · 생성본 ${target.id.slice(0, 8)}`}
-      onPreview={() => onPreview(target.id)} />}
+      onPreview={() => { setEvidenceGeneration(null); onPreview(target.id); }} />}
   </>;
 }

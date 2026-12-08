@@ -160,11 +160,10 @@ export default function Requirements({
     {children}
   </>;
   if (stage >= 3 && document) return <>
-    {stage === 4 && <h1>미리보기</h1>}
     {loadError && <p className="failure" role="alert">{loadError}</p>}
     <CodeGeneration key={document.id} projectId={projectId} document={document}
       available={loaded && !!review?.available_for_implementation} disabled={disabled || acting}
-      stage={stage} previewGeneration={previewGeneration}
+      stage={stage} previewGeneration={previewGeneration} onNavigate={onNavigate}
       onPreview={id => { setPreviewGeneration(id); onNavigate(4); }} />
   </>;
   return <>

@@ -12,14 +12,13 @@ function fitSize(width, height) {
   };
 }
 
-export default function PreviewPanel({ state, preview, base, disabled, onSaved }) {
-  const [open, setOpen] = useState(false);
+export default function PreviewPanel({ state, preview, base, disabled, open, onToggle, onReview, onSaved }) {
   const [size, setSize] = useState({ width: 350, height: 560 });
   const panel = useRef(null);
   const handle = useRef(null);
   const position = useRef(null);
   const drag = useRef(null);
-  const restoreFocus = useRef(false);
+  const previousOpen = useRef(open);
   const saved = new Map((state?.observations ?? []).map(item => [item.scenario_id, item]));
   const scenarios = Object.entries(state?.scenarios ?? {});
   const canRecord = preview?.status === 'ready' && !!preview.requests;
@@ -33,9 +32,9 @@ export default function PreviewPanel({ state, preview, base, disabled, onSaved }
   }
   useLayoutEffect(() => {
     if (position.current) place(...position.current);
-    if (restoreFocus.current) {
+    if (previousOpen.current !== open) {
       handle.current?.focus({ preventScroll: true });
-      restoreFocus.current = false;
+      previousOpen.current = open;
     }
   }, [open, size]);
   useEffect(() => {
@@ -47,8 +46,7 @@ export default function PreviewPanel({ state, preview, base, disabled, onSaved }
   function toggle(next) {
     const { left, top } = panel.current.getBoundingClientRect();
     position.current = [left, top];
-    restoreFocus.current = true;
-    setOpen(next);
+    onToggle(next);
   }
   function start(event) {
     if (!event.isPrimary || event.button !== 0) return;
@@ -97,6 +95,7 @@ export default function PreviewPanel({ state, preview, base, disabled, onSaved }
           scenario={scenario} saved={saved.get(id)} preview={preview} base={base}
           disabled={disabled || !canRecord} onSaved={onSaved} />)}
       </div>
+      {open && <button type="button" className="secondary preview-review-action" onClick={onReview}>납품 검토</button>}
       {open && <div className="preview-panel-corners">
         {['left', 'right'].map(corner => <button key={corner} type="button" className={`secondary resize-corner resize-corner-${corner}`}
           aria-label={`${corner === 'left' ? '왼쪽' : '오른쪽'} 모서리에서 패널 크기 조절, 방향키 사용 가능`}

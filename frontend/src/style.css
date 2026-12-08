@@ -213,6 +213,29 @@ body:has(.research-workspace) { min-height: 100dvh; background: #f5f5f0; color: 
   border-radius: 14px;
 }
 .research-workspace dialog::backdrop { background: #14251f66; }
+.preview-title, .delivery-review-heading, .delivery-review-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.delivery-review-heading { justify-content: space-between; }
+.research-workspace .delivery-review {
+  width: min(620px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+}
+.delivery-review-checks { padding-inline-start: 22px; }
+.delivery-review-checks li { margin-block: 12px; }
+.delivery-review-checks li p { margin: 4px 0; }
+.delivery-review-checks input { width: 100%; }
+.preview-review-action { align-self: flex-start; margin-top: 8px; }
+.research-workspace .delivery-download {
+  padding: 7px 13px;
+  border-radius: 8px;
+  color: white;
+  background: var(--workspace-accent);
+}
 .conversation-log section { padding: 4px 8px; border: 0; background: transparent; }
 .conversation-log .message { border: 1px solid var(--workspace-border); }
 .research-workspace .conversation-log .assistant { background: var(--workspace-surface); }

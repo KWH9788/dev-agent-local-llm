@@ -1,4 +1,4 @@
-"""Browser preview and independent server checks for deferred delivery actions."""
+"""Browser preview, final approval and inspection of the downloaded bundle."""
 import base64
 import hashlib
 import io
@@ -50,6 +50,9 @@ try:
     browser=subprocess.run(['docker','run','--rm','--init','--user',f'{os.getuid()}:{os.getgid()}','--network','host','--cap-drop','ALL','--security-opt','no-new-privileges',
         '--shm-size','256m','--pids-limit','256','--memory','1g','--cpus','1','-e','HOME=/tmp','-e','PREVIEW_URL='+url,'-e',f'PREVIEW_BROKEN={int(submit_feedback)}',
         '-e','PRODUCT_URL='+base,
+        '-e','DELIVERY_PROJECT='+('' if submit_feedback else next(
+            project['title'] for project in request('/api/projects')['projects'] if project['id']==fixture['project_id'])),
+        '-e','DELIVERY_GENERATION='+('' if submit_feedback else generation),
         '-e','FIXED_GENERATION='+(generation if fixture.get('feedback_submitted') else ''),
         '-v',str(Path('tests/e2e/delivery/browser_preview.py').resolve())+':/probe.py:ro',
         'dev-agent-browser:1.56.0','/probe.py'],check=True,timeout=90,text=True)
@@ -77,9 +80,6 @@ try:
         submitted = True
         print('PASS: Chromium preview and feedback API -> version-bound defect and requirements change')
         sys.exit(0)
-    assert not state['approved']
-    request(path+'/approval',{'request_id':str(uuid4()),'preview_id':identifier,'verification_id':record['id'],'confirmed':True,
-        'observations':[{'scenario_id':key,'passed':True,'note':'합성 통합 검사: 실제 미리보기 조작 후 서버에 최종 확인 제출'} for key in state['scenarios']]})
     approved = request(path)
     assert approved['approved'] and approved['current_approval']['preview_id']==identifier
     assert approved['current_approval']['verification_id']==record['id']

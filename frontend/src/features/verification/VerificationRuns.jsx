@@ -4,7 +4,7 @@ import { newRequestId } from '../../shared/request-id.js';
 
 const labels = { queued: '독립 검사 대기', running: '독립 검사 중', repair_queued: '자동 수정 대기', repairing: '코드 수정 중', passed: '자동 검사 통과 · 직접 확인 필요', held: '보류 · 확인 필요' };
 
-export default function VerificationRuns({ projectId, generation, available, disabled }) {
+export default function VerificationRuns({ projectId, generation, available, disabled, showRecord = false }) {
   const base = `/api/projects/${projectId}/generations/${generation.id}/verifications`;
   const [loaded, setLoaded] = useState(false);
   const [record, setRecord] = useState(null);
@@ -12,6 +12,8 @@ export default function VerificationRuns({ projectId, generation, available, dis
   const [busy, setBusy] = useState(false);
   const request = useRef(null);
   const revision = useRef(0);
+  const evidenceHeading = useRef(null);
+  useEffect(() => { if (showRecord) evidenceHeading.current?.focus(); }, [showRecord]);
   const load = useCallback(async () => {
     const current = ++revision.current;
     try {
@@ -38,7 +40,9 @@ export default function VerificationRuns({ projectId, generation, available, dis
     finally { setBusy(false); }
   }
   return <section className="verification-summary" aria-label="독립 검증">
-    <h2>{record?.status === 'held' ? '자동 검사 보류' : record ? labels[record.status] : '자동 검사 전'}</h2>
+    <h2 ref={evidenceHeading} tabIndex={showRecord ? -1 : undefined}>{record?.status === 'held'
+      ? '자동 검사 보류' : record ? labels[record.status] : '자동 검사 전'}</h2>
+    {showRecord && <p>검사 대상 생성본 {generation.id.slice(0, 8)}</p>}
     {!record && !error && <p role="status">{loaded ? '아직 실행한 자동 검사가 없습니다.' : '검사 기록을 확인하고 있습니다.'}</p>}
     {error && <p role="alert" className="failure">{error}</p>}
     {record && <>
@@ -48,7 +52,7 @@ export default function VerificationRuns({ projectId, generation, available, dis
       {['queued', 'repair_queued'].includes(record.status) && <>
         <p>검증을 기다리고 있습니다. 개발 세션이 실행 중이면 자동으로 진행됩니다.</p><button type="button" disabled={busy} onClick={cancel}>예약 취소</button>
       </>}
-      <details><summary>검사 기록 보기</summary>
+      <details open={showRecord || undefined}><summary>검사 기록 보기</summary>
       <p>현재 검사 생성본 {record.current_generation_id} · 검사 버전 {record.plan_sha256 ?? '준비 중'}</p>
       {record.plan && <p>검사 방식 · {[5, 6].includes(record.plan.schema_version) ? '독립 Chromium 브라우저' : '독립 HTTP 응답'}</p>}
       {record.attempts.map(attempt => <details key={attempt.id}>
