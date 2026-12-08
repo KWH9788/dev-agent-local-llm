@@ -34,8 +34,7 @@ export default function DeliveryReview({ dialog, state, preview, generation, bas
   });
   const blocker = current ? '' : deliveryBlocker(state, preview, rows);
 
-  async function approve(event) {
-    event.preventDefault();
+  async function approve() {
     if (blocker || disabled || busy || current) return;
     setBusy(true);
     setError('');
@@ -66,7 +65,7 @@ export default function DeliveryReview({ dialog, state, preview, generation, bas
       <strong>{state?.verification_id ? '자동 검사 통과' : '자동 검사 통과 필요'}</strong>
       <button type="button" className="secondary" onClick={onInspection}>검사 기록 보기</button>
     </div>
-    <form onSubmit={approve}>
+    <div>
       <h3>직접 확인</h3>
       <ul className="delivery-review-checks">
         {rows.map(row => <li key={row.id}>
@@ -88,9 +87,11 @@ export default function DeliveryReview({ dialog, state, preview, generation, bas
       <div className="delivery-review-actions">
         {current ? <a className="delivery-download" href={base + '/bundle'} download>ZIP 다운로드</a> : <>
           <button type="button" className="secondary" onClick={onChecks}>확인 항목으로 돌아가기</button>
-          <button disabled={!!blocker || disabled || busy}>{busy ? '납품 승인 중…' : '이 생성본 납품 승인'}</button>
+          <button type="button" disabled={!!blocker || disabled || busy} onClick={approve}>
+            {busy ? '납품 승인 중…' : '이 생성본 납품 승인'}
+          </button>
         </>}
       </div>
-    </form>
+    </div>
   </dialog>;
 }

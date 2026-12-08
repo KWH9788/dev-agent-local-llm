@@ -89,9 +89,13 @@ with sync_playwright() as pw:
             expect(choice).to_have_value('passed')
         product.get_by_role('button', name='납품 검토', exact=True).click()
         expect(approve).to_be_disabled()
-        for note in review.get_by_role('textbox', name='확인 메모').all():
+        notes = review.get_by_role('textbox', name='확인 메모')
+        for note in notes.all():
             note.fill('합성 브라우저 통합 검사에서 확인한 결과')
         expect(approve).to_be_enabled()
+        notes.last.press('Enter')
+        expect(approve).to_be_enabled()
+        expect(review.get_by_role('link', name='ZIP 다운로드')).to_have_count(0)
         with product.expect_response(lambda response: response.url.endswith('/delivery/approval')
                                      and response.request.method == 'POST') as response:
             approve.click()
