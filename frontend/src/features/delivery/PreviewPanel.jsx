@@ -20,7 +20,9 @@ export default function PreviewPanel({ state, preview, base, disabled, open, onT
   const position = useRef(null);
   const drag = useRef(null);
   const previousOpen = useRef(open);
-  const saved = new Map((state?.observations ?? []).map(item => [item.scenario_id, item]));
+  const saved = new Map((state?.observations ?? [])
+    .filter(item => item.preview_id === preview?.id)
+    .map(item => [item.scenario_id, item]));
   const scenarios = Object.entries(state?.scenarios ?? {});
   const canRecord = preview?.status === 'ready' && !!preview.requests;
 
