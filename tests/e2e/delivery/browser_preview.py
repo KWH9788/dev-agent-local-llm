@@ -85,7 +85,13 @@ with sync_playwright() as pw:
         choices = product.get_by_label('직접 확인 결과')
         expect(choices).to_have_count(3)
         for choice in choices.all():
-            choice.select_option('passed')
+            expect(choice).to_be_enabled()
+            if choice.input_value() != 'passed':
+                with product.expect_response(lambda response: '/delivery/observations/' in response.url
+                                             and response.request.method == 'PUT') as response:
+                    choice.select_option('passed')
+                assert response.value.ok, response.value.text()
+            expect(choice).to_be_enabled()
             expect(choice).to_have_value('passed')
         product.get_by_role('button', name='납품 검토', exact=True).click()
         expect(approve).to_be_disabled()
