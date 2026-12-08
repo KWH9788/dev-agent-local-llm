@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { createServer } from 'vite';
 
 test('delivery review requires current verification and observations from the active preview', async () => {
@@ -15,6 +17,25 @@ test('delivery review requires current verification and observations from the ac
     assert.match(deliveryBlocker(state, preview, [{ ...observation, preview_id: 'expired' }]), /모든 항목/);
     assert.match(deliveryBlocker(state, preview, [{ ...observation, result: 'failed' }]), /모든 항목/);
     assert.match(deliveryBlocker(state, preview, [{ ...observation, note: ' ' }]), /메모/);
+  } finally {
+    await server.close();
+  }
+});
+
+test('a fresh preview prompts for a new observation even when an earlier session passed', async () => {
+  const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false } });
+  try {
+    const { default: PreviewPanel } = await server.ssrLoadModule('/src/features/delivery/PreviewPanel.jsx');
+    const render = previewId => renderToStaticMarkup(React.createElement(PreviewPanel, {
+      open: true,
+      preview: { id: 'fresh', status: 'ready', requests: 1 },
+      state: {
+        scenarios: { example: { steps: ['목록 확인'], expected: '최근 저장 항목이 표시됩니다.' } },
+        observations: [{ scenario_id: 'example', preview_id: previewId, result: 'passed' }],
+      },
+    }));
+    assert.match(render('expired'), /<option value="unchecked" selected="">/);
+    assert.match(render('fresh'), /<option value="passed" selected="">/);
   } finally {
     await server.close();
   }
