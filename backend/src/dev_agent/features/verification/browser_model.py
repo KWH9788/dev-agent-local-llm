@@ -87,8 +87,9 @@ restricted는 UI 숨김만으로 대체하지 않고 http의 직접 API 요청�
 http request 형식은 method,path,headers,body,expected(status,content_type,format,body)다.
 HTTP 주소는 고정 loopback이고 /로 시작하는 path만 사용한다. 계정·키·응답을 임의로 만들지 않는다.
 필요한 기술 정보가 부족하거나 현재 형식으로 검사할 수 없으면 {"error":"부족한 정보와 영향"}을 반환한다.
-한 case의 모든 procedures 안 steps의 항목 수 합계는 최대40개다.
-각 블록마다40개가 아니라 case 전체40개이며 중복 관측을 피하되 승인 조건을 생략하지 않는다.
+case 전체를 펼친 조작·관측 합계는 최대40개다. steps 외에 observation과 별도 관측 배열도 합계에 들어간다.
+배열의 maxItems는 상한이다. 승인된 절차를 실행하고 결과를 관측했으면 배열을 닫는다.
+새로고침을 포함한 조작을 되풀이할 때는 승인된 행동이나 별도로 확인할 상태 변화가 있어야 한다.
 전체 조작/관측 최대300개다. 판정을 선언하지 말고 JSON만 출력한다.
 previous_proposal이 있으면 지적한 오류만 승인 기준에 맞춰 보완한다. condition_index는
 approved_expected_conditions의 원문을 가리킨다. 각 지적 조건을 해당 시점에 실제로 확인한다.
@@ -359,13 +360,20 @@ TRUNCATED_RESPONSE = """
 제거한다. 서로 다른 시점의 필수 관측과 승인된 조건을 모두 유지한다. 스키마에 맞는 JSON 객체 하나만 출력한다.
 """
 
+OVERSIZED_PROPOSAL = """
+이전 계획을 펼친 결과가 case 한도를 초과했다. procedure_counts는 자동으로 삽입된 관측까지 포함한 절차별 개수다.
+기존 계획을 이어 쓰지 말고 승인 원문에서 필요한 조작과 관측을 다시 구성한다. 각 조작은 승인된 횟수만 수행하고
+같은 상태를 같은 방법으로 다시 확인하지 않는다. 다른 시점·대상·조건의 필수 관측은 유지한다.
+모든 승인 조건을 한도 안에서 확인할 수 없으면 이유를 error로 반환한다.
+"""
+
 
 def generate(document,audit=None,ui_interface=None,allow_storage=False,public_data=None,interface=None):
     proposal_prompt=PROMPT+STORAGE if allow_storage else PROMPT
     review_prompt=REVIEW+STORAGE if allow_storage else REVIEW
     protocol=verification_plan.digest([proposal_prompt,review_prompt,INTERFACE,EDIT_CHECKPOINTS,
                                        SUBMISSION_CHECKPOINT,RETAINED_EDIT_CHECKPOINT,REQUIRED_OBSERVATIONS,SCREEN_CHECKPOINTS,
-                                       TRUNCATED_RESPONSE]+
+                                       TRUNCATED_RESPONSE,OVERSIZED_PROPOSAL]+
                                       ([STATIC_SCREEN] if interface=='browser-static' else [])+
                                       ([PUBLIC_DATA,PUBLIC_DATA_REVIEW,OVERLAP,OVERLAP_REVIEW] if public_data else []))
     def request(stage,prompt,payload,schema):
@@ -490,11 +498,17 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
             screen_only = interface == 'browser-static' and not direct_http and not linked_lookup
             screen_observation = screen_only or (
                 sample_observation and scenario['kind']!='permission' and not scenario.get('http_checks'))
+            screen_reload = screen_only and re.search(
+                r'\b(?:reload|refresh|reopen|revisit)\w*\b|새로\s*고침|다시\s*(?:열|불러|로드|접속)|재(?:접속|로딩)',
+                ' '.join([description, *scenario['steps'], scenario['expected']]), re.I)
             step_items = schema['properties']['steps']['items']
             if screen_observation:
                 step_items = copy.deepcopy(step_items)
                 step_items['oneOf'].remove({'$ref':'#/$defs/Http'})
                 del step_items['discriminator']['mapping']['http']
+                if screen_only and not screen_reload:
+                    step_items['oneOf'].remove({'$ref':'#/$defs/Reload'})
+                    del step_items['discriminator']['mapping']['reload']
             screen_actions = ({} if direct_http or linked_lookup else
                               browser_obligations.approved_screen_actions(description,scenario['steps'],initial_names))
             approved_conditions=expected_conditions(scenario,description,ui_interface,screen_actions)
@@ -772,6 +786,8 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                     instructions += STATIC_SCREEN
                 if any('screen_checkpoints' in condition for condition in approved_conditions):
                     instructions += SCREEN_CHECKPOINTS
+                if feedback and 'procedure_counts' in feedback:
+                    instructions += OVERSIZED_PROPOSAL
                 try:
                     answer=request('proposal',proposal_prompt+instructions+compact_retry,payload,output)
                     if set(answer)=={'error'} and isinstance(answer['error'],str):
@@ -832,6 +848,8 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                     case=compile_case(proposal,identifier,scenario)
                     if screen_only and any(step['op']=='http' for step in case['steps']):
                         raise ValueError('Static screen verification requires browser actions and screen observations')
+                    if screen_only and not screen_reload and any(step['op']=='reload' for step in case['steps']):
+                        raise ValueError('Use reload only for an approved refresh or reopening condition')
                     if initial_names is not None:
                         for step in case['steps']:
                             target=step.get('target',{})
@@ -895,6 +913,9 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
                     continue
                 except ValueError as error:
                     if attempt==1:raise
+                    if isinstance(error, OversizedProposal):
+                        feedback={'error':str(error),'procedure_counts':error.procedure_counts}
+                        continue
                     feedback={'case':answer,'error':str(error)[:4000]}
                     if reversed_responses and isinstance(error, UngroundedSource):
                         phrases=dict.fromkeys(browser_obligations.approved_display_phrases(scenario['expected'])
@@ -1442,6 +1463,14 @@ def validate_control_lookups(steps):
         start = end + 1
 
 
+class OversizedProposal(ValueError):
+    def __init__(self, count, coverage):
+        super().__init__(f'Proposal has {count} operations+observations; case maximum is 40. '
+                         'Preserve every approved condition, remove redundant operations, or report unsupported.')
+        self.procedure_counts = [{'source_step': row['source_step'], 'count': len(row['step_indices'])}
+                                 for row in coverage]
+
+
 def compile_case(proposal,identifier,scenario):
     """Flatten model-authored operations, without inventing targets, inputs or expected outcomes."""
     keys={'id','procedures'} | ({'access'} if scenario['kind']=='permission' else set())
@@ -1464,7 +1493,7 @@ def compile_case(proposal,identifier,scenario):
     case={'id':identifier,'steps':steps,'coverage':coverage}
     if 'access' in proposal:case['access']=proposal['access']
     if len(steps)>40:
-        raise ValueError(f'Proposal has {len(steps)} operations+observations; case maximum is 40. Preserve every approved condition, remove redundant operations, or report unsupported.')
+        raise OversizedProposal(len(steps),coverage)
     compiled = browser_plan.case_dict(case)
     validate_control_lookups(compiled['steps'])
     return compiled

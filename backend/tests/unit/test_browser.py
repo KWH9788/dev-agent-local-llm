@@ -1239,6 +1239,53 @@ class BrowserPlanTests(unittest.TestCase):
                     browser_model.generate(document())
                 self.assertEqual(client.call_count, len(errors))
 
+    def test_oversized_browser_proposal_retries_without_echoing_its_operations(self):
+        answers = [answer for case in PLAN['cases'] for answer in (model_proposal(case), review(case))]
+        for index in (0, 2):
+            with self.subTest(case=answers[index]['id']):
+                oversized = copy.deepcopy(answers[index])
+                for block in oversized['procedures'][:2]:
+                    block['steps'] = [{'op':'reload'}] * 39
+                replies = [*answers[:index], oversized, *answers[index:]]
+                with patch.object(code_model, 'request_json', side_effect=replies) as client:
+                    self.assertEqual(browser_model.generate(document()), PLAN)
+                initial, retry, assessment = client.call_args_list[index:index+3]
+                feedback = retry.args[1]['previous_proposal']
+                self.assertEqual(set(feedback), {'error', 'procedure_counts'})
+                self.assertEqual(feedback['procedure_counts'][:2],
+                                 [{'source_step':1,'count':40},{'source_step':2,'count':40}])
+                self.assertEqual(retry.args[1]['approved_procedures'], initial.args[1]['approved_procedures'])
+                self.assertEqual(retry.kwargs['schema'], initial.kwargs['schema'])
+                self.assertIn(browser_model.OVERSIZED_PROPOSAL, retry.args[0])
+                self.assertNotIn(browser_model.OVERSIZED_PROPOSAL, assessment.args[0])
+
+        oversized = copy.deepcopy(answers[0])
+        for block in oversized['procedures'][:2]:
+            block['steps'] = [{'op':'reload'}] * 39
+        with patch.object(code_model, 'request_json', side_effect=[oversized, oversized]) as client:
+            with self.assertRaisesRegex(model.ModelError, 'invalid_browser_plan: .*case maximum is 40'):
+                browser_model.generate(document())
+        self.assertEqual(client.call_count, 2)
+
+    def test_static_screen_schema_offers_reload_only_with_an_approved_reload_condition(self):
+        for expected in ('', ' Refreshing the page restores the initial value.',
+                         ' 새로고침하면 초기값으로 돌아갑니다.'):
+            with self.subTest(expected=expected):
+                approved = document()
+                approved['content']['requirements'][0]['scenarios'][0]['expected'] += expected
+                with patch.object(code_model, 'request_json', side_effect=model.ModelError('unavailable')) as client:
+                    with self.assertRaisesRegex(model.ModelError, 'unavailable'):
+                        browser_model.generate(approved, interface='browser-static')
+                mapping = client.call_args_list[0].kwargs['schema']['anyOf'][0]['properties'][
+                    'procedures']['prefixItems'][0]['properties']['steps']['items']['discriminator']['mapping']
+                self.assertEqual('reload' in mapping, bool(expected))
+
+        unapproved = model_proposal(PLAN['cases'][0])
+        unapproved['procedures'][0]['steps'].insert(0, {'op':'reload'})
+        with patch.object(code_model, 'request_json', side_effect=[unapproved, unapproved]):
+            with self.assertRaisesRegex(model.ModelError, 'Use reload only for an approved'):
+                browser_model.generate(document(), interface='browser-static')
+
     def test_public_data_plan_retries_a_proposal_without_request_observation(self):
         proposal=model_proposal(PLAN['cases'][0])
         transport={'method':'GET','path':'/public/tides','query':{'port':'code'},'requirement_ids':['REQ-001']}
