@@ -12,14 +12,14 @@ function fitSize(width, height) {
   };
 }
 
-export default function PreviewPanel({ state, preview, base, disabled, onSaved }) {
-  const [open, setOpen] = useState(false);
+export default function PreviewPanel({ state, preview, base, disabled, open, onToggle, onReview, onSaved }) {
   const [size, setSize] = useState({ width: 350, height: 560 });
+  const [saving, setSaving] = useState(false);
   const panel = useRef(null);
   const handle = useRef(null);
   const position = useRef(null);
   const drag = useRef(null);
-  const restoreFocus = useRef(false);
+  const previousOpen = useRef(open);
   const saved = new Map((state?.observations ?? []).map(item => [item.scenario_id, item]));
   const scenarios = Object.entries(state?.scenarios ?? {});
   const canRecord = preview?.status === 'ready' && !!preview.requests;
@@ -33,9 +33,9 @@ export default function PreviewPanel({ state, preview, base, disabled, onSaved }
   }
   useLayoutEffect(() => {
     if (position.current) place(...position.current);
-    if (restoreFocus.current) {
+    if (previousOpen.current !== open) {
       handle.current?.focus({ preventScroll: true });
-      restoreFocus.current = false;
+      previousOpen.current = open;
     }
   }, [open, size]);
   useEffect(() => {
@@ -47,8 +47,7 @@ export default function PreviewPanel({ state, preview, base, disabled, onSaved }
   function toggle(next) {
     const { left, top } = panel.current.getBoundingClientRect();
     position.current = [left, top];
-    restoreFocus.current = true;
-    setOpen(next);
+    onToggle(next);
   }
   function start(event) {
     if (!event.isPrimary || event.button !== 0) return;
@@ -95,8 +94,10 @@ export default function PreviewPanel({ state, preview, base, disabled, onSaved }
         {scenarios.length === 0 && <p>확인할 항목이 없습니다.</p>}
         {scenarios.map(([id, scenario]) => <ScenarioObservation key={id} id={id}
           scenario={scenario} saved={saved.get(id)} preview={preview} base={base}
-          disabled={disabled || !canRecord} onSaved={onSaved} />)}
+          disabled={disabled || !canRecord || saving} onSaved={onSaved} onSaving={setSaving} />)}
       </div>
+      {open && <button type="button" className="secondary preview-review-action" disabled={saving}
+        onClick={onReview}>납품 검토</button>}
       {open && <div className="preview-panel-corners">
         {['left', 'right'].map(corner => <button key={corner} type="button" className={`secondary resize-corner resize-corner-${corner}`}
           aria-label={`${corner === 'left' ? '왼쪽' : '오른쪽'} 모서리에서 패널 크기 조절, 방향키 사용 가능`}
@@ -115,12 +116,11 @@ export default function PreviewPanel({ state, preview, base, disabled, onSaved }
   </aside>;
 }
 
-function ScenarioObservation({ id, scenario, saved, preview, base, disabled, onSaved }) {
-  const [busy, setBusy] = useState(false);
+function ScenarioObservation({ id, scenario, saved, preview, base, disabled, onSaved, onSaving }) {
   const [error, setError] = useState('');
   const result = saved?.result ?? 'unchecked';
   async function submit(nextResult, note) {
-    setBusy(true);
+    onSaving(true);
     setError('');
     try {
       await api(`${base}/observations/${encodeURIComponent(id)}`, jsonRequest('PUT', {
@@ -130,18 +130,18 @@ function ScenarioObservation({ id, scenario, saved, preview, base, disabled, onS
     } catch (failure) {
       setError(failure.message);
     } finally {
-      setBusy(false);
+      onSaving(false);
     }
   }
   return <article className="scenario-observation">
     <strong>{scenario.steps.join(' · ')}</strong>
     <p>{scenario.expected}</p>
-    <label>직접 확인 결과 <select value={result} disabled={disabled || busy}
+    <label>직접 확인 결과 <select value={result} disabled={disabled}
       onChange={event => submit(event.target.value, saved?.note ?? '')}>
       {Object.entries(results).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
     </select></label>
     {result === 'failed' && <label>메모 (선택)<textarea key={saved?.note} maxLength={2000}
-      defaultValue={saved?.note ?? ''} disabled={disabled || busy} onBlur={event => {
+      defaultValue={saved?.note ?? ''} disabled={disabled} onBlur={event => {
         if (event.target.value.trim() !== (saved?.note ?? '')) submit(result, event.target.value);
       }} /></label>}
     {error && <p className="failure" role="alert">{error}</p>}
