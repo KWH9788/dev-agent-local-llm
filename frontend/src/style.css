@@ -230,6 +230,14 @@ body:has(.research-workspace) { min-height: 100dvh; background: #f5f5f0; color: 
 .delivery-review-checks li p { margin: 4px 0; }
 .delivery-review-checks input { width: 100%; }
 .preview-review-action { align-self: flex-start; margin-top: 8px; }
+.preview-panel-menu { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+.preview-panel-menu button { padding: 5px 8px; }
+.preview-result-list { padding-inline-start: 20px; }
+.preview-result-list p { margin: 4px 0 10px; }
+.preview-feedback-form { display: grid; gap: 8px; margin-bottom: 16px; }
+.preview-feedback-form textarea { display: block; min-height: 78px; width: 100%; }
+.preview-feedback-form button { justify-self: start; }
+.preview-feedback-note { overflow-wrap: anywhere; }
 .research-workspace .delivery-download {
   padding: 7px 13px;
   border-radius: 8px;

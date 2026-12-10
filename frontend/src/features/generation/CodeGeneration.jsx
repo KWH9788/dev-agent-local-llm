@@ -64,6 +64,7 @@ export default function CodeGeneration({ projectId, document, available, disable
     const generation = rows.find(row => row.id === previewGeneration);
     return generation ? <Delivery key={generation.id} projectId={projectId} generation={generation}
       available={available} disabled={disabled} workspace
+      onFixed={onPreview}
       onInspection={() => { setEvidenceGeneration(generation.id); onNavigate(3); }} />
       : <><h1>미리보기</h1><p role="status">미리보기의 생성본을 확인하고 있습니다.</p></>;
   }

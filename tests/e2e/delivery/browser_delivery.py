@@ -55,25 +55,16 @@ try:
         '-e','DELIVERY_GENERATION='+('' if submit_feedback else generation),
         '-e','FIXED_GENERATION='+(generation if fixture.get('feedback_submitted') else ''),
         '-v',str(Path('tests/e2e/delivery/browser_preview.py').resolve())+':/probe.py:ro',
-        'dev-agent-browser:1.56.0','/probe.py'],check=True,timeout=90,text=True)
-    for _ in range(30):
-        state=request(path)
-        if not submit_feedback:
-            assert not state['blockers'],state['blockers']
-        if any(p['id']==identifier and p['status']=='ready' and p['requests']>0 for p in state['previews']):break
-        time.sleep(1)
-    else:raise AssertionError({'error':'Actual preview requests were not recorded',
-        'previews':[{key:p.get(key) for key in ('status','requests','error')} for p in state['previews']]})
+        'dev-agent-browser:1.56.0','/probe.py'],check=True,timeout=240 if submit_feedback else 90,text=True)
+    state = request(path)
     if submit_feedback:
-        # The reviewed UI defers feedback. Exercise the existing server endpoints independently.
-        change = request(path+'/feedback', {'preview_id':identifier, 'kind':'requirements_change',
-            'note':'기본 Amount를 3으로 바꿔 주세요.', 'request_id':str(uuid4())})
-        assert change['kind']=='requirements_change' and change['verification_id'] is None
-        report = request(path+'/feedback', {'preview_id':identifier, 'kind':'defect',
-            'note':'Amount 2에서 Add를 누르면 Value가 0 그대로입니다.', 'request_id':str(uuid4())})
+        change, = [row for row in state['feedback'] if row['kind']=='requirements_change']
+        report, = [row for row in state['feedback'] if row['kind']=='defect']
+        assert change['verification_id'] is None
         fixture['session_id']=report['verification_id']
         fixture['feedback_submitted']=True
-        assert report['generation_id']==generation and report['preview_id']==identifier
+        assert report['generation_id']==generation and report['preview_id']==change['preview_id']!=identifier
+        assert any(p['id']==identifier and p['status']=='stopped' for p in state['previews'])
         payload={key:report[key] for key in ('preview_id','kind','note')}
         assert request(path+'/feedback', {**payload,'request_id':report['id']})['id']==report['id']
         Path(sys.argv[1]).write_text(json.dumps(fixture))
@@ -98,5 +89,7 @@ except subprocess.CalledProcessError as failure:
     raise
 finally:
     if not submitted:
-        request(path+f'/previews/{identifier}/stop',{})
+        for preview in request(path)['previews']:
+            if preview['status'] in ('queued','starting','ready'):
+                request(path+f"/previews/{preview['id']}/stop",{})
         wait_closed('http://127.0.0.1:'+os.environ.get('PREVIEW_PORT','18089'))

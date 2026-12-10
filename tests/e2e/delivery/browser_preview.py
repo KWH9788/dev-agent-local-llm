@@ -1,5 +1,6 @@
 """Exercise the generated app and the reviewed direct-observation panel."""
 import os
+import re
 import zipfile
 
 from playwright.sync_api import expect, sync_playwright
@@ -12,12 +13,19 @@ with sync_playwright() as pw:
     delivery_generation = os.environ.get('DELIVERY_GENERATION')
     broken = os.environ.get('PREVIEW_BROKEN') == '1'
     page = product
-    if fixed:
+    if fixed or broken:
         product.goto(os.environ['PRODUCT_URL'] + '/projects')
         product.get_by_role('article', name='Synthetic preview feedback').get_by_role(
             'button', name='대화 열기').click()
         product.get_by_role('button', name='생성·검사', exact=True).click()
         product.get_by_role('button', name='미리보기 열기', exact=True).click()
+        if broken:
+            product.get_by_role('button', name='확인 항목 ▸').click()
+            panel = product.get_by_role('complementary', name='확인 항목')
+            panel.get_by_role('button', name='관리', exact=True).click()
+            panel.get_by_role('button', name='미리보기 종료').click()
+            expect(panel.get_by_role('status')).to_contain_text('종료됨')
+            panel.get_by_role('button', name='미리보기 다시 시작').click()
         with product.expect_popup() as preview:
             product.get_by_role('link', name='미리보기 열기', exact=True).click()
         page = preview.value
@@ -36,6 +44,44 @@ with sync_playwright() as pw:
     page.get_by_role('button', name='Reset', exact=True).click()
     expect(page.get_by_label('Value', exact=True)).to_have_text('0')
     assert not errors, errors
+
+    if broken:
+        panel.get_by_role('button', name='결과', exact=True).click()
+        kind = panel.get_by_label('요청 유형')
+        note = panel.get_by_label('발견한 내용')
+        send = panel.get_by_role('button', name='개선 요청 보내기')
+        for request_kind, detail in (
+            ('requirements_change', '기본 Amount를 3으로 바꿔 주세요.'),
+            ('defect', 'Amount 2에서 Add를 누르면 Value가 0 그대로입니다.'),
+        ):
+            kind.select_option(request_kind)
+            note.fill(detail)
+            with product.expect_response(lambda response: response.url.endswith('/delivery/feedback')
+                                         and response.request.method == 'POST') as response:
+                send.click()
+            assert response.value.ok, response.value.text()
+            assert response.value.json()['kind'] == request_kind
+            expect(note).to_have_value('')
+            expect(panel.get_by_text(detail, exact=True)).to_be_visible()
+        fixed_link = panel.get_by_role('button', name=re.compile(r'^수정본 [0-9a-f]{8} 열기$'))
+        expect(fixed_link).to_be_enabled(timeout=150000)
+        with product.expect_response(lambda response: response.url.endswith('/delivery/previews')
+                                     and response.request.method == 'POST') as response:
+            fixed_link.click()
+        assert response.value.ok, response.value.text()
+        fixed_id = response.value.json()['generation_id']
+        fixed_workspace = product.locator(f'#delivery-{fixed_id}')
+        with product.expect_popup() as replacement:
+            fixed_workspace.get_by_role('link', name='미리보기 열기', exact=True).click()
+        repaired_app = replacement.value
+        repaired_app.wait_for_load_state('load')
+        repaired_app.get_by_label('Amount', exact=True).fill('2')
+        repaired_app.get_by_role('button', name='Add', exact=True).click()
+        expect(repaired_app.get_by_label('Value', exact=True)).to_have_text('2')
+        product.get_by_role('button', name='확인 항목 ▸').click()
+        panel.get_by_role('button', name='관리', exact=True).click()
+        panel.get_by_role('button', name='미리보기 종료').click()
+        expect(panel.get_by_role('status')).to_contain_text('종료됨')
 
     if fixed:
         product.get_by_role('button', name='확인 항목 ▸').click()
@@ -63,6 +109,8 @@ with sync_playwright() as pw:
             choices.first.select_option('passed')
         assert response.value.ok, response.value.text()
         expect(choices.first).to_have_value('passed')
+        panel.get_by_role('button', name='결과', exact=True).click()
+        expect(panel.get_by_text('재검사 통과', exact=False)).to_be_visible()
     if delivery_generation:
         product.goto(os.environ['PRODUCT_URL'] + '/projects')
         product.get_by_role('article', name=os.environ['DELIVERY_PROJECT']).get_by_role(
