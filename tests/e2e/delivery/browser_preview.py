@@ -65,10 +65,16 @@ with sync_playwright() as pw:
             expect(panel.get_by_text(detail, exact=True)).to_be_visible()
         fixed_link = panel.get_by_role('button', name=re.compile(r'^수정본 [0-9a-f]{8} 열기$'))
         expect(fixed_link).to_be_enabled(timeout=150000)
-        fixed_link.click()
+        with product.expect_response(lambda response: response.url.endswith('/delivery/previews')
+                                     and response.request.method == 'POST') as response:
+            fixed_link.click()
+        assert response.value.ok, response.value.text()
+        fixed_id = response.value.json()['generation_id']
+        fixed_workspace = product.locator(f'#delivery-{fixed_id}')
         with product.expect_popup() as replacement:
-            product.get_by_role('link', name='미리보기 열기', exact=True).click()
+            fixed_workspace.get_by_role('link', name='미리보기 열기', exact=True).click()
         repaired_app = replacement.value
+        repaired_app.wait_for_load_state('load')
         repaired_app.get_by_label('Amount', exact=True).fill('2')
         repaired_app.get_by_role('button', name='Add', exact=True).click()
         expect(repaired_app.get_by_label('Value', exact=True)).to_have_text('2')
