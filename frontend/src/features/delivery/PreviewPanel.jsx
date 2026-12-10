@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api, jsonRequest } from '../../shared/api.js';
+import PreviewResults from './PreviewResults.jsx';
 
 const moves = { ArrowLeft: [-16, 0], ArrowRight: [16, 0], ArrowUp: [0, -16], ArrowDown: [0, 16] };
 const results = { unchecked: '미확인', passed: '예상대로 동작함', failed: '문제 있음' };
@@ -12,7 +13,8 @@ function fitSize(width, height) {
   };
 }
 
-export default function PreviewPanel({ state, preview, base, disabled, open, onToggle, onReview, onSaved }) {
+export default function PreviewPanel({ state, preview, base, disabled, open, onToggle, onReview, onSaved,
+  view = 'checks', onView, generationId, error, busy, onChangeRunning, onFeedback, onFixed }) {
   const [size, setSize] = useState({ width: 350, height: 560 });
   const [saving, setSaving] = useState(false);
   const panel = useRef(null);
@@ -92,11 +94,32 @@ export default function PreviewPanel({ state, preview, base, disabled, open, onT
         <button ref={handle} className="secondary preview-handle" aria-label="확인 패널 이동, 방향키 사용 가능" {...movement}>⠿ 확인 항목</button>
         <button className="secondary" aria-label="확인 항목 접기" onClick={() => toggle(false)}>접기</button>
       </div>}
+      {open && <div className="preview-panel-menu" role="group" aria-label="미리보기 패널 메뉴">
+        {Object.entries({ checks: '확인 항목', manage: '관리', results: '결과' }).map(([id, label]) =>
+          <button key={id} type="button" className={view === id ? undefined : 'secondary'}
+            aria-pressed={view === id} onClick={() => onView(id)}>{label}</button>)}
+      </div>}
       <div className="preview-panel-content" hidden={!open}>
+        {error && <p className="failure" role="alert">{error}</p>}
+        <div hidden={view !== 'checks'}>
         {scenarios.length === 0 && <p>확인할 항목이 없습니다.</p>}
         {scenarios.map(([id, scenario]) => <ScenarioObservation key={id} id={id}
           scenario={scenario} saved={saved.get(id)} preview={preview} base={base}
           disabled={disabled || !canRecord || saving} onSaved={onSaved} onSaving={setSaving} />)}
+        </div>
+        {view === 'manage' && <>
+          <p role="status">생성본 {generationId.slice(0, 8)} · {preview
+            ? (preview.status === 'ready' ? '실행 중' : '준비 중') : '종료됨'}</p>
+          <button type="button" disabled={disabled || saving} onClick={onChangeRunning}>
+            {busy ? '미리보기 요청 중…' : preview ? '미리보기 종료' : '미리보기 다시 시작'}
+          </button>
+          {!preview && <p className="muted">새 세션이 시작되면 확인 항목을 다시 기록할 수 있습니다.</p>}
+        </>}
+        <div hidden={view !== 'results'}>
+          <PreviewResults scenarios={scenarios} saved={saved} labels={results} preview={preview}
+            feedback={state?.feedback ?? []} disabled={disabled || saving} generationId={generationId}
+            onFeedback={onFeedback} onFixed={onFixed} />
+        </div>
       </div>
       {open && <button type="button" className="secondary preview-review-action" disabled={saving}
         onClick={onReview}>납품 검토</button>}

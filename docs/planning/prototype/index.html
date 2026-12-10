@@ -28,6 +28,12 @@ main:has(.composer){padding-bottom:max(8px,env(safe-area-inset-bottom))}
 .delivery-checks input{width:100%}
 .delivery-actions{margin-top:16px}
 .delivery-panel-action{align-self:flex-start;margin-top:8px}
+.preview-sections{margin:0 0 8px}
+.preview-sections button[aria-pressed=true]{background:#204d3c;color:white;border-color:#204d3c}
+.feedback-form{display:grid;gap:8px;align-items:start}
+.feedback-form textarea{display:block;width:100%;min-height:78px}
+.feedback-form button{justify-self:start}
+.feedback-note{overflow-wrap:anywhere}
 </style>
 <header><b>연구실</b><span id="project"></span><small>인터랙션 시안</small></header>
 <main><nav aria-label="프로젝트 단계"></nav><div id="view"></div></main>
@@ -41,7 +47,8 @@ const topics=['이름을 입력한다','표시 버튼으로 인사말을 확인�
 const examples=[['누가 사용하나요?','행사 참가자가 직접 이름을 입력해요.'],['입력은 무엇인가요?','이름 한 개예요.'],['어떤 결과가 보이면 될까요?','입력한 이름으로 인사하면 돼요.'],['처음 화면에 무엇이 필요한가요?','이름 입력칸과 표시 버튼이요.'],['다른 이름도 쓸 수 있나요?','네, 다시 입력할 수 있어야 해요.'],['빈 이름은 어떻게 할까요?','아직 결정하지 않았어요.'],['로그인이 필요한가요?','로그인 없이 쓰고 싶어요.'],['목표와 핵심 동작이 모였어요. 지금까지 정리할까요?','네, 내용을 확인할게요.']];
 const reviewMode=new URLSearchParams(location.search).get('review');
 const deliveryDemo=['delivery','delivery-held'].includes(reviewMode);
-const key='research-ux-prototype-v1'+(deliveryDemo?'-'+reviewMode:'');
+const followupDemo=reviewMode==='preview-followup';
+const key='research-ux-prototype-v1'+(deliveryDemo||followupDemo?'-'+reviewMode:'');
 function fresh(name){return {name,msg:[],items:[],max:1,version:1,build:0,results:{}}}
 const blankNameQuestion = '빈 이름을 입력하면 어떤 결과가 보여야 하나요?';
 const demo=fresh('행사 이름표');
@@ -54,8 +61,11 @@ if(deliveryDemo)Object.assign(demo,{
     1:{state:'예상대로 동작함',note:'표시를 누르자 민지의 인사말이 나타났다.'},
   }},
 });
+if(followupDemo)Object.assign(demo,{max:4,version:2,build:1,approved:2,
+  approvedItems:[...topics],inspection:'passed',running:true,feedback:[]});
 let projects=JSON.parse(localStorage.getItem(key)||'null')||[demo], idx=0,step=0,editing=null,focusItem=null,panel=false,draftName='',greeting='';
-if(deliveryDemo)step=4;
+if(deliveryDemo||followupDemo)step=4;
+let panelView='checks';
 let selectedVersion=null;
 let panelSize={width:350,height:560};
 let answering = false;
@@ -65,7 +75,7 @@ function go(n){if(n!==1)answering=false;if(n!==2)selectedVersion=null;step=n;if(
 function openProject(i){idx=i;answering=false;editing=null;focusItem=null;panel=false;draftName='';greeting='';go(1)}
 function render(){const x=p();$('#project').textContent=step?x.name:'';$('nav').innerHTML=step?labels.map((l,i)=>'<button '+(i===step?'aria-current="page" ':'')+(i>x.max?'disabled ':'')+'onclick="go('+i+')">'+l+'</button>').join(''):'';
 $('#view').innerHTML=[home,chat,analysis,status,preview][step]();if(step===4)restorePanel();if(step===1){const log=$('.log');log.scrollTop=log.scrollHeight;if(answering)$('[aria-label=메시지]').focus()}if(step===2&&focusItem!==null){const el=$('#item'+focusItem);if(el){el.open=true;el.scrollIntoView({block:'center'});el.querySelector('summary').focus()}focusItem=null}}
-function home(){return '<div class="row spread"><h1>작업할 채팅</h1><button class="primary" onclick="$(\'dialog\').showModal()">새 채팅</button></div>'+projects.map((x,i)=>'<article class="row spread"><div><h2>'+esc(x.name)+'</h2><span class="quiet">'+esc(x.msg.at(-1)?.[1]||'첫 요구사항을 입력하세요')+'</span></div><button onclick="openProject('+i+')">대화 열기</button></article>').join('')+'<p class="row"><a href="?review=delivery">납품 검토 예시</a><a href="?review=delivery-held">자동 검사 보류 예시</a></p>'}
+function home(){return '<div class="row spread"><h1>작업할 채팅</h1><button class="primary" onclick="$(\'dialog\').showModal()">새 채팅</button></div>'+projects.map((x,i)=>'<article class="row spread"><div><h2>'+esc(x.name)+'</h2><span class="quiet">'+esc(x.msg.at(-1)?.[1]||'첫 요구사항을 입력하세요')+'</span></div><button onclick="openProject('+i+')">대화 열기</button></article>').join('')+'<p class="row"><a href="?review=delivery">납품 검토 예시</a><a href="?review=delivery-held">자동 검사 보류 예시</a><a href="?review=preview-followup">미리보기 관리·개선 예시</a></p>'}
 $('#create').onsubmit=e=>{e.preventDefault();const name=$('#titleInput').value.trim();if(!name)return;projects.push(fresh(name));$('dialog').close();e.target.reset();openProject(projects.length-1)};
 function bubble([mine,msg]){return '<div class="msg '+(mine?'mine':'')+'"><small>'+(mine?'나':'요구사항 분석 에이전트')+'</small>'+esc(msg)+'</div>'}
 function answerBlankName() {
@@ -333,6 +343,60 @@ function togglePanel(open) {
   render();
   $(open ? '.handle' : '.panel-tab').focus({preventScroll:true});
 }
+function panelSection(next) {
+  panelView=next;
+  render();
+  $(`[data-panel-view="${next}"]`).focus();
+}
+function setPreviewRunning(running, next='manage') {
+  const x=p();
+  x.running=running;
+  if(running)x.results[x.build]={};
+  draftName='';
+  greeting='';
+  save();
+  panelSection(next);
+}
+function submitFeedback(event) {
+  event.preventDefault();
+  const x=p();
+  const {kind,note}=Object.fromEntries(new FormData(event.currentTarget));
+  if(!x.running||!note.trim())return;
+  const row={kind,note:note.trim(),build:x.build,status:kind==='defect'?'검증 대기':'요구사항 변경 기록됨'};
+  (x.feedback??=[]).unshift(row);
+  save();
+  panelSection('results');
+  if(kind==='defect')setTimeout(()=>{
+    row.status='수정·재검사 통과';
+    row.fixed=row.build+1;
+    save();
+    if(step===4&&x===p()&&panelView==='results')render();
+  },1000);
+}
+function openFixed(build) {
+  if(!(p().feedback??[]).some(row=>row.fixed===build))return;
+  p().build=build;
+  setPreviewRunning(true,'checks');
+}
+function followupContent() {
+  const x=p();
+  if(panelView==='manage')return `<p role="status">생성본 v${x.build} · ${x.running?'실행 중':'종료됨'}</p>
+    <button onclick="setPreviewRunning(${!x.running})">${x.running?'미리보기 종료':'미리보기 다시 시작'}</button>
+    ${x.running?'':'<p class="quiet">새 세션이 시작되면 확인 항목을 다시 기록할 수 있어요.</p>'}`;
+  if(panelView==='checks')return x.running?checks():'<p>관리에서 미리보기를 다시 시작하세요.</p>';
+  const current=x.results[x.build]??{};
+  return `<p class="quiet">생성본 v${x.build} · 예시 기록</p>
+    <ul>${(x.approvedItems??[]).map((item,i)=>`<li>${esc(item)} · ${esc(current[i]?.state??'미확인')}${current[i]?.note?`<p>${esc(current[i].note)}</p>`:''}</li>`).join('')}</ul>
+    ${x.running?`<form class="feedback-form" onsubmit="submitFeedback(event)">
+      <label>요청 유형 <select name="kind"><option value="defect">동작 문제</option><option value="requirements_change">요구사항 변경</option></select></label>
+      <label>발견한 내용<textarea name="note" required maxlength="2000"></textarea></label>
+      <button type="submit" class="primary">개선 요청 보내기</button></form>`:'<p>개선 요청은 실행 중인 미리보기에서 보낼 수 있어요.</p>'}
+    <h2>요청 이력</h2>
+    ${(x.feedback??[]).map(row=>`<article><b>생성본 v${row.build} · ${esc(row.status)}</b>
+      <p class="feedback-note">${esc(row.note)}</p>
+      ${row.fixed&&row.fixed!==x.build?`<button onclick="openFixed(${row.fixed})">수정본 v${row.fixed} 열기</button>`:''}</article>`).join('')||
+      '<p class="quiet">아직 요청이 없어요.</p>'}`;
+}
 function preview(){
   const confirmation = panel ? `<aside aria-label="확인 항목" style="--panel-width:${panelSize.width}px;--panel-height:${panelSize.height}px">
     <div class="row spread panel-head">
@@ -340,7 +404,11 @@ function preview(){
         title="끌어서 이동 · 방향키로 이동" onpointerdown="startMove(event)" onkeydown="keyMove(event)">⠿ 확인 항목</button>
       <button aria-label="확인 항목 접기" onclick="togglePanel(false)">접기</button>
     </div>
-    <div class="panel-content">${checks()}</div>
+    ${followupDemo?`<div class="row preview-sections" aria-label="미리보기 패널 메뉴">
+      ${Object.entries({checks:'확인 항목',manage:'관리',results:'결과'}).map(([id,label])=>`<button
+        data-panel-view="${id}" aria-pressed="${panelView===id}" onclick="panelSection('${id}')">${label}</button>`).join('')}
+    </div>`:''}
+    <div class="panel-content">${followupDemo?followupContent():checks()}</div>
     <button class="delivery-panel-action" onclick="openDelivery()">납품 검토</button>
     <div class="panel-corners">
       <button class="resize-corner left" aria-label="왼쪽 모서리 크기 조절" title="끌어서 크기 조절 · 방향키로 조절"
@@ -353,9 +421,10 @@ function preview(){
     onclick="if (!event.detail || !this.dataset.dragged) togglePanel(true)">확인 항목 ▸</button>`;
   return `<div class="row"><h1>미리보기</h1>${panel?'':'<button onclick="openDelivery()">납품 검토</button>'}</div><div class="stage"><section class="app">
     <small>예시 앱 · v${p().build}</small><h2>행사 이름표</h2>
-    <form onsubmit="event.preventDefault();greeting=draftName?'어서 오세요, '+draftName+'!':'';this.nextElementSibling.textContent=greeting">
+    ${followupDemo&&!p().running?'<p>미리보기가 종료됐어요.</p>':`
+    <form onsubmit="event.preventDefault();greeting=draftName?'어서 오세요, '+draftName+'!':(followupDemo&&p().build>1?'이름을 입력하세요.':'');this.nextElementSibling.textContent=greeting">
       <label>이름 <input value="${esc(draftName)}" oninput="draftName=this.value"></label><button>표시</button>
-    </form><output>${esc(greeting)}</output></section>${confirmation}</div>`;
+    </form><output>${esc(greeting)}</output>`}</section>${confirmation}</div>`;
 }
 
 render();
