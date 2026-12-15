@@ -17,6 +17,15 @@ foreach ($relative in @('AGENTS.md', 'docs/planning/core-decisions.md')) {
         }
     }
 }
+foreach ($relative in @('AGENTS.md', 'docs/planning/research-principles.md', 'docs/planning/core-decisions.md', 'docs/planning/next-week-roadmap.md')) {
+    $path = Join-Path $RepositoryRoot $relative
+    foreach ($id in @('RESEARCH-001', 'CORE-005')) {
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or
+            (Get-Content -LiteralPath $path -Raw -Encoding UTF8) -notmatch "\b$id\b") {
+            $failures.Add("Missing decision $id or file: $relative")
+        }
+    }
+}
 $records = Join-Path $RepositoryRoot 'docs/implementation'
 $templatePath = Join-Path $records 'TEMPLATE.md'
 $headings = @()
