@@ -116,7 +116,12 @@ docker run --rm --init --user "$(id -u):$(id -g)" --network host --cap-drop ALL 
   dev-agent-browser:1.56.0 /probe.py
 phase browser-discrimination
 python3 tests/e2e/verification/bundle_docker.py
-python3 tests/e2e/verification/browser_docker.py
+baseline_dir=${BROWSER_TEST_EVIDENCE:-"$scratch/baseline"}
+BROWSER_TEST_EVIDENCE="$baseline_dir" QA_REPEAT_ONLY=0 python3 tests/e2e/verification/browser_docker.py
+if [[ -z "${BROWSER_TEST_VARIANT:-}" && "${QA_REPEAT:-0}" == 1 ]]; then
+  BROWSER_TEST_EVIDENCE="$baseline_dir/repeat" QA_REPEAT_ONLY=1 python3 tests/e2e/verification/browser_docker.py
+  python3 tests/e2e/verification/qa_repeat.py "$baseline_dir/qa-baseline.json" "$baseline_dir/repeat/qa-baseline.json"
+fi
 phase delivery
 for runtime in python-3.12-stdlib node-22-stdlib; do
   python3 tests/e2e/delivery/delivery_docker.py "$scratch/verification-$runtime.json"

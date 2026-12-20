@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 from time import monotonic
 from qa_baseline import CONTROLS, report
+from qa_repeat import resources
 
 compose=['docker','compose','-f','infra/compose/compose.yaml']
 backend=compose+['exec','-T','-e','PYTHONPATH=/app/src:/app','backend']
@@ -92,6 +93,8 @@ def save_baseline():
 
 
 full_run = not os.environ.get('BROWSER_TEST_VARIANT')
+if os.environ.get('QA_REPEAT_ONLY') == '1':
+    cases = [case for case in cases if case[1] in tracked]
 if full_run:
     save_baseline()
 fixtures='''import json,sys
@@ -129,16 +132,18 @@ for index,(runtime,variant,expected_failures) in enumerate(cases):
         baseline[variant] = dict(plan=manifest['plan_sha256'], index=index,
                                  files=manifest['generation']['files_sha256'], reason='interrupted')
         save_baseline()
-    started = monotonic()
-    completed=subprocess.run(['bash','scripts/runtime/run-verification.sh',str(source),str(output)],capture_output=True,timeout=420)
-    (root/f'{index}-stderr.log').write_bytes(completed.stderr)
-    assert completed.returncode==0,completed.stderr.decode()[-4000:]
-    evidence=json.loads(completed.stdout)
-    results=json.loads(subprocess.check_output(backend+['python','-c',evaluation],
-        input=json.dumps({'plan':manifest['plan'],'evidence':evidence}).encode()))
+    with resources(baseline.get(variant)):
+        started = monotonic()
+        completed=subprocess.run(['bash','scripts/runtime/run-verification.sh',str(source),str(output)],capture_output=True,timeout=420)
+        (root/f'{index}-stderr.log').write_bytes(completed.stderr)
+        assert completed.returncode==0,completed.stderr.decode()[-4000:]
+        evidence=json.loads(completed.stdout)
+        results=json.loads(subprocess.check_output(backend+['python','-c',evaluation],
+            input=json.dumps({'plan':manifest['plan'],'evidence':evidence}).encode()))
+        elapsed = monotonic() - started
     if measured:
         del baseline[variant]['reason']
-        baseline[variant].update(seconds=monotonic()-started, results=[
+        baseline[variant].update(seconds=elapsed, results=[
             {k: r[k] for k in ('id','passed','mismatch_steps','incomplete_steps')} for r in results])
         save_baseline()
     actual_failures={r['id'] for r in results if not r['passed']}

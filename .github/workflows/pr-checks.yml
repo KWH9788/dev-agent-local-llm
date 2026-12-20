@@ -90,7 +90,7 @@ jobs:
       - name: Verify interview API, model policy and persistence
         run: |
           chmod 700 backend/src/dev_agent backend/tests
-          bash scripts/tests/test-interview.sh
+          QA_REPEAT=1 bash scripts/tests/test-interview.sh
       - name: Verify restricted generated-code runner
         run: bash scripts/tests/test-code-runner.sh
       - name: Verify actual Docker model lifecycle on CPU stand-ins
