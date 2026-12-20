@@ -1,6 +1,20 @@
 import unittest
 
-from qa_baseline import report
+from qa_baseline import CONTROLS, report
+from qa_repeat import compare, resources
+from time import sleep
+from copy import deepcopy
+
+
+def sample():
+    rows = {}
+    for _, _, normal, size, defects in CONTROLS:
+        for name in [normal, *defects]:
+            rows[name] = dict(plan="same", files={"a": name}, seconds=2, results=[
+                dict(id=f"REQ-001:{i}", passed=True, mismatch_steps=[], incomplete_steps=[])
+                for i in range(1, size + 1)])
+    return dict(report(rows), browser="test", viewport=[960, 640], timeout_seconds=420,
+                retries=0, revision="same")
 
 
 def run_row(steps, missing=()):
@@ -10,6 +24,29 @@ def run_row(steps, missing=()):
 
 
 class BaselineTest(unittest.TestCase):
+    def test_host_sample(self):
+        row = {}
+        with resources(row):
+            sleep(.2)
+        self.assertGreater(row["peak_host_kib"], 0)
+        self.assertIn("gpu_pct", row["host_samples"][0])
+
+    def test_repeat(self):
+        first = sample()
+        second = deepcopy(first)
+        for row in second["attempts"].values():
+            row["seconds"] += 3
+        second["attempts"]["setup-checkpoints"]["results"][0].update(passed=False, mismatch_steps=[2])
+        second["attempts"]["storage-fixed"]["results"] = []
+        result = compare(first, second)
+        self.assertEqual(len(result["regressions"]), 6)
+        self.assertEqual(result["paired"]["coverage"]["apps"], 3)
+        self.assertEqual(result["paired"]["median_seconds"]["interval95"], [3, 3])
+        self.assertIsNone(result["paired"]["severe"]["interval95"])
+        second["attempts"]["storage-fixed"]["files"] = {}
+        with self.assertRaises(ValueError):
+            compare(first, second)
+
     def test_storage_includes_public_check(self):
         normal = run_row([])
         normal["results"] = [dict(normal["results"][0], id=f"REQ-001:{i}") for i in range(1, 6)]
