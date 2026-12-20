@@ -22,6 +22,9 @@ cleanup() {
 }
 trap cleanup EXIT
 "${compose[@]}" config --quiet
+docker run --rm --network none -v "$PWD/tests/e2e/verification:/checks:ro" \
+  python:3.12-slim-bookworm@sha256:34386ef0cb081344d7ec1c103ba398e6e9f64e9ab3a1509accc92a4e24a07258 \
+  python -B /checks/test_qa_baseline.py -v
 "${compose[@]}" up --build --wait --wait-timeout 180
 "${compose[@]}" exec -T backend python -m unittest discover -s tests -p test_health.py -v
 "${compose[@]}" exec -T backend python tests/probes/status_http_probe.py normal
