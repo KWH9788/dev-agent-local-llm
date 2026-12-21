@@ -42,7 +42,7 @@ phase build-start
 "${compose[@]}" up -d --build --wait --wait-timeout 180
 phase backend-tests
 "${compose[@]}" exec -T backend python -m unittest -v \
-  tests.unit.test_qa_adapter \
+  tests.unit.test_qa_adapter tests.unit.test_qa_runner \
   tests.unit.test_interview tests.unit.test_model_runtime tests.unit.test_requirements tests.unit.test_approval \
   tests.unit.test_generation tests.unit.test_ui_assets tests.unit.test_browser tests.unit.test_browser_state \
   tests.unit.test_execution tests.unit.test_verification tests.unit.test_day1 tests.unit.test_delivery \
