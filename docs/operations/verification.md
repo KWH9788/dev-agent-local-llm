@@ -1,5 +1,27 @@
 # 독립 검증과 자동 수정
 
+## 초기 화면 버튼 관측
+
+브라우저 앱의 검증 작업자는 인터페이스 탐색 때 작업 디렉터리의 `interface/buttons.json`에 후보를 별도 저장한다. 기존 계획 입력에는 추가하지 않는다. 이 파일은 행·영역 제목을 포함할 수 있으므로 같은 작업의 내부 자료로 관리한다.
+
+한 단계의 후보만 진단하려면 저장소 루트에서 아래 명령을 실행한다. `WORK`는 해당 작업 디렉터리, `STEP`은 승인된 조작 문장이다. 백엔드에 지정 코드 모델 설정이 필요하다.
+
+```bash
+python3 - "$WORK" "$STEP" <<'PY' | docker compose -f infra/compose/compose.yaml exec -T backend python -m dev_agent.features.verification.webtestpilot
+import json, sys
+from pathlib import Path
+work = Path(sys.argv[1])
+source = json.loads((work / "interface-source.json").read_text())
+snapshot = json.loads((work / "interface/buttons.json").read_text())
+print(json.dumps({"source": {k: source[k] for k in ("id", "files_sha256")},
+                  "snapshot": snapshot, "step": sys.argv[2]}, ensure_ascii=False))
+PY
+```
+
+`element_id`는 이 관측 안에서만 의미가 있다. null은 보류다. 명령 실패도 선택 성공으로 처리하지 않는다. 새 브라우저 세션에서 좌표를 재사용하지 않는다. 이 명령은 클릭하거나 납품 상태를 변경하지 않는다.
+
+## 검증 작업자
+
 단일 사용자 기본 시작은 `bash scripts/runtime/start-development.sh`다. 앱과 실행·검증 작업자가 함께 동작하므로 웹에서 예약하면 자동 처리된다. 아래 개별 작업자 명령은 진단·개발용이다. 별도 관리자나 systemd/linger 설치는 필요하지 않다.
 
 

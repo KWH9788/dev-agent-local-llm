@@ -45,5 +45,13 @@ fi
 python3 - "$source_file" "$output/observed.json" <<'PY'
 import json,sys
 source=json.load(open(sys.argv[1]));observed=json.load(open(sys.argv[2]))
-print(json.dumps({**observed,'generation_id':source['id'],'files_sha256':source['files_sha256']},ensure_ascii=False))
+from pathlib import Path
+identity={'generation_id':source['id'],'files_sha256':source['files_sha256']}
+buttons=observed.pop('buttons',None)
+Path(sys.argv[2]).write_text(json.dumps(observed,ensure_ascii=False),encoding='utf-8')
+complete=buttons is not None and not observed['errors'] and not observed['truncated']
+Path(sys.argv[2]).with_name('buttons.json').write_text(json.dumps({
+    **identity,'schema_version':1,'complete':complete,'elements':buttons if complete else []
+},ensure_ascii=False),encoding='utf-8')
+print(json.dumps({**observed,**identity},ensure_ascii=False))
 PY
