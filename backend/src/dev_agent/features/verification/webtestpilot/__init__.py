@@ -2,5 +2,6 @@
 
 from .adapter import select_element
 from .element import Element
+from .observation import select_observed_button
 
-__all__ = ["Element", "select_element"]
+__all__ = ["Element", "select_element", "select_observed_button"]

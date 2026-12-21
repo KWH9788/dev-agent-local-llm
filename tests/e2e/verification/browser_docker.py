@@ -103,6 +103,10 @@ print(json.dumps([manifest(runtime,variant) for runtime,variant in json.load(sys
 manifests=json.loads(subprocess.check_output(backend+['python','-c',fixtures],
     input=json.dumps([(runtime,variant) for runtime,variant,_ in cases]).encode()))
 assert len(manifests)==len(cases)
+if full_run and os.environ.get('QA_REPEAT_ONLY') != '1':
+    import button_observer
+    button_observer.check(next(m['generation'] for m in manifests
+                               if m['generation']['implementation']['interface']=='browser-static'),root,backend)
 for index,(runtime,variant,expected_failures) in enumerate(cases):
     manifest=manifests[index]
     source=root/f'{index}-manifest.json';source.write_text(json.dumps(manifest))

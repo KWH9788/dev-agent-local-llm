@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from pydantic import ValidationError
 
-from dev_agent.features.verification.webtestpilot import Element, select_element
+from dev_agent.features.verification.webtestpilot import Element, select_element, select_observed_button
 from dev_agent.models.model import ModelError
 
 
@@ -90,6 +90,19 @@ class AdapterTests(unittest.TestCase):
             self.assertIsNone(select_element("A.1 열기", [first, peer]))
         hidden = element(4, "열기", visible=False)
         self.assertIs(select_element("열기", [first, hidden]), first)
+
+    def test_observation_binding_and_incomplete_screen(self):
+        source = {"id": "g", "files_sha256": {"index.html": "a" * 64}}
+        snapshot = dict(schema_version=1, generation_id="g", files_sha256=source["files_sha256"],
+                        complete=True, elements=[self.item.model_dump(by_alias=True)])
+        for change in ({"generation_id": "other"}, {"files_sha256": {}}):
+            with self.assertRaises(ValueError):
+                select_observed_button("저장", {**snapshot, **change}, source)
+        self.assertIsNone(select_observed_button("저장", {**snapshot, "complete": False}, source))
+        self.prepare.assert_not_called()
+        self.assertEqual(select_observed_button("저장", snapshot, source), self.item)
+        snapshot["elements"].append(element(2, visible=False).model_dump(by_alias=True))
+        self.assertIsNone(select_observed_button("저장", snapshot, source))
 
     def test_bad_answers(self):
         for answer in ({}, {"element_id": True}, {"element_id": 2},

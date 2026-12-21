@@ -5,6 +5,43 @@ import time
 from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright,Error
 
+
+# One synchronous DOM read. Only names, semantic headings and viewport geometry
+# leave the page. Keep blocked peers so a duplicate cannot become unique.
+BUTTONS = r"""nodes => {
+    if (nodes.length > 100) return null;
+    const group = 'tr,[role=row],article,section,li,fieldset,dialog,[role=group],[role=dialog],[role=listitem]';
+    const title = 'th:not([scope=col]),[role=rowheader],h1,h2,h3,h4,h5,h6,[role=heading],legend';
+    const shown = el => el.checkVisibility({opacityProperty:true,visibilityProperty:true})
+        && !el.closest('[hidden],[aria-hidden=true]');
+    const caption = el => {
+        const area = el.closest(group);
+        if (!area) return null;
+        const headings = Array.from(area.querySelectorAll(title)).filter(h =>
+            h.closest(group) === area && shown(h) && !h.closest('button,[role=button]'));
+        if (headings.length !== 1) return null;
+        const h = headings[0];
+        if (h.querySelector('input,textarea,select,button,output,[contenteditable],[role=button]')) return null;
+        const name = h.innerText.trim();
+        return name.length <= 256 ? name || null : null;
+    };
+    const result = [];
+    for (const el of nodes) {
+        if (!shown(el)) continue;
+        const {x,y,width,height} = el.getBoundingClientRect();
+        if (!width || !height) continue;
+        const hit = document.elementFromPoint(x+width/2,y+height/2);
+        const active = !el.matches(':disabled') && !el.closest('[inert],[aria-disabled=true]');
+        const label = el.getAttribute('aria-label')?.trim();
+        if (!label && el.querySelector('input,textarea,select,output,[contenteditable]')) return null;
+        const name = label || (el.innerText || '').trim();
+        if (name.length > 500) return null;
+        result.push({id:result.length,tagName:el.tagName,textContent:name,
+            context:caption(el),x,y,width,height,visible:!!(name && active && hit && el.contains(hit))});
+    }
+    return result;
+}"""
+
 deadline=time.monotonic()+20
 while time.monotonic()<deadline:
     try:
@@ -45,6 +82,10 @@ with sync_playwright() as p:
                 aria_label:element.getAttribute('aria-label')||'',declared_role:element.getAttribute('role')||''})''')
             regions.append({key:str(text).replace('\x00','\\0')[:500] for key,text in value.items()})
         region_counts={role:min(1001,page.get_by_role(role).count()) for role in region_roles}
-        print(json.dumps({'schema_version':1,'controls':controls,'named_regions':regions,'region_counts':region_counts,
+        try:
+            buttons=page.get_by_role('button').evaluate_all(BUTTONS)
+        except Error:
+            buttons=None
+        print(json.dumps({'schema_version':1,'buttons':buttons,'controls':controls,'named_regions':regions,'region_counts':region_counts,
                           'errors':[e.replace('\x00','\\0')[:500] for e in errors[:30]],'truncated':truncated},ensure_ascii=False))
     finally:context.close();browser.close()
