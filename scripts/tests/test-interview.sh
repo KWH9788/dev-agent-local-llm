@@ -116,6 +116,10 @@ docker run --rm --init --user "$(id -u):$(id -g)" --network host --cap-drop ALL 
   -e "STORAGE_PROJECTS=$storage_projects" -v "$PWD/tests/e2e/delivery/browser_storage_preview.py:/probe.py:ro" \
   dev-agent-browser:1.56.0 /probe.py
 phase browser-discrimination
+docker run --rm --init --network none --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
+  --shm-size 256m --pids-limit 256 --memory 1g --cpus 1 -e HOME=/tmp \
+  -v "$PWD/scripts/runtime/button_action.py:/button_action.py:ro" \
+  -v "$PWD/tests/e2e/verification/live_button.py:/test.py:ro" dev-agent-browser:1.56.0 /test.py
 python3 tests/e2e/verification/bundle_docker.py
 baseline_dir=${BROWSER_TEST_EVIDENCE:-"$scratch/baseline"}
 BROWSER_TEST_EVIDENCE="$baseline_dir" QA_REPEAT_ONLY=0 python3 tests/e2e/verification/browser_docker.py
