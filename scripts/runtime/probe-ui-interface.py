@@ -1,4 +1,4 @@
-"""Read only locator facts from the isolated app, never its source, input values or output text."""
+"""Discover locator facts or run one isolated button diagnostic."""
 import json
 import socket
 import time
@@ -6,41 +6,14 @@ from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright,Error
 
 
-# One synchronous DOM read. Only names, semantic headings and viewport geometry
-# leave the page. Keep blocked peers so a duplicate cannot become unique.
-BUTTONS = r"""nodes => {
-    if (nodes.length > 100) return null;
-    const group = 'tr,[role=row],article,section,li,fieldset,dialog,[role=group],[role=dialog],[role=listitem]';
-    const title = 'th:not([scope=col]),[role=rowheader],h1,h2,h3,h4,h5,h6,[role=heading],legend';
-    const shown = el => el.checkVisibility({opacityProperty:true,visibilityProperty:true})
-        && !el.closest('[hidden],[aria-hidden=true]');
-    const caption = el => {
-        const area = el.closest(group);
-        if (!area) return null;
-        const headings = Array.from(area.querySelectorAll(title)).filter(h =>
-            h.closest(group) === area && shown(h) && !h.closest('button,[role=button]'));
-        if (headings.length !== 1) return null;
-        const h = headings[0];
-        if (h.querySelector('input,textarea,select,button,output,[contenteditable],[role=button]')) return null;
-        const name = h.innerText.trim();
-        return name.length <= 256 ? name || null : null;
-    };
-    const result = [];
-    for (const el of nodes) {
-        if (!shown(el)) continue;
-        const {x,y,width,height} = el.getBoundingClientRect();
-        if (!width || !height) continue;
-        const hit = document.elementFromPoint(x+width/2,y+height/2);
-        const active = !el.matches(':disabled') && !el.closest('[inert],[aria-disabled=true]');
-        const label = el.getAttribute('aria-label')?.trim();
-        if (!label && el.querySelector('input,textarea,select,output,[contenteditable]')) return null;
-        const name = label || (el.innerText || '').trim();
-        if (name.length > 500) return null;
-        result.push({id:result.length,tagName:el.tagName,textContent:name,
-            context:caption(el),x,y,width,height,visible:!!(name && active && hit && el.contains(hit))});
-    }
-    return result;
-}"""
+import sys
+from button_action import BUTTONS, click_once
+
+
+def choose(buttons):
+    print(json.dumps({"buttons":buttons}),flush=True)
+    return json.loads(sys.stdin.buffer.readline(1024))["element_id"]
+
 
 deadline=time.monotonic()+20
 while time.monotonic()<deadline:
@@ -63,6 +36,9 @@ with sync_playwright() as p:
     try:
         try:page.goto('http://127.0.0.1:8080',timeout=20000)
         except Error as error:errors.append(str(error)[:500])
+        if sys.argv[1:] == ['--click']:
+            print(json.dumps({"result":click_once(page,errors,choose)}),flush=True)
+            sys.exit(0)
         for role in roles:
             nodes=page.get_by_role(role)
             for index in range(min(nodes.count(),100)):
