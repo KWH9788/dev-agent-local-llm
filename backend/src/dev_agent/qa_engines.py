@@ -68,7 +68,7 @@ async def hurl_check(worker: Worker, check: Check, port: int) -> Observation:
         raise ValueError("Expected API worker and check")
     source = render_hurl(json.loads(check.expected), port).encode()
     process = await asyncio.create_subprocess_exec(
-        "hurl", "--max-time", "15", "-",
+        "hurl", "--max-time", "15",
         stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.DEVNULL,
         stderr=asyncio.subprocess.DEVNULL, env={"PATH": "/usr/local/bin:/usr/bin:/bin"},
     )

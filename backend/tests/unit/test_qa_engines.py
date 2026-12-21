@@ -47,12 +47,6 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
 
         async with server:
             report = await verify(True)
-            if report.verdict != Verdict.PASS:
-                # Synthetic fixture only. Never print real worker output.
-                probe = await asyncio.create_subprocess_exec(
-                    "hurl", "--max-time", "15", "-", stdin=asyncio.subprocess.PIPE
-                )
-                await probe.communicate(render_hurl([REQUEST], execute.keywords["port"]).encode())
             self.assertEqual(report.verdict, Verdict.PASS, report)
             self.assertEqual((await verify(1)).verdict, Verdict.DEFECT)
             self.assertEqual(len(captured), 4)
