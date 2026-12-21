@@ -7,7 +7,8 @@ import yaml
 
 root = Path("src/webtestpilot")
 schemas = list(Path("baml_src").rglob("*.baml"))
-if sum(path.read_text().count(": image") for path in schemas) != 9:
+# Nine functions, including two parameters for IsSameLogicalPage.
+if sum(path.read_text().count(": image") for path in schemas) != 10:
     raise RuntimeError("Review upstream image arguments")
 for path in schemas:
     source = path.read_text()
