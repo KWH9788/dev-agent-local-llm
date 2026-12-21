@@ -39,6 +39,11 @@ docker run --rm --read-only --network none --cap-drop ALL --security-opt no-new-
 docker run --rm -v "$PWD:/source:ro" python:3.12-slim-bookworm@sha256:34386ef0cb081344d7ec1c103ba398e6e9f64e9ab3a1509accc92a4e24a07258 python /source/tests/e2e/session/development_session.py
 "${compose[@]}" config --quiet
 phase build-start
+docker build -f infra/qa/Hurl.Dockerfile -t "$COMPOSE_PROJECT_NAME-qa-hurl" backend
+docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+  --memory 256m --pids-limit 64 --tmpfs /tmp:rw,noexec,nosuid,size=16m \
+  -v "$PWD/backend/tests/unit/test_qa_engines.py:/app/test_qa_engines.py:ro" \
+  "$COMPOSE_PROJECT_NAME-qa-hurl" python -m unittest -v test_qa_engines
 "${compose[@]}" up -d --build --wait --wait-timeout 180
 phase backend-tests
 "${compose[@]}" exec -T backend python -m unittest -v \
