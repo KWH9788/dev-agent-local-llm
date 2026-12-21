@@ -13,6 +13,13 @@ CORE-001~003, CORE-006에 따라 계획의 검사와 실행 증거를 연결한�
 ## 검증 결과
 
 필수 interview-runtime에 연결해 확인한다.
+첫 실행에서 Hurl 정상 사례가 보류로 분류되어 실행 경로와 출력 처리를 점검한다.
+
+## 텍스트 모델 연결
+
+원본의 이미지 인수를 지정 모델이 받을 수 없다. 사용자 결정에 따라 캡처 시점에 DOM 위치와 접근성 트리를 묶고 원본 단계 및 판정 호출은 유지한다. 입력값과 페이지 소스 전체를 텍스트 변환기에 전달하지 않는다. 모의 페이지의 변경 전후와 캡처 사본을 실제 Chromium에서 비교하고 텍스트가 없으면 중단한다. 픽셀 전용 특성의 정확성은 미확인이다.
+
+[WebTestPilot 원본](https://github.com/code-philia/WebTestPilot/tree/26ed5ad8f4f4325bfb47c44e2c796ad2dd6cc559/webtestpilot)은 code-philia WebTestPilot 기여자들의 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 저작물이다. 빌드 시 모델 입력과 클라이언트 설정을 변경한다.
 
 ## 미완료 및 열린 질문
 

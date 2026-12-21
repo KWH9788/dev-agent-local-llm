@@ -44,6 +44,11 @@ docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-
   --memory 256m --pids-limit 64 --tmpfs /tmp:rw,noexec,nosuid,size=16m \
   -v "$PWD/backend/tests/unit/test_qa_engines.py:/app/test_qa_engines.py:ro" \
   "$COMPOSE_PROJECT_NAME-qa-hurl" python -m unittest -v test_qa_engines
+docker build -f infra/qa/Browser.Dockerfile -t "$COMPOSE_PROJECT_NAME-qa-browser" infra/qa
+docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+  --memory 1g --pids-limit 256 --tmpfs /tmp:rw,nosuid,size=256m \
+  -v "$PWD/infra/qa/test_browser.py:/opt/pilot/test_browser.py:ro" \
+  "$COMPOSE_PROJECT_NAME-qa-browser" python test_browser.py
 "${compose[@]}" up -d --build --wait --wait-timeout 180
 phase backend-tests
 "${compose[@]}" exec -T backend python -m unittest -v \

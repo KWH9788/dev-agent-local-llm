@@ -1,3 +1,4 @@
+import asyncio
 import json
 import sys
 import unittest
@@ -35,7 +36,6 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
             writer.close()
             await writer.wait_closed()
 
-        import asyncio
         server = await asyncio.start_server(respond, "127.0.0.1", 0)
         execute = partial(hurl_batch, port=server.sockets[0].getsockname()[1])
         worker = Worker(RUN, Engine.API, "local")
@@ -46,7 +46,14 @@ class EngineTests(unittest.IsolatedAsyncioTestCase):
             return await run_checks(RUN, (check,), frozenset(), (worker,), execute, timeout=5)
 
         async with server:
-            self.assertEqual((await verify(True)).verdict, Verdict.PASS)
+            report = await verify(True)
+            if report.verdict != Verdict.PASS:
+                # Synthetic fixture only. Never print real worker output.
+                probe = await asyncio.create_subprocess_exec(
+                    "hurl", "--max-time", "15", "-", stdin=asyncio.subprocess.PIPE
+                )
+                await probe.communicate(render_hurl([REQUEST], execute.keywords["port"]).encode())
+            self.assertEqual(report.verdict, Verdict.PASS, report)
             self.assertEqual((await verify(1)).verdict, Verdict.DEFECT)
             self.assertEqual(len(captured), 4)
         self.assertEqual((await verify(True)).verdict, Verdict.HOLD)
