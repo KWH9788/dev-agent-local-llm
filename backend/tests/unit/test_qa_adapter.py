@@ -1,0 +1,101 @@
+import json
+import os
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest.mock import patch
+
+from pydantic import ValidationError
+
+from dev_agent.features.verification.webtestpilot import Element, select_element
+from dev_agent.models.model import ModelError
+
+
+MODEL = "Qwen/Qwen3-Coder-30B-A3B-Instruct"
+
+
+def element(identifier, text="저장", **kwargs):
+    return Element(id=identifier, textContent=text, tagName="button",
+                   x=10, y=20, width=40, height=30, **kwargs)
+
+
+class LocalHandler(BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.server.calls.append((self.path, body))
+        if self.server.redirect:
+            self.send_response(307)
+            self.send_header("Location", "/other")
+            self.end_headers()
+            return
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(json.dumps({
+            "model": self.server.model,
+            "choices": [{"finish_reason": "stop", "message": {
+                "content": json.dumps(self.server.answer)}}],
+        }).encode())
+
+
+class AdapterTests(unittest.TestCase):
+    def setUp(self):
+        server = self.server = ThreadingHTTPServer(("127.0.0.1", 0), LocalHandler)
+        server.calls, server.answer = [], {"element_id": 1}
+        server.model, server.redirect = MODEL, False
+        self.addCleanup(server.server_close)
+        threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True).start()
+        self.addCleanup(server.shutdown)
+        self.enterContext(patch.dict(os.environ, {
+            "CODE_MODEL_URL": f"http://127.0.0.1:{server.server_port}/v1",
+            "CODE_MODEL_ALLOWED_IP": "127.0.0.1",
+            "HTTP_PROXY": "http://127.0.0.1:1", "NO_PROXY": "",
+        }))
+        self.prepare = self.enterContext(patch("dev_agent.models.model_runtime.prepare"))
+        self.item = element(1, visible=True, outerHTML="private", attributes={"value": "secret"})
+
+    def test_local_request(self):
+        items = [element(3, "저장 취소", visible=True), self.item, element(2, visible=False)]
+        self.assertIs(select_element("저장 선택", items), self.item)
+        self.prepare.assert_called_once_with("code")
+        (path, body), = self.server.calls
+        self.assertEqual(path, "/v1/chat/completions")
+        self.assertEqual(body["model"], MODEL)
+        data = json.loads(body["messages"][1]["content"])
+        self.assertEqual([e["id"] for e in data["elements"]], [3, 1])
+        self.assertEqual(data["elements"][1]["textContent"], "저장")
+        self.assertNotIn("outerHTML", data["elements"][1])
+        self.assertNotIn("attributes", data["elements"][1])
+        schema = body["response_format"]["json_schema"]["schema"]
+        self.assertEqual(schema["properties"]["element_id"]["enum"], [3, 1, None])
+
+    def test_hold_and_invalid_observation(self):
+        self.assertIsNone(select_element("검색", [element(7, visible=False)]))
+        with self.assertRaises(ValueError):
+            select_element("검색", [self.item, self.item])
+        with self.assertRaises(ValidationError):
+            element(True, visible=True)
+        self.prepare.assert_not_called()
+        self.server.answer = {"element_id": None}
+        self.assertIsNone(select_element("검색", [self.item]))
+
+    def test_bad_answers(self):
+        for answer in ({}, {"element_id": True}, {"element_id": 2},
+                       {"element_id": "1"}, {"element_id": 1, "passed": True}):
+            with self.subTest(answer=answer), self.assertRaises(ModelError):
+                self.server.answer = answer
+                select_element("선택", [self.item, element(2, visible=False)])
+
+    def test_endpoint_and_response_policy(self):
+        for ip, allowed in [("8.8.8.8", "8.8.8.8"), ("127.0.0.1", "10.0.0.1")]:
+            with patch.dict(os.environ, {"CODE_MODEL_URL": f"http://{ip}:8000/v1",
+                                         "CODE_MODEL_ALLOWED_IP": allowed}), self.assertRaises(ModelError):
+                select_element("선택", [self.item])
+        self.prepare.assert_not_called()
+        self.server.model = "other"
+        with self.assertRaises(ModelError):
+            select_element("선택", [self.item])
+        self.server.redirect = True
+        with self.assertRaises(ModelError):
+            select_element("선택", [self.item])
+        self.assertEqual(len(self.server.calls), 2)
+        self.assertEqual(self.prepare.call_count, 2)
