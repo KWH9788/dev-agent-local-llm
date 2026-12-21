@@ -78,6 +78,19 @@ class AdapterTests(unittest.TestCase):
         self.server.answer = {"element_id": None}
         self.assertIsNone(select_element("검색", [self.item]))
 
+    def test_duplicate_names_require_unique_scope_even_if_model_guesses(self):
+        first = element(1, "열기", visible=True, context="A.1")
+        second = element(2, "  열기 ", visible=True, context="A.10")
+        for step in ("열기", "A.10 열기", "A.1 A.10 열기", "Ax1 열기"):
+            with self.subTest(step=step):
+                self.assertIsNone(select_element(step, [first, second]))
+        self.assertIs(select_element("Ａ.１ 열기", [second, first]), first)
+        for context in (None, "A.1", " "):
+            peer = element(3, "열기", visible=True, context=context)
+            self.assertIsNone(select_element("A.1 열기", [first, peer]))
+        hidden = element(4, "열기", visible=False)
+        self.assertIs(select_element("열기", [first, hidden]), first)
+
     def test_bad_answers(self):
         for answer in ({}, {"element_id": True}, {"element_id": 2},
                        {"element_id": "1"}, {"element_id": 1, "passed": True}):

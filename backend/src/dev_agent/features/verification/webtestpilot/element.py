@@ -11,6 +11,8 @@ class Element(BaseModel):
     id: int = Field(ge=0)
     tag_name: str = Field(alias="tagName", min_length=1, max_length=64)
     text_content: str | None = Field(alias="textContent", max_length=2048)
+    # Visible row or group heading supplied by the observer, never raw HTML.
+    context: str | None = Field(default=None, max_length=256)
     visible: bool
     x: float
     y: float
