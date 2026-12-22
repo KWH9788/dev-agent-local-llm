@@ -53,6 +53,37 @@ class AdapterTests(unittest.TestCase):
         self.prepare = self.enterContext(patch("dev_agent.models.model_runtime.prepare"))
         self.item = element(1, visible=True, outerHTML="private", attributes={"value": "secret"})
 
+    def test_separate_verification_route(self):
+        from dev_agent.models import model
+        from dev_agent.features.generation import code_model
+        with patch.dict(os.environ, {
+            "VERIFICATION_MODEL_URL": os.environ["CODE_MODEL_URL"],
+            "VERIFICATION_MODEL_ALLOWED_IP": "127.0.0.1",
+            "VERIFICATION_MODEL_ID": "local/vision-v2",
+        }):
+            chosen = model.configured_id("VERIFICATION", MODEL)
+            self.assertEqual(chosen, "local/vision-v2")
+            with patch.object(model, "VERIFICATION_MODEL", chosen):
+                self.server.model = chosen
+                self.assertIs(select_element("저장 선택", [self.item]), self.item)
+                self.assertEqual(self.server.calls[-1][1]["model"], chosen)
+                self.server.model = MODEL
+                with self.assertRaises(ModelError):
+                    select_element("저장 선택", [self.item])
+                self.assertEqual(len(self.server.calls), 2)
+                self.prepare.assert_not_called()
+                code_model.request_json("generate", {})
+                self.assertEqual(self.server.calls[-1][1]["model"], MODEL)
+                self.prepare.assert_called_once_with("code")
+
+    def test_partial_or_external_verification_route_is_rejected(self):
+        for url in ("", "https://8.8.8.8:8000/v1"):
+            with patch.dict(os.environ, {"VERIFICATION_MODEL_URL": url,
+                                         "VERIFICATION_MODEL_ALLOWED_IP": "8.8.8.8"}):
+                with self.assertRaises(ModelError):
+                    select_element("저장 선택", [self.item])
+        self.assertFalse(self.server.calls)
+
     def test_local_request(self):
         items = [element(3, "저장 취소", visible=True), self.item, element(2, visible=False)]
         self.assertIs(select_element("저장 선택", items), self.item)

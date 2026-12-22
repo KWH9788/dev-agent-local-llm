@@ -387,7 +387,7 @@ def generate(document,audit=None,ui_interface=None,allow_storage=False,public_da
             if reversed_responses:
                 prompt+=OVERLAP if stage=='proposal' else OVERLAP_REVIEW
         try:
-            answer=code_model.request_json(prompt,payload,schema=schema)
+            answer=code_model.verify_json(prompt,payload,schema=schema)
         except model.ModelError as error:
             if audit and str(error)=='response_truncated':
                 audit({'stage':stage+'_error','scenario_id':payload['scenario_id'],'protocol_sha256':protocol,

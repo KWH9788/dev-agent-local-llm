@@ -1433,7 +1433,8 @@ class BrowserPlanTests(unittest.TestCase):
         proposed={case['id']:model_proposal(case) for case in PLAN['cases']}
         attempted=[]
 
-        def respond(prompt,payload,*,schema):
+        def respond(prompt,payload,*,schema,verification):
+            self.assertTrue(verification)
             case_id=payload['scenario_id']
             if 'case' in payload:
                 result=review(next(case for case in PLAN['cases'] if case['id']==case_id))

@@ -1,4 +1,4 @@
-"""Use the product's designated code model without upstream model clients."""
+"""Use the product's configured verification model without upstream model clients."""
 
 from collections.abc import Sequence
 import re
@@ -55,7 +55,7 @@ def select_element(step: str, elements: Sequence[Element]) -> Element | None:
         "required": ["element_id"],
         "properties": {"element_id": {"enum": [*candidates, None]}},
     }
-    answer = code_model.request_json(PROMPT, {
+    answer = code_model.verify_json(PROMPT, {
         "step": step,
         "elements": [item.model_dump(by_alias=True, exclude_none=True) for item in candidates.values()],
     }, schema=schema)

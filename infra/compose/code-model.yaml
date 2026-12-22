@@ -20,9 +20,9 @@ services:
     volumes:
       - code-cache:/root/.cache/huggingface/hub:ro
     command:
-      - Qwen/Qwen3-Coder-30B-A3B-Instruct
+      - ${CODE_MODEL_ID-Qwen/Qwen3-Coder-30B-A3B-Instruct}
       - --revision
-      - b2cff646eb4bb1d68355c01b18ae02e7cf42d120
+      - ${CODE_MODEL_REVISION-b2cff646eb4bb1d68355c01b18ae02e7cf42d120}
       - --tensor-parallel-size
       - "2"
       - --nnodes
