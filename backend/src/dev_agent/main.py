@@ -15,11 +15,13 @@ from dev_agent.models import model_runtime
 from dev_agent.features.requirements import service as requirements
 from dev_agent.features.verification import service as verification
 from dev_agent.shared.database import connect
+from dev_agent.qa_next import routes as qa_next
 
 
 @asynccontextmanager
 async def lifespan(app):
     interview.initialize(connect)
+    qa_next.initialize()
     yield
 
 
@@ -30,6 +32,7 @@ app.include_router(generation.router)
 app.include_router(execution.router)
 app.include_router(verification.router)
 app.include_router(delivery.router)
+app.include_router(qa_next.router)
 started_at = datetime.now(timezone.utc).isoformat()
 started_clock = time.monotonic()
 

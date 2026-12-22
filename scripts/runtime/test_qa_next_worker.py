@@ -1,0 +1,135 @@
+"""Exercise real lane scheduling and gate handling with isolated fake workers."""
+
+from contextlib import contextmanager
+from threading import Barrier
+import unittest
+from unittest.mock import patch
+
+from qa_next_worker import work
+
+
+class HostWorkerTests(unittest.TestCase):
+    def setUp(self):
+        self.plan = [
+            {"id": "R:1:1", "engine": "browser"},
+            {"id": "R:1:2", "engine": "browser"},
+            {"id": "R:1:3", "engine": "browser"},
+            {"id": "R:2:1", "engine": "api"},
+        ]
+        self.status = "running"
+        self.attempts = 0
+        self.actions = []
+        self.copies = []
+        self.outcome = lambda build, step: ("passed", "ok")
+
+    def invoke(self, op, **data):
+        self.actions.append((op, data))
+        if op == "state":
+            return {"status": self.status}
+        if op == "prepare":
+            return dict(plan=self.plan, files={"app.py": "0"}, build="0")
+        if op == "repair":
+            if self.attempts == 3:
+                return {"limit": True}
+            self.attempts += 1
+            build = str(self.attempts)
+            return dict(build=build, files={"app.py": build})
+        if op not in ("step", "finish", "hold"):
+            raise AssertionError(op)
+        return True
+
+    @contextmanager
+    def isolate(self, files, engine, *, infer):
+        copy = dict(engine=engine, build=files["app.py"], steps=[], closed=False)
+        self.copies.append(copy)
+
+        def execute(step):
+            copy["steps"].append(step["id"])
+            status, actual = self.outcome(copy["build"], step["id"])
+            return dict(status=status, actual=actual)
+
+        try:
+            yield execute
+        finally:
+            copy["closed"] = True
+
+    def perform(self):
+        work(dict(id="run", token="lease"), self.invoke, self.isolate)
+        self.assertTrue(all(copy["closed"] for copy in self.copies))
+        self.assertTrue(all(args["token"] == "lease" for _, args in self.actions))
+
+    def calls(self, op):
+        return [args for name, args in self.actions if name == op]
+
+    def test_replay_on_new_copy_then_recheck_both_engines_on_repair(self):
+        barrier = Barrier(2, timeout=5)
+
+        def outcome(build, step):
+            if step.endswith(":1") and not any(
+                item["build"] == build and item["step"] == step for item in self.calls("step")
+            ):
+                barrier.wait()
+            if build == "0" and step == "R:1:2":
+                return "failed", "missing"
+            return "passed", "ok"
+
+        self.outcome = outcome
+        self.perform()
+        self.assertEqual(len(self.calls("prepare")), 1)
+        self.assertEqual([r["build"] for r in self.calls("repair")], ["0"])
+        self.assertEqual([r["build"] for r in self.calls("finish")], ["1"])
+        self.assertEqual(
+            [c["steps"] for c in self.copies if c["engine"] == "browser"],
+            [["R:1:1", "R:1:2"], ["R:1:1", "R:1:2"], ["R:1:1", "R:1:2", "R:1:3"]],
+        )
+        self.assertEqual([c["build"] for c in self.copies if c["engine"] == "api"], ["0", "1"])
+        self.assertEqual(
+            [r["step"] for r in self.calls("step") if r["repeat"]], ["R:1:1", "R:1:2"]
+        )
+
+    def test_conflicting_replay_is_not_repaired(self):
+        results = iter([("failed", "one"), ("failed", "other")])
+        self.outcome = lambda build, step: next(results) if step == "R:1:1" else ("passed", "ok")
+        self.perform()
+        self.assertEqual(len(self.calls("finish")), 1)
+        self.assertFalse(self.calls("repair"))
+        self.assertEqual(len(self.calls("step")), 3)
+
+    def test_budget_exhaustion_finishes_without_fourth_repair(self):
+        self.outcome = lambda build, step: ("failed", "missing")
+        self.perform()
+        self.assertEqual(self.attempts, 3)
+        self.assertEqual([r["build"] for r in self.calls("repair")], ["0", "1", "2", "3"])
+        self.assertEqual([r["build"] for r in self.calls("finish")], ["3"])
+        self.assertEqual(len(self.copies), 16)
+
+    def test_held_step_stops_its_prefix_without_repair(self):
+        self.outcome = lambda build, step: ("held", "incomplete")
+        self.perform()
+        self.assertEqual(len(self.calls("step")), 2)
+        self.assertEqual(len(self.calls("finish")), 1)
+        self.assertFalse(self.calls("repair"))
+
+    def test_pause_then_stop_discards_in_flight_observation(self):
+        self.plan = self.plan[:2]
+
+        def pause(build, step):
+            self.status = "paused"
+            return "passed", "stale"
+
+        self.outcome = pause
+        with patch("qa_next_worker.time.sleep", side_effect=lambda _: setattr(self, "status", "stopped")):
+            self.perform()
+        self.assertEqual(len(self.copies), 1)
+        self.assertEqual(self.copies[0]["steps"], ["R:1:1"])
+        self.assertFalse(self.calls("step") or self.calls("repair") or self.calls("finish"))
+
+    def test_worker_crash_holds_without_leaking_error_details(self):
+        def fail(build, step):
+            raise RuntimeError("private text")
+
+        self.outcome = fail
+        self.perform()
+        self.assertFalse(self.calls("finish") or self.calls("repair"))
+        self.assertEqual(len(self.calls("hold")), 1)
+        self.assertNotIn("private text", self.calls("hold")[0]["reason"])

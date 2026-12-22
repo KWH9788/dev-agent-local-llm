@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { createRoot } from 'react-dom/client';
 import { newRequestId } from './shared/request-id.js';
 import Dashboard from './features/dashboard/Dashboard.jsx';
+import QaConsole from './features/qa-next/QaConsole.jsx';
 import Requirements from './features/requirements/Requirements.jsx';
 import Markdown from './shared/Markdown.jsx';
 import { api, jsonRequest, readSaved, save, removeSaved } from './shared/api.js';
@@ -61,7 +62,10 @@ function App() {
   }
   if (selected) return <Chat key={selected.id} projectId={selected.id} onBack={() => { setSelected(null); setError(''); }} />;
   return <main className="research-workspace">
-    <header className="research-banner"><strong>연구실</strong></header>
+    <header className="research-banner">
+      <strong>연구실</strong>
+      <a className="qa-entry" href="/qa-next">독립 QA 열기</a>
+    </header>
     <div className="screen-heading">
       <h1>작업할 채팅</h1>
       <button type="button" onClick={() => { setError(''); createDialog.current.showModal(); }}>새 채팅</button>
@@ -248,4 +252,8 @@ function Chat({ projectId, onBack }) {
 
 const showStatus = window.location.pathname === '/status'
   || (window.location.pathname === '/' && import.meta.env.VITE_HOME_PAGE === 'status');
-createRoot(document.getElementById('root')).render(showStatus ? <Dashboard /> : <App />);
+const qaPath = window.location.pathname.replace(/\/$/, '');
+const page = qaPath === '/qa-next' || qaPath === '/qa-next/reports'
+  ? <QaConsole reports={qaPath.endsWith('/reports')} />
+  : showStatus ? <Dashboard /> : <App />;
+createRoot(document.getElementById('root')).render(page);
