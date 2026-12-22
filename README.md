@@ -16,12 +16,12 @@
 
 - **React·FastAPI·PostgreSQL.** 화면에서 각 단계를 진행하고 API가 상태·버전·예약·판정을 처리합니다. PostgreSQL에는 대화·명세·승인·생성본·실행 로그와 확인 이력을 보관합니다. LangGraph는 승인 흐름에 사용합니다. [저장소 안내 지도](docs/architecture/repository-map.md)
 - **Docker Compose와 호스트 작업자.** Linux Docker 호스트에서 `bash scripts/runtime/start-development.sh`로 앱과 실행·검증·미리보기 작업자를 시작합니다. Ctrl+C는 작업자를 종료하며 앱과 DB는 보존합니다. 생성 앱은 네트워크를 차단한 제한 컨테이너에서 실행됩니다. [서비스 운영](docs/operations/foundation.md)
-- **지정 로컬 모델.** 문서는 Qwen3.6-35B-A3B, 코드 생성·검증은 Qwen3-Coder-30B-A3B-Instruct입니다. 두 DGX에서 지정 문서 모델의 BF16 분산 추론과 지정 코드 모델의 생성 및 일부 결함 수정 사례를 확인했습니다. 호스트 모델 관리기가 설정된 환경에서는 작업별 모델 준비를 자동화합니다. 지정 임베딩 모델은 nomic-embed-text입니다. 공식 문서 검색(RAG)의 추가 개발과 기본 흐름 도입은 [제품 로드맵](docs/planning/next-week-roadmap.md)에 따라 보류합니다. [모델 서버](docs/operations/model-serving.md) · [모델 자동 준비](docs/operations/model-lifecycle.md)
+- **역할별 로컬 모델.** [모델 설정](docs/operations/role-models.md)에서 검증한 모델을 선택할 수 있습니다. 기본값은 문서는 Qwen3.6-35B-A3B, 코드 생성·검증은 Qwen3-Coder-30B-A3B-Instruct입니다. 두 DGX에서 지정 문서 모델의 BF16 분산 추론과 지정 코드 모델의 생성 및 일부 결함 수정 사례를 확인했습니다. 호스트 모델 관리기가 설정된 환경에서는 작업별 모델 준비를 자동화합니다. 지정 임베딩 모델은 nomic-embed-text입니다. 공식 문서 검색(RAG)의 추가 개발과 기본 흐름 도입은 [제품 로드맵](docs/planning/next-week-roadmap.md)에 따라 보류합니다. [모델 서버](docs/operations/model-serving.md) · [모델 자동 준비](docs/operations/model-lifecycle.md)
 
 ## 확인된 범위와 남은 작업
 
 - **소스와 실행 증거.** 기본 UI 상호작용·상태 관측과 독립 HTTP 검사, 자동 수정·재검사, 미리보기 제보·수정본 확인, 최종 확인·ZIP 경로가 구현돼 있습니다. Docker·Chromium 회귀에서 실제 앱을 실행했고 일부 모델 응답은 고정 모형을 사용했습니다. 실제 DGX 모델에서는 HTTP 결함 검출·수정 성공과 별도로 101자 경계 조건 누락, 브라우저 조건 오판·검사 보류도 확인했습니다. [실기와 남은 제약](docs/planning/track-a.md#진행-현황) · [미리보기 제보 구현 기록](docs/implementation/records/2026-11/2026-11-19-preview-defect-requests.md)
-- **현재 지원 한계.** HTTP 앱은 서버 메모리를 사용합니다. 브라우저 앱의 `localStorage`는 현재 미리보기의 새로고침과 격리 검사에서 사용할 수 있습니다. 외부 서비스·기기 연동과 공식 문서 수집·검색을 이용한 생성은 후속입니다. 지정 모델이 복합 자연어 조건을 빠짐없이 검사로 옮기는 능력에도 한계가 있습니다. [미리보기 저장 범위](docs/operations/delivery.md#임시-미리보기) · [검증 지원 한계](docs/operations/verification.md#지원-한계)
+- **현재 지원 한계.** HTTP 앱은 서버 메모리를 사용합니다. 브라우저 앱의 `localStorage`는 현재 미리보기의 새로고침과 격리 검사에서 사용할 수 있습니다. 외부 서비스·기기 연동과 공식 문서 수집·검색을 이용한 생성은 후속입니다. 기존 기본 모델이 복합 자연어 조건을 빠짐없이 검사로 옮기는 능력에도 한계가 있습니다. [미리보기 저장 범위](docs/operations/delivery.md#임시-미리보기) · [검증 지원 한계](docs/operations/verification.md#지원-한계)
 - **운영 버전.** `main`의 코드와 8080에 배포된 화면·API의 버전은 각자 확인합니다. `/status`에서 화면·API 버전과 API·DB·문서 모델의 상태를 봅니다. 2026-11-26 운영 조회에서 `/revision.txt`와 `/api/status`는 모두 `cf3ea9a`였고, API·DB는 정상이며 문서 모델은 `unavailable`을 반환했습니다. 별도 역할 조회에서는 코드 모델이 활성 역할이며 준비된 상태로 표시됐습니다. 배포·DB 보존 확인은 운영 절차를 따릅니다. [8080 운영 반영](docs/operations/spark-github.md#8080-운영-반영과-완료-보고)
 
 ## 개발 로드맵

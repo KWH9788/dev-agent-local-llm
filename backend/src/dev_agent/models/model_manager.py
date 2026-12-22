@@ -18,7 +18,7 @@ from uuid import uuid4
 
 from dev_agent.models import model
 
-MODELS = {"document": model.MODEL, "code": "Qwen/Qwen3-Coder-30B-A3B-Instruct"}
+MODELS = {"document": model.MODEL, "code": model.CODE_MODEL}
 
 
 def private_address(value):

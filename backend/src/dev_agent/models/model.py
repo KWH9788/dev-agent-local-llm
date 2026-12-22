@@ -1,4 +1,4 @@
-"""Single approved local document model. No redirects, proxies or fallback."""
+"""Configured local document model. No redirects, proxies or fallback."""
 
 import ipaddress
 import http.client
@@ -8,7 +8,17 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
 
-MODEL = "Qwen/Qwen3.6-35B-A3B"
+def configured_id(role, default):
+    value = os.environ.get(role + "_MODEL_ID", default)
+    if not value or len(value) > 256 or value.startswith(("-", "/")) or any(
+            not (c.isascii() and (c.isalnum() or c in "._-:/")) for c in value):
+        raise ValueError(f"Invalid {role}_MODEL_ID")
+    return value
+
+
+MODEL = configured_id("DOCUMENT", "Qwen/Qwen3.6-35B-A3B")
+CODE_MODEL = configured_id("CODE", "Qwen/Qwen3-Coder-30B-A3B-Instruct")
+VERIFICATION_MODEL = configured_id("VERIFICATION", "Qwen/Qwen3-Coder-30B-A3B-Instruct")
 PROMPT = """당신은 고객 앱 요구사항을 정리하는 인터뷰 담당자다. 한국어로 간결하게 답한다.
 한 번에 핵심 질문 하나를 한다. 사용자와 권한, 핵심 기능, 업무 규칙, 예외 처리,
 포함·제외 범위, 정상·예외·권한별 시나리오와 확인 가능한 기대 결과를 차례로 확인한다.

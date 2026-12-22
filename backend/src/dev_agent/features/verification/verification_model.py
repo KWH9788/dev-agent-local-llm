@@ -75,7 +75,7 @@ def generate(document, interface=None, audit=None, ui_interface=None, allow_stor
             ids = [check["id"] for check in scenario["http_checks"]]
             schema = {"type": "object", "properties": {"check_ids": {"const": ids}},
                       "required": ["check_ids"], "additionalProperties": False}
-            answer = code_model.request_json(
+            answer = code_model.verify_json(
                 "승인된 HTTP 검사 목록을 순서대로 확인한다. check_ids에 모든 ID를 그대로 반환한다. 기준을 변경하지 않는다.",
                 {"document": document, "scenario_id": identifier, "scenario": scenario}, schema=schema)
             if answer != {"check_ids": ids}:
@@ -103,7 +103,7 @@ def generate(document, interface=None, audit=None, ui_interface=None, allow_stor
                         for length in lengths]}
             feedback = None
             for attempt in range(2):
-                payload = code_model.request_json(PROMPT + COVERAGE_PROMPT, {
+                payload = code_model.verify_json(PROMPT + COVERAGE_PROMPT, {
                     'document':document, 'scenario_id':identifier, 'scenario':scenario,
                     'boundary_samples':{str(length):{'$sample_text':length}
                                         for length in verification_plan.required_lengths(scenario)},
@@ -208,7 +208,7 @@ coverage에 번호가 있다는 이유로 승인하지 않는다. 필드·값·�
 def review_case(document, identifier, scenario, case):
     schema = {'type':'object','properties':{'issues':{'type':'array','maxItems':30,
         'items':{'type':'string','minLength':1,'maxLength':2000}}},'required':['issues'],'additionalProperties':False}
-    answer = code_model.request_json(REVIEW_PROMPT, {'document':document,'scenario_id':identifier,
+    answer = code_model.verify_json(REVIEW_PROMPT, {'document':document,'scenario_id':identifier,
                                                     'scenario':scenario,'case':case}, schema=schema)
     if (set(answer) != {'issues'} or not isinstance(answer['issues'],list) or len(answer['issues'])>30
             or any(not isinstance(i,str) or not i.strip() or len(i)>2000 for i in answer['issues'])):
