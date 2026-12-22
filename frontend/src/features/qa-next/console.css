@@ -1,0 +1,33 @@
+.qa-console { max-width: 1240px; margin: 2vh auto; overflow-wrap: anywhere; }
+.qa-console a { color: #9adfef; text-underline-offset: 4px; }
+.qa-console [aria-current="page"] { color: #83d8bd; font-weight: 700; }
+.qa-line { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.qa-line > :last-child:not(:first-child) { margin-left: auto; }
+.qa-grid { display: grid; grid-template-columns: minmax(220px, 25%) minmax(0, 1fr); gap: 28px; margin-top: 24px; }
+.qa-grid section { margin: 0; min-width: 0; }
+.qa-grid h2 { margin: 0 0 12px; }
+.qa-grid aside { max-height: 80vh; overflow-y: auto; }
+.qa-row { text-decoration: none; display: grid; gap: 8px; padding: 16px; border-left: 3px solid transparent; }
+.qa-row[aria-current], .qa-row:hover { background: #213642; border-color: currentColor; }
+.qa-state { width: fit-content; padding: 4px 9px; border-radius: 6px; background: #263e50; font-size: .87rem; color: #cceeff; }
+.qa-state[data-state="passed"] { color: #95ead0; background: #153f39; }
+.qa-state[data-state="failed"] { color: #ffb5ab; background: #50282a; }
+.qa-state[data-state="held"], .qa-state[data-state="paused"] { color: #ffe4a1; background: #503919; }
+.qa-tools { margin: 20px 0; }
+.qa-launch { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 16px 0; }
+.qa-launch label { flex: 1 1 240px; min-width: 0; margin: 0; }
+.qa-launch select { display: block; width: 100%; margin-top: 8px; font: inherit; padding: 9px; border-radius: 8px; color: inherit; background: #213642; }
+.qa-grid article { padding-top: 20px; border-top: 1px solid #38515f; }
+.qa-grid dl { display: grid; grid-template-columns: 6em minmax(0, 1fr); gap: 12px; }
+.qa-grid dt { color: #b4c6d0; }
+.qa-grid dd { white-space: pre-wrap; margin: 0; }
+.qa-grid img { display: block; width: 100%; border-radius: 8px; }
+@media (max-width: 760px) {
+  .qa-grid { grid-template-columns: minmax(0, 1fr); }
+  .qa-grid aside { max-height: 30vh; }
+  .qa-grid section { padding: 14px; }
+}
+.research-banner .qa-entry { color: inherit; margin-left: auto; text-underline-offset: 4px; }
+.qa-console .qa-hold { color: #ffe4a1; background: #503919; padding: 12px; border-radius: 8px; }
+.qa-console summary { cursor: pointer; color: #b4c6d0; margin-top: 12px; }
+.qa-console dd { white-space: pre-wrap; }
