@@ -23,6 +23,12 @@ for phase in ('precondition','postcondition'):
             ('{{ Postcondition_Example() }}','{{ Precondition_Example() }}')])
     change(name,replacements)
 change('src/webtestpilot/assertion_api/oracle_execution/executor.py',[
+    ('''    if assertion_func is None or not callable(assertion_func):
+        return (
+            False,
+            "No callable 'precondition' or 'postcondition' function found in generated code.",
+        )''',
+     '    if assertion_func is None or not callable(assertion_func):\n        raise ValueError("missing generated assertion")'),
     ('    local_vars: dict = {}','    # Module-level schema names must resolve inside generated functions.\n    allowed_globals["__name__"] = __name__'),
     ('exec(code, allowed_globals, local_vars)','exec(code, allowed_globals)'),
     ('local_vars.get("precondition") or local_vars.get("postcondition")','allowed_globals.get("precondition") or allowed_globals.get("postcondition")')])

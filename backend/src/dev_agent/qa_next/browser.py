@@ -201,6 +201,13 @@ def guarded_click(session, action):
         """els=>els.map((e,i)=>({i,name:e.getAttribute('aria-label')||e.innerText||e.value||'',context:e.closest('details,fieldset,section,tr,nav')?.innerText?.slice(0,250)||'',visible:e.checkVisibility({visibilityProperty:true})&&!!e.getClientRects().length})).filter(x=>x.visible)"""
     )
     options = [x for x in matches if norm(x["name"]) == label]
+    literal = re.fullmatch(r"click\s+(.+?)\.?", norm(action))
+    if literal:
+        full = literal[1].strip("'\"")
+        exact = [x for x in matches if norm(x["name"]) == full]
+        if exact:
+            label = full
+            options = exact
     if len(options) > 1:
         ctx = norm(plan.get("context", ""))
         options = [

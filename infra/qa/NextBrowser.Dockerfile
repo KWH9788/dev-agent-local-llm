@@ -8,5 +8,14 @@ RUN pip install --no-cache-dir baml-py==0.216.0 playwright==1.60.0 pillow==12.1.
 COPY infra/qa/next_assertions.py ./
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/opt/pilot/src:/app HOME=/tmp BAML_LOG=off
 RUN python next_assertions.py && baml-cli generate && python -c "import webtestpilot"
+RUN python - <<'PY'
+from webtestpilot.assertion_api.oracle_execution.executor import execute
+try:
+    execute("", None)
+except ValueError as error:
+    assert str(error) == "missing generated assertion"
+else:
+    raise AssertionError("Missing checks must not be reported as a product defect")
+PY
 COPY backend/src/dev_agent/qa_next/ /app/dev_agent/qa_next/
 USER 10001:10001
