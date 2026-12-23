@@ -2,9 +2,63 @@ import re, json
 from contextlib import contextmanager
 
 
+def browser_action(action):
+    text = action.strip()
+    if text.lower() == "observe":
+        return "observe", "", None
+    click = re.fullmatch(r"Click +(.+?)\.?", text, re.I)
+    if click and not re.search(r"\b(?:then|and) +(click|fill|select|type)\b|[;\r\n]", text, re.I):
+        return "click", click[1].strip(), None
+    field = re.fullmatch(r"(Fill|Select) +([^=\r\n]+?) += +([^=\r\n]*)", action.lstrip(), re.I)
+    if field and field[2].strip() and field[3].strip():
+        return field[1].lower(), field[2].strip(), field[3].strip()
+    raise ValueError("unsupported browser action")
+
+
+def described_control(text):
+    """Recognize an explicit control noun and verb, never a partial name."""
+    match = re.fullmatch(r"(.+?)\s+(버튼|링크)(?:을|를)?\s+클릭(?:한다|합니다)?", text)
+    if not match:
+        return None
+    return match[1].strip("'\"“”"), "button" if match[2] == "버튼" else "link"
+
+
+def change_field(page, kind, label, value):
+    # Pin the element throughout the action so a re-render cannot redirect input.
+    control = page.get_by_label(label, exact=True)
+    if not control.count() and kind == "select":
+        # A wrapping label includes option text in Playwright's text lookup.
+        # Use the computed accessible name, which excludes the control itself.
+        control = page.get_by_role("combobox", name=label, exact=True)
+    if control.count() != 1:
+        raise ValueError("ambiguous or missing control")
+    target = control.element_handle()
+    if not target.is_visible() or not target.is_editable():
+        raise ValueError("unavailable field")
+    if kind == "fill" and target.evaluate(
+        """e=>e.tagName==='TEXTAREA'||(e.tagName==='INPUT' &&
+        ['text','number','search','tel','email','url','date'].includes(e.type))"""
+    ):
+        target.fill(value, timeout=4000)
+        actual = target.input_value()
+    elif kind == "select" and target.evaluate(
+        """(e,v)=>e.tagName==='SELECT' && !e.multiple &&
+        [...e.options].filter(o=>o.label===v).length===1""", value
+    ):
+        target.select_option(label=value, timeout=4000)
+        actual = target.evaluate("e=>e.selectedOptions[0]?.label")
+    else:
+        raise ValueError("unsupported field or ambiguous option")
+    if actual != value:
+        raise ValueError("unconfirmed input")
+
+
 def bind_requirement(spec, requirement):
     # Only accept bounded grammatical forms. Do not look at the page to infer a literal.
     text = requirement.strip().removesuffix(".")
+    korean = re.fullmatch(r"""['"“]([^'"”]+)['"”]\s*(제목|문구)(?:이|가) (?:보인다|표시된다|표시됩니다)""", text)
+    if korean:
+        return dict(scope="heading" if korean[2] == "제목" else "lines", key="", value=korean[1])
     visible = re.fullmatch(r"(.+) is visible", text)
     if visible:
         value = visible[1]

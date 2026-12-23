@@ -4,9 +4,11 @@ import { newRequestId } from '../../shared/request-id.js';
 
 const labels = { queued: '독립 검사 대기', running: '독립 검사 중', repair_queued: '자동 수정 대기', repairing: '코드 수정 중', passed: '자동 검사 통과 · 직접 확인 필요', held: '보류 · 확인 필요' };
 
-export default function VerificationRuns({ projectId, generation, available, disabled, showRecord = false }) {
+export default function VerificationRuns({ projectId, generation, available, disabled, showRecord = false, readOnly = false }) {
   const base = `/api/projects/${projectId}/generations/${generation.id}/verifications`;
   const [loaded, setLoaded] = useState(false);
+  const [history, setHistory] = useState([]);
+  const [selected, setSelected] = useState('');
   const [record, setRecord] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -18,14 +20,16 @@ export default function VerificationRuns({ projectId, generation, available, dis
     const current = ++revision.current;
     try {
       const data = await api(base);
-      const detail = data.verifications[0] ? await api(`${base}/${data.verifications[0].id}`) : null;
-      if (current === revision.current) { setRecord(detail); setLoaded(true); setError(''); }
+      const choice = selected ? data.verifications.find(row => row.id === selected) : data.verifications[0];
+      const detail = choice ? await api(`${base}/${choice.id}`) : null;
+      if (current === revision.current) { setHistory(data.verifications); setRecord(detail); setLoaded(true); setError(''); }
     } catch (failure) { if (current === revision.current) setError(failure.message); }
-  }, [base]);
+  }, [base, selected]);
   useEffect(() => {
-    load(); const timer = setInterval(load, 3000);
+    load(); if (readOnly) return () => { ++revision.current; };
+    const timer = setInterval(load, 3000);
     return () => { ++revision.current; clearInterval(timer); };
-  }, [load]);
+  }, [load, readOnly]);
   async function reserve() {
     setBusy(true);
     request.current ??= { request_id: newRequestId() };
@@ -40,16 +44,32 @@ export default function VerificationRuns({ projectId, generation, available, dis
     finally { setBusy(false); }
   }
   return <section className="verification-summary" aria-label="독립 검증">
-    <h2 ref={evidenceHeading} tabIndex={showRecord ? -1 : undefined}>{record?.status === 'held'
+    <h2 ref={evidenceHeading} tabIndex={showRecord ? -1 : undefined}>{readOnly ? '이전 검사 이력' : record?.status === 'held'
       ? '자동 검사 보류' : record ? labels[record.status] : '자동 검사 전'}</h2>
+    {readOnly && history.length > 0 && <label>이전 검사 선택
+      <select value={selected || history[0].id} onChange={event => {
+        ++revision.current; setRecord(null); setLoaded(false); setSelected(event.target.value);
+      }}>
+        {history.map(row => <option key={row.id} value={row.id}>{row.id} · {row.status}</option>)}
+      </select>
+    </label>}
     {showRecord && <p>검사 대상 생성본 {generation.id.slice(0, 8)}</p>}
     {!record && !error && <p role="status">{loaded ? '아직 실행한 자동 검사가 없습니다.' : '검사 기록을 확인하고 있습니다.'}</p>}
     {error && <p role="alert" className="failure">{error}</p>}
     {record && <>
+      {readOnly && <details>
+        <summary>이전 납품 승인 {record.legacy_approvals?.length ?? 0}건 · 조회 전용</summary>
+        {record.legacy_approvals?.map(entry => <article key={entry.id}>
+          <p>생성본 {entry.generation_id} · {entry.confirmed_by} · {new Date(entry.confirmed_at).toLocaleString('ko-KR')}</p>
+          <ul>{entry.observations.map(item => <li key={item.scenario_id}>
+            {item.scenario_id} · {item.passed ? '직접 확인 통과' : '미통과'} · {item.note}
+          </li>)}</ul>
+        </article>)}
+      </details>}
       {!record.current && <p className="failure">현재 승인본·코드·검사 기준을 충족하는 기록이 아닙니다. 현재 버전의 통과 근거로 사용할 수 없습니다.</p>}
       {record.help && <p className="failure">{record.help}</p>}
       {record.error && <p className="failure">{record.error}</p>}
-      {['queued', 'repair_queued'].includes(record.status) && <>
+      {!readOnly && ['queued', 'repair_queued'].includes(record.status) && <>
         <p>검증을 기다리고 있습니다. 개발 세션이 실행 중이면 자동으로 진행됩니다.</p><button type="button" disabled={busy} onClick={cancel}>예약 취소</button>
       </>}
       <details open={showRecord || undefined}><summary>검사 기록 보기</summary>
@@ -78,7 +98,7 @@ export default function VerificationRuns({ projectId, generation, available, dis
       {record.repairs.map(repair => <p key={repair.id}>수정 {JSON.stringify(repair.issue_counts)} · {repair.status} · 생성본 {repair.generation_id}{repair.error && ` · ${repair.error}`}</p>)}
       </details>
     </>}
-    {loaded && !record &&
+    {!readOnly && loaded && !record &&
       <button type="button" className="secondary" disabled={!available || disabled || busy || !!error} onClick={reserve}>
         자동 검사 요청
       </button>}

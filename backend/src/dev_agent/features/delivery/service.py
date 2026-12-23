@@ -19,6 +19,7 @@ from dev_agent.features.conversation import service as interview
 from dev_agent.features.delivery import preview_feedback
 from dev_agent.features.verification import service as verification
 from dev_agent.features.verification import verification_plan
+from dev_agent.qa_next.config import active
 
 router = APIRouter(prefix='/api/projects/{project_id}/generations/{generation_id}/delivery')
 
@@ -86,11 +87,18 @@ def recover(db):
         OR (status IN ('starting','ready') AND heartbeat<now()-interval '20 seconds'))""")
 
 
+def approval_table():
+    return "qa_next_approval" if active() else "delivery_approval"
+
+
 def passed_verification(db, source):
     run = db.execute("SELECT * FROM execution_run WHERE generation_id=%s ORDER BY created_at DESC,id DESC LIMIT 1",
                      (source['id'],)).fetchone()
     if not run or run['status'] != 'completed' or run['exit_code'] != 0 or run['stage'] != 'tests':
         raise HTTPException(409, '현재 코드의 빌드·기동·생성 테스트 실행이 통과해야 합니다.')
+    if active():
+        from dev_agent.qa_next.handoff import passed
+        return passed(db, source)
     session = db.execute("""SELECT * FROM verification_session WHERE current_generation_id=%s
         ORDER BY created_at DESC,id DESC LIMIT 1""", (source['id'],)).fetchone()
     if not session or session['status'] != 'passed' or session['error']:
@@ -121,7 +129,7 @@ def review(project_id: int, generation_id: UUID):
     with interview.connection() as db:
         recover(db)
         previews = db.execute('SELECT * FROM app_preview WHERE generation_id=%s ORDER BY created_at DESC', (generation_id,)).fetchall()
-        approvals = db.execute('SELECT * FROM delivery_approval WHERE generation_id=%s ORDER BY confirmed_at DESC', (generation_id,)).fetchall()
+        approvals = db.execute(f'SELECT * FROM {approval_table()} WHERE generation_id=%s ORDER BY confirmed_at DESC', (generation_id,)).fetchall()
         blockers = []
         source = None
         session = None
@@ -176,7 +184,7 @@ def submit_feedback(project_id: int, generation_id: UUID, data: Feedback):
                 if db.execute("SELECT 1 FROM preview_feedback WHERE id=%s", (data.request_id,)).fetchone():
                     raise HTTPException(409, '다른 미리보기의 요청 ID입니다.')
                 session_id = None
-                if data.kind == 'defect':
+                if data.kind == 'defect' and not active():
                     if db.execute("SELECT 1 FROM verification_session WHERE id=%s", (data.request_id,)).fetchone():
                         raise HTTPException(409, '이미 사용한 독립 검증 요청 ID입니다.')
                     if db.execute("SELECT 1 FROM verification_session WHERE status=ANY(%s)",
@@ -188,11 +196,15 @@ def submit_feedback(project_id: int, generation_id: UUID, data: Feedback):
                         (id,root_generation_id,current_generation_id,status,plan,plan_sha256)
                         VALUES (%s,%s,%s,'queued',%s,%s)""", (session_id, generation_id, generation_id,
                         Jsonb(previous['plan']) if previous else None, previous['plan_sha256'] if previous else None))
-                return db.execute("""INSERT INTO preview_feedback
+                feedback = db.execute("""INSERT INTO preview_feedback
                     (id,preview_id,generation_id,verification_id,document_id,document_version,files_sha256,note,kind)
                     VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING *""",
                     (data.request_id, data.preview_id, generation_id, session_id, source['document_id'],
                      source['document_version'], Jsonb(source['files_sha256']), note, data.kind)).fetchone()
+                if data.kind == 'defect' and active():
+                    from dev_agent.qa_next.routes import reserve
+                    reserve(db, source, feedback["id"])
+                return feedback
         finally:
             db.execute('SELECT pg_advisory_unlock(%s)', (interview.LOCK,))
 
@@ -271,13 +283,13 @@ def approve(project_id: int, generation_id: UUID, data: Approval):
                                  (data.preview_id, generation_id)).fetchone()
             if not preview or preview['status'] != 'ready' or preview['requests'] < 1:
                 raise HTTPException(409, '현재 코드 미리보기를 열어 실제 동작을 확인하세요.')
-            old = db.execute('SELECT * FROM delivery_approval WHERE id=%s', (data.request_id,)).fetchone()
+            old = db.execute(f'SELECT * FROM {approval_table()} WHERE id=%s', (data.request_id,)).fetchone()
             if old:
                 if (old['generation_id'] != generation_id or old['preview_id'] != data.preview_id
                         or old['verification_id'] != data.verification_id or old['observations'] != observations):
                     raise HTTPException(409, '같은 확인 ID의 내용이 다릅니다.')
                 return old
-            return db.execute("""INSERT INTO delivery_approval
+            return db.execute(f"""INSERT INTO {approval_table()}
                 (id,generation_id,preview_id,verification_id,plan_sha256,files_sha256,observations)
                 VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING *""",
                 (data.request_id,generation_id,data.preview_id,session['id'],session['plan_sha256'],
@@ -295,7 +307,11 @@ def bundle(project_id: int, generation_id: UUID):
             state = review(project_id, generation_id)
             if not state['can_download']:
                 raise HTTPException(409, '자동 검사와 직접 확인·최종 승인이 필요합니다.')
-            evidence = verification.detail(project_id,generation_id,state['verification_id'])
+            if active():
+                from dev_agent.qa_next.routes import detail
+                evidence = detail(state['verification_id'])
+            else:
+                evidence = verification.detail(project_id,generation_id,state['verification_id'])
             # Public evidence only, never worker tokens or private environment settings.
             evidence.pop('token',None)
             run = db.execute('SELECT * FROM execution_run WHERE generation_id=%s ORDER BY created_at DESC,id DESC LIMIT 1', (generation_id,)).fetchone()

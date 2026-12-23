@@ -2,6 +2,7 @@ import json
 import unittest
 from unittest.mock import Mock
 
+from dev_agent.qa_next.policy import bind_requirement, browser_action, described_control
 from dev_agent.qa_next.planner import PlanHeld, generate_plan, validate_plan
 
 
@@ -25,6 +26,39 @@ class PlannerTests(unittest.TestCase):
             dict(case="R1:3", source_step=1, engine="api", action="Request as guest",
                  method="GET", path="/export", expected="HTTP 403", status_code=403),
         ]
+
+    def test_korean_fields_and_click_are_separate_replayable_actions(self):
+        self.cases[0]["steps"][0] = "이름에 민수 입력, 지역에서 서울 선택 후 조회"
+        actions = ["Fill 이름 = 민수", "Select 지역 = 서울", "Click 조회."]
+        rows = [dict(self.rows[0], action=a, condition=c, expected=e)
+                for a, c, e in zip(actions, ["이름 표시", "지역 표시", "조회 표시"],
+                                   ["이름에 민수 표시", "서울 선택", "조회 결과 표시"])]
+        plan = generate_plan(self.approved, Mock(return_value=json.dumps(rows + self.rows[1:])))
+        self.assertEqual(validate_plan(self.approved, plan), plan)
+        self.assertEqual([browser_action(row["action"]) for row in plan[:3]],
+                         [("fill", "이름", "민수"), ("select", "지역", "서울"),
+                          ("click", "조회", None)])
+        self.assertEqual(bind_requirement({}, '"출력 내역" 제목이 보인다.'),
+                         dict(scope="heading", key="", value="출력 내역"))
+
+    def test_description_requires_complete_control_noun_and_verb(self):
+        self.assertEqual(described_control("저장 후 닫기 버튼 클릭"), ("저장 후 닫기", "button"))
+        self.assertEqual(described_control('"More info" 링크를 클릭한다'), ("More info", "link"))
+        self.assertIsNone(described_control("취소 버튼"))
+        self.assertIsNone(described_control("제출 버튼 클릭 취소"))
+
+    def test_observe_is_read_only_and_cannot_replace_a_required_click(self):
+        self.assertEqual(browser_action("Observe"), ("observe", "", None))
+        self.cases[0]["steps"][0] = "내역 버튼 클릭"
+        with self.assertRaises(PlanHeld):
+            generate_plan(self.approved, lambda _: json.dumps([dict(self.rows[0], action="Observe"), *self.rows[1:]]))
+
+    def test_unsupported_actions_never_fall_back_to_click(self):
+        for action in ("Enter amount", "Click Save then click Close", "Select Region",
+                       "Fill Name = ", "Upload file", "Click A; Click B"):
+            with self.subTest(action=action), self.assertRaises(PlanHeld):
+                rows = [dict(self.rows[0], action=action), *self.rows[1:]]
+                generate_plan(self.approved, Mock(return_value=json.dumps(rows)))
 
     def test_bounded_regeneration_and_replay(self):
         model = Mock(side_effect=["not JSON", json.dumps(self.rows[:-1]), json.dumps(self.rows)])

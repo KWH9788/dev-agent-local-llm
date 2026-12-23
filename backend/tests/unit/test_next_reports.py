@@ -13,6 +13,8 @@ class ReportTests(unittest.TestCase):
             "generation_id": "b0714471-d7fc-40fd-8fde-b35495a9690c",
             "document_id": "21d93f62-8509-4175-9aa3-944931bb8aa1",
             "repairs": 1,
+            "result_generation_id": "b0714471-d7fc-40fd-8fde-b35495a9690a",
+            "execution_failure_id": "b0714471-d7fc-40fd-8fde-b35495a9690b",
             "steps": [
                 {"id": "s1", "build": "a" * 64, "repeat": False},
                 {"id": "s1", "build": "a" * 64, "repeat": True},
@@ -21,13 +23,13 @@ class ReportTests(unittest.TestCase):
         }
         with ZipFile(BytesIO(evidence_zip(run, {}))) as archive:
             report = json.loads(archive.read("report.json"))
-            for key in ("generation_id", "document_id", "repairs"):
+            for key in ("generation_id", "document_id", "repairs", "result_generation_id", "execution_failure_id"):
                 self.assertEqual(report[key], run[key])
             for step, exported in zip(run["steps"], report["steps"], strict=True):
                 self.assertEqual(exported["build"], step["build"])
                 self.assertIs(exported["repeat"], step["repeat"])
             pdf = archive.read("report.pdf")
-            for label in ("재현 검사", "코드 수정", "승인 문서 ID", "최초 생성본 ID", "빌드"):
+            for label in ("재현 검사", "코드 수정", "승인 문서 ID", "최초 생성본 ID", "결과 생성본 ID", "실행 실패 ID", "빌드"):
                 self.assertIn(label.encode("utf-16-be").hex().encode(), pdf)
 
     def test_pdf_pages_and_offsets(self):

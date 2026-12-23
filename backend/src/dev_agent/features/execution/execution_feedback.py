@@ -7,6 +7,7 @@ from psycopg.types.json import Jsonb
 from dev_agent.features.execution import service as execution
 from dev_agent.features.conversation import service as interview
 from dev_agent.features.delivery import preview_feedback
+from dev_agent.qa_next.config import active
 
 ISSUE = 'execution'
 
@@ -28,6 +29,9 @@ def report(db, source, run):
 
 def queue_failure(db, run):
     """Called atomically with a finished execution, never with untrusted HTTP evidence."""
+    if active():
+        from dev_agent.qa_next.execution_repair import queue
+        return queue(db, run)
     from dev_agent.features.verification import service as verification
     if (run['status'] != 'failed' or run['exit_code'] != 1 or run['stage'] not in ('build','startup','tests')
             or not run['log'].strip()):

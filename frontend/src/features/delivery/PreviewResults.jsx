@@ -3,6 +3,7 @@ import { newRequestId } from '../../shared/request-id.js';
 
 const feedbackStatus = {
   queued: '검증 대기', running: '검증 중', repair_queued: '수정 대기',
+  paused: '일시정지', failed: '검증 실패', stopped: '중단됨',
   repairing: '수정 중', held: '보류', cancelled: '취소됨', passed: '재검사 통과',
 };
 
@@ -47,6 +48,7 @@ export default function PreviewResults({ scenarios, saved, labels, feedback, pre
       <strong>생성본 {row.generation_id.slice(0, 8)} · {row.kind === 'requirements_change'
         ? '요구사항 변경 기록됨' : feedbackStatus[row.verification_status] ?? '검증 상태 확인 중'}</strong>
       <p className="preview-feedback-note">{row.note}</p>
+      {row.run_id && <a href={`/qa-next?run=${encodeURIComponent(row.run_id)}`} target="_blank" rel="noreferrer">제보 검사 보기</a>}
       {row.error && <p className="failure">{row.error}</p>}
       {row.fixed_generation_id && row.fixed_generation_id !== generationId
         && <button type="button" className="secondary" disabled={disabled}

@@ -36,6 +36,13 @@ test('a fresh preview prompts for a new observation even when an earlier session
     }));
     assert.match(render('expired'), /<option value="unchecked" selected="">/);
     assert.match(render('fresh'), /<option value="passed" selected="">/);
+    const { default: PreviewResults } = await server.ssrLoadModule('/src/features/delivery/PreviewResults.jsx');
+    const status = renderToStaticMarkup(React.createElement(PreviewResults, {
+      scenarios: [], feedback: [{ id: 'feedback', generation_id: 'current', run_id: 'abc',
+        kind: 'defect', verification_status: 'paused', note: 'problem' }],
+    }));
+    assert.match(status, /일시정지/);
+    assert.match(status, /href="\/qa-next\?run=abc"/);
   } finally {
     await server.close();
   }

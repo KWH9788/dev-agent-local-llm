@@ -12,12 +12,14 @@ from pydantic import BaseModel, ConfigDict
 from dev_agent.features.conversation.service import connection
 from dev_agent.features.requirements.service import require_approved_document
 from .reports import evidence_zip, pdf_report
+from .config import active
 
 router = APIRouter(prefix="/api/qa-next/runs")
 FINAL = {"held", "failed", "passed", "stopped"}
 
 
 def initialize():
+    active()
     with connection() as db:
         db.execute(
             """CREATE TABLE IF NOT EXISTS qa_next_budget (
@@ -33,9 +35,21 @@ def initialize():
         )
         db.execute(
             """ALTER TABLE qa_next_run
+            ADD COLUMN IF NOT EXISTS feedback_id uuid UNIQUE REFERENCES preview_feedback(id),
+            ADD COLUMN IF NOT EXISTS result_generation_id uuid REFERENCES code_generation(id),
             ADD COLUMN IF NOT EXISTS origin_hash text,
+            ADD COLUMN IF NOT EXISTS preflight_id uuid,
+            ADD COLUMN IF NOT EXISTS cutover boolean NOT NULL DEFAULT false,
             ADD COLUMN IF NOT EXISTS plan_hash text,
             ADD COLUMN IF NOT EXISTS build_hash text"""
+        )
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS qa_next_approval (
+            id uuid PRIMARY KEY, generation_id uuid NOT NULL REFERENCES code_generation(id) ON DELETE CASCADE,
+            preview_id uuid NOT NULL REFERENCES app_preview(id) ON DELETE CASCADE,
+            verification_id uuid NOT NULL REFERENCES qa_next_run(id) ON DELETE CASCADE,
+            plan_sha256 text NOT NULL, files_sha256 jsonb NOT NULL, observations jsonb NOT NULL,
+            confirmed_by text NOT NULL DEFAULT 'initial-user', confirmed_at timestamptz NOT NULL DEFAULT now())"""
         )
         db.execute(
             """CREATE TABLE IF NOT EXISTS qa_next_image (
@@ -46,6 +60,8 @@ def initialize():
             """CREATE UNIQUE INDEX IF NOT EXISTS qa_next_single_active
             ON qa_next_run ((1)) WHERE status IN ('queued','running','paused')"""
         )
+        from . import execution_repair
+        execution_repair.initialize(db)
 
 
 def digest(value):
@@ -72,6 +88,7 @@ def approved(db, gid):
 
 
 SELECT = """SELECT q.id::text, q.generation_id::text, g.project_id AS project,
+    q.result_generation_id::text, q.preflight_id::text, q.execution_failure_id::text,
     g.document_id::text, g.document_version AS version, q.created_at::text,
     q.status, q.reason, q.steps, q.plan_hash, q.build_hash, jsonb_array_length(q.builds) AS repairs
     FROM qa_next_run q JOIN code_generation g ON g.id=q.generation_id """
@@ -89,26 +106,55 @@ class Start(BaseModel):
     generation_id: UUID
 
 
+def reserve(db, generation, feedback_id=None):
+    expire(db)
+    rid = uuid4()
+    with db.transaction():
+        insert_run(db, generation, feedback_id, rid)
+        if active():
+            check_id = uuid4()
+            db.execute("UPDATE qa_next_run SET preflight_id=%s WHERE id=%s", (check_id, rid))
+            db.execute("""INSERT INTO execution_run(id,generation_id,status)
+                VALUES (%s,%s,'queued')""", (check_id, generation['id']))
+    return rid
+
+
+def insert_run(db, generation, feedback_id, rid):
+    if not db.execute(
+        """INSERT INTO qa_next_run(id,generation_id,status,origin_hash,cutover,feedback_id)
+            VALUES (%s,%s,'queued',%s,%s,%s) ON CONFLICT DO NOTHING""",
+        (rid, generation["id"], origin_hash(generation), active(), feedback_id),
+    ).rowcount:
+        raise HTTPException(409, "이미 실행 중입니다.")
+
+
 @router.post("")
 def enqueue(body: Start):
     with connection() as db:
-        expire(db)
+        if active():
+            from dev_agent.features.conversation import service as interview
+            from dev_agent.features.verification.service import current
+            interview.acquire(db)
         generation = approved(db, body.generation_id)
-        rid = uuid4()
-        if not db.execute(
-            """INSERT INTO qa_next_run(id,generation_id,status,origin_hash)
-                VALUES (%s,%s,'queued',%s) ON CONFLICT DO NOTHING""",
-            (rid, body.generation_id, origin_hash(generation)),
-        ).rowcount:
-            raise HTTPException(409, "이미 실행 중입니다.")
+        if active():
+            current(db, generation["project_id"], body.generation_id)
+        rid = reserve(db, generation)
     return detail(rid)
 
 
 @router.get("")
-def runs():
+def runs(generation_id: UUID | None = None):
     with connection() as db:
         expire(db)
-        return db.execute(SELECT + " ORDER BY q.created_at DESC LIMIT 100").fetchall()
+        where = " WHERE q.generation_id=%s OR q.result_generation_id=%s" if generation_id else ""
+        return db.execute(SELECT + where + " ORDER BY q.created_at DESC LIMIT 100",
+                          (generation_id, generation_id) if generation_id else ()).fetchall()
+
+
+@router.get("/config")
+def configuration(response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    return {"active": active()}
 
 
 @router.get("/{rid}")

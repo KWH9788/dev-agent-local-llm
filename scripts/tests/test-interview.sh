@@ -4,6 +4,8 @@ cd "$(dirname "$0")/../.."
 export COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-interview-test}"
 [[ "$COMPOSE_PROJECT_NAME" == interview-test* ]] || { echo 'Use an interview-test* project'; exit 1; }
 export POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-local-test-only}"
+# Keep legacy engine regression coverage independent of the default QA engine.
+export QA_NEXT_ACTIVE=0
 export BIND_ADDRESS=127.0.0.1
 export HTTP_PORT="${HTTP_PORT:-18082}"
 export PREVIEW_PORT="${PREVIEW_PORT:-18089}"
@@ -52,13 +54,15 @@ docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-
 "${compose[@]}" up -d --build --wait --wait-timeout 180
 phase backend-tests
 "${compose[@]}" exec -T backend python -m unittest -v \
-  tests.unit.test_next_planner tests.unit.test_next_http tests.unit.test_next_reports tests.unit.test_next_worker \
+  tests.unit.test_next_execution tests.unit.test_next_planner tests.unit.test_next_http tests.unit.test_next_reports tests.unit.test_next_worker \
   tests.unit.test_qa_adapter tests.unit.test_qa_runner \
   tests.unit.test_interview tests.unit.test_model_runtime tests.unit.test_requirements tests.unit.test_approval \
   tests.unit.test_generation tests.unit.test_ui_assets tests.unit.test_browser tests.unit.test_browser_state \
   tests.unit.test_execution tests.unit.test_verification tests.unit.test_day1 tests.unit.test_delivery \
   tests.unit.test_worker_poll tests.unit.test_worker_command tests.unit.test_official_docs
 phase qa-next-orchestration
+docker build -f infra/qa/NextBrowser.Dockerfile -t "$COMPOSE_PROJECT_NAME-next-browser" .
+docker build -f infra/qa/NextHurl.Dockerfile -t "$COMPOSE_PROJECT_NAME-next-hurl" .
 docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
   --memory 256m --pids-limit 64 --tmpfs /tmp:rw,noexec,nosuid,size=16m \
   --user "$(id -u):$(id -g)" -e PYTHONPATH=/app/src:/scripts/runtime \

@@ -41,7 +41,7 @@ def _public(run):
             "reason",
         )
     }
-    for field in ("generation_id", "document_id"):
+    for field in ("generation_id", "document_id", "result_generation_id", "preflight_id", "execution_failure_id"):
         value = _text(run.get(field))
         summary[field] = value if _UUID.fullmatch(value) else ""
     repairs = run.get("repairs")
@@ -78,6 +78,10 @@ def _lines(report):
         yield 10, "승인 문서 ID   " + report["document_id"]
     if report["generation_id"]:
         yield 10, "최초 생성본 ID   " + report["generation_id"]
+    for field, label in (("result_generation_id", "결과 생성본 ID"), ("preflight_id", "사전 실행 ID"),
+                         ("execution_failure_id", "실행 실패 ID")):
+        if report[field]:
+            yield 10, label + "   " + report[field]
     if report["repairs"] is not None:
         yield 10, f"코드 수정   {report['repairs']}회"
     yield 10, f"실행 ID   {report['id']}    생성 시각   {report['created_at']}"

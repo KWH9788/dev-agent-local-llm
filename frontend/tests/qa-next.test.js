@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { available, finished, segment, selectRun, launchBody, streamRun, archiveTitle, attempts, display } from '../src/features/qa-next/run.js';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { createServer } from 'vite';
+import { generationRuns, available, finished, segment, selectRun, launchBody, streamRun, archiveTitle, attempts, display } from '../src/features/qa-next/run.js';
 
 test('history labels the approved version and distinguishes repeated steps across builds', () => {
   assert.equal(archiveTitle({project: 8, version: 4}), '프로젝트 8 · 승인 문서 v4');
@@ -57,4 +60,31 @@ test('reports default to finished runs and missing IDs never fall back to other 
 test('evidence and run names stay within a single segment', () => {
   for (const value of ['..', '../other', 'a\\b', '', '.']) assert.throws(() => segment(value));
   assert.equal(segment('screen 2.png'), 'screen%202.png');
+});
+
+test('runs stay within one project, document, version and source or promoted build', () => {
+  const row = {project: 2, document_id: 'doc', version: 3, generation_id: 'a', result_generation_id: 'b'};
+  const generation = {document_id: 'doc', document_version: 3, id: 'b'};
+  const rows = [row, {...row, project: 3}, {...row, document_id: 'other'}, {...row, version: 1}];
+  assert.deepEqual(generationRuns(rows, 2, generation), [row]);
+  assert.deepEqual(generationRuns(rows, 2, {...generation, id: 'a'}), [row]);
+  assert.deepEqual(generationRuns(rows, 2, {...generation, id: 'c'}), []);
+});
+
+test('only the final generation gets the manual review prompt after a repair', async () => {
+  const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false } });
+  try {
+    const { RunSummary } = await server.ssrLoadModule('/src/features/qa-next/QaGate.jsx');
+    const run = {id: 'run', status: 'passed', generation_id: 'old', result_generation_id: 'new'};
+    const render = (id, record = run) => renderToStaticMarkup(React.createElement(RunSummary, {
+      run: record, generation: {id},
+    }));
+    assert.doesNotMatch(render('old'), /자동 검사 통과/);
+    assert.match(render('new'), /직접 확인/);
+    assert.match(render('new'), /reports\?run=run/);
+    assert.doesNotMatch(render('old', {...run, result_generation_id: null}), /자동 검사 통과/);
+    assert.match(render('old', {...run, status: 'running'}), /실시간 관제/);
+  } finally {
+    await server.close();
+  }
 });

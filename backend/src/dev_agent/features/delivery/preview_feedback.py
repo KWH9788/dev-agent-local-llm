@@ -33,6 +33,17 @@ def for_session(db, session_id):
 
 
 def history(db, generation_id):
+    from dev_agent.qa_next.config import active
+    if active():
+        return db.execute("""SELECT f.*, q.id AS run_id, coalesce(q.status,s.status) AS verification_status,
+            coalesce(nullif(q.reason,''),s.error) AS error, coalesce(q.plan_hash,s.plan_sha256) AS plan_sha256,
+            CASE WHEN q.status='passed' AND q.result_generation_id<>f.generation_id THEN q.result_generation_id
+                 WHEN s.status='passed' AND s.current_generation_id<>f.generation_id THEN s.current_generation_id
+            END AS fixed_generation_id
+            FROM preview_feedback f LEFT JOIN verification_session s ON s.id=f.verification_id
+            LEFT JOIN qa_next_run q ON q.feedback_id=f.id
+            WHERE f.generation_id=%s OR s.current_generation_id=%s OR q.result_generation_id=%s
+            ORDER BY f.created_at DESC""", (generation_id, generation_id, generation_id)).fetchall()
     return db.execute("""SELECT f.*, s.status AS verification_status, s.error, s.plan_sha256,
         CASE WHEN s.status='passed' AND s.current_generation_id<>f.generation_id THEN s.current_generation_id END AS fixed_generation_id
         FROM preview_feedback f LEFT JOIN verification_session s ON s.id=f.verification_id

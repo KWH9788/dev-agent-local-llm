@@ -351,7 +351,7 @@ def apply_source_edits(files, edits):
     return changes
 
 
-def repair_artifact(document, files, implementation, defects):
+def repair_artifact(document, files, implementation, defects, *, replace_static_host=False):
     original=files
     if (implementation or {}).get('interface')=='browser-static':
         files={name:value for name,value in files.items() if name!='app.py'}
@@ -361,7 +361,24 @@ def repair_artifact(document, files, implementation, defects):
         'required':['changes'],'additionalProperties':False},
         {'type':'object','properties':{'error':{'type':'string','minLength':1}},
          'required':['error'],'additionalProperties':False}]}
-    focused = any(report.get('confirmed_observations') for report in defects)
+    prompt = REPAIR_PROMPT
+    if replace_static_host:
+        if (implementation.get("interface") != "browser-ui"
+                or implementation.get("runtime") != "python-3.12-stdlib"
+                or files["app.py"] != static_host_source()):
+            raise ValueError("Invalid static host transition")
+        # The supplied server cannot implement application-specific routes.
+        files = {k: v for k, v in files.items() if k != "app.py"}
+        schema["anyOf"][0]["properties"]["changes"].update(
+            properties={"app.py": source, "test_app.py": source},
+            required=["app.py", "test_app.py"])
+        prompt += """
+기존 시스템 제공 정적 서버를 폐기하고 browser-ui용 서버를 직접 구현한다.
+changes에 app.py와 test_app.py 전체 소스를 반드시 포함한다. 기존 화면 파일을 제공하고
+승인된 HTTP 동작을 구현한다. 기존 테스트의 기대값과 검사 의미는 유지하고 static_test_server
+의존성을 실제 서버를 띄우는 방식으로 바꾼다. HTML 속성 표기 방식에 의존하지 않는다.
+"""
+    focused = not replace_static_host and any(report.get('confirmed_observations') for report in defects)
     model_files=files
     if focused:
         entry={'type':'object','properties':{
@@ -375,7 +392,7 @@ def repair_artifact(document, files, implementation, defects):
             'required':['diagnosis','edits'],'additionalProperties':False})
         model_files={path:'\n'.join(f'{number}\t{line}' for number,line in enumerate(content.splitlines(),1))
                      for path,content in files.items()}
-    answer=request_json(BROWSER_REPAIR_PROMPT if focused else REPAIR_PROMPT, {
+    answer=request_json(BROWSER_REPAIR_PROMPT if focused else prompt, {
         "document": document, "files": model_files, "implementation": implementation,
         "defects": [browser_repair_report(report) for report in defects] if focused else defects},
         schema=schema)
@@ -393,6 +410,8 @@ def repair_artifact(document, files, implementation, defects):
             changes={name:source_text(value) for name,value in answer['changes'].items()}
         if (implementation or {}).get('interface')=='browser-static' and 'app.py' in changes:
             raise ValueError('The static host is fixed by the runtime')
+        if replace_static_host and not {"app.py", "test_app.py"}.issubset(changes):
+            raise ValueError("Incomplete server transition")
         result={**original,**changes}
         if (implementation or {}).get('interface')=='browser-static' and result != original:
             result['app.py']=static_host_source()

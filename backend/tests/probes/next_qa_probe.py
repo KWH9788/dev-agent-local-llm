@@ -17,6 +17,7 @@ from psycopg.types.json import Jsonb
 from dev_agent.qa_next import routes
 
 
+@patch.dict(os.environ, {"QA_NEXT_ACTIVE": "0"})
 def main():
     if os.environ.get("PGDATABASE") != "qa_next_test":
         raise RuntimeError("Requires isolated PGDATABASE=qa_next_test")
@@ -28,6 +29,8 @@ def main():
         check.assertFalse(db.execute(
             "SELECT 1 FROM information_schema.tables WHERE table_schema='public' LIMIT 1"
         ).fetchone(), "Refusing to use a non-empty database")
+        db.execute("CREATE TABLE preview_feedback (id uuid PRIMARY KEY)")
+        db.execute("CREATE TABLE app_preview (id uuid PRIMARY KEY)")
         db.execute("""CREATE TABLE code_generation (
             id uuid PRIMARY KEY, project_id integer, document_id uuid,
             document_version integer, document jsonb, status text)""")

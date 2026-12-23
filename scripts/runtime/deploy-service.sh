@@ -28,10 +28,10 @@ for service in backend frontend; do
     docker image tag "$(cat "$output/$service.image")" "dev-agent-rollback-$service:$old"
 done
 assert_idle() {
-    for table in interview_turn requirement_draft code_generation execution_run verification_session; do
+    for table in interview_turn requirement_draft code_generation execution_run verification_session qa_next_run; do
         exists=$("${compose[@]}" exec -T db psql -U dev_agent -d dev_agent -At -v ON_ERROR_STOP=1 -c "SELECT to_regclass('public.$table') IS NOT NULL")
         [[ "$exists" == t ]] || continue
-        active=$("${compose[@]}" exec -T db psql -U dev_agent -d dev_agent -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM $table WHERE status IN ('pending','queued','running','repair_queued','repairing')")
+        active=$("${compose[@]}" exec -T db psql -U dev_agent -d dev_agent -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM $table WHERE status IN ('pending','queued','running','repair_queued','repairing','paused')")
         [[ "$active" == 0 ]] || { echo "Active work in $table; deployment stopped" >&2; exit 1; }
     done
 }
@@ -44,7 +44,7 @@ docker inspect --format '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}}{{end
 [[ -s "$output/database.dump" ]]
 "${compose[@]}" exec -T db pg_restore --list < "$output/database.dump" > "$output/database-contents.txt"
 sha256sum "$output/database.dump" > "$output/database.sha256"
-for table in interview_project interview_turn requirement_draft requirement_approval code_generation generated_check; do
+for table in interview_project interview_turn requirement_draft requirement_approval code_generation generated_check qa_next_run qa_next_image qa_next_budget; do
     exists=$("${compose[@]}" exec -T db psql -U dev_agent -d dev_agent -At -v ON_ERROR_STOP=1 -c "SELECT to_regclass('public.$table') IS NOT NULL")
     [[ "$exists" != t ]] || printf '%s\n' "$table" >> "$output/existing-tables.txt"
 done

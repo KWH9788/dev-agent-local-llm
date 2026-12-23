@@ -13,6 +13,7 @@ from dev_agent.features.generation.code_model import repair_artifact
 from .routes import approved, digest, expire, origin_hash
 from .planner import generate_plan, validate_plan
 from .provider import infer, plan_text
+from .config import active
 
 
 def check_origin(row, generation):
@@ -60,6 +61,24 @@ def handle(op, body):
     with connection() as db:
         if op == "claim":
             expire(db)
+            if active():
+                from dev_agent.features.execution.service import recover
+                recover(db)
+                # Never start browser/API work on a failed or untested generation.
+                db.execute("""UPDATE qa_next_run q SET status='held',reason='빌드·기동·테스트 미통과'
+                    WHERE cutover AND status='queued' AND execution_failure_id IS NULL
+                    AND NOT EXISTS (SELECT 1 FROM execution_run WHERE generation_id=q.generation_id
+                                    AND status IN ('queued','running'))
+                    AND NOT COALESCE((SELECT status='completed' AND stage='tests' AND exit_code=0
+                        FROM execution_run WHERE generation_id=q.generation_id
+                        ORDER BY created_at DESC,id DESC LIMIT 1),false)""")
+                if db.execute("SELECT 1 FROM execution_run WHERE status IN ('queued','running')").fetchone():
+                    return None
+            db.execute(
+                """UPDATE qa_next_run SET status='held',token=NULL,reason='QA 설정 변경'
+                WHERE cutover<>%s AND status IN ('queued','running','paused')""",
+                (active(),),
+            )
             row = db.execute(
                 """UPDATE qa_next_run SET token=%s,status='running',updated_at=now()
                 WHERE status='queued' RETURNING id,token""",
@@ -73,6 +92,12 @@ def handle(op, body):
             args,
         ).fetchone()
         if not row:
+            return {"status": "stopped"} if op == "state" else None
+        if row["cutover"] != active():
+            db.execute(
+                """UPDATE qa_next_run SET status='held',token=NULL,reason='QA 설정 변경'
+                WHERE id=%s AND token=%s""", args,
+            )
             return {"status": "stopped"} if op == "state" else None
         if op == "state":
             return {"status": row["status"]}
@@ -94,7 +119,14 @@ def handle(op, body):
         if op == "prepare":
             if plan is not None or row["builds"] or row["steps"]:
                 raise ValueError("already prepared")
-            plan = validate_plan(content, generate_plan(content, plan_text))
+            from . import execution_repair
+            if row.get("execution_failure_id"):
+                return execution_repair.repair(db, row, generation)
+            fixed = execution_repair.fixed_plan(db, generation) if row["cutover"] else None
+            plan = validate_plan(content, fixed if fixed is not None else generate_plan(content, plan_text))
+            if row["feedback_id"]:
+                from .handoff import assess_feedback
+                assess_feedback(db, row, generation, plan)
             files = generation["files"]
             check_origin(row, approved(db, row["generation_id"]))
             if not db.execute(
@@ -171,7 +203,15 @@ def handle(op, body):
                 )
             ):
                 failures.append(matching[0])
+        unreproduced = False
+        if row["feedback_id"] and not row["builds"]:
+            from .handoff import reported_step
+            target = reported_step(db, row["feedback_id"])
+            failures = [s for s in failures if s["id"] == target]
+            unreproduced = not failures
         if op == "repair":
+            if unreproduced:
+                return {"limit": True}
             if not failures or row["status"] != "running":
                 raise ValueError("unconfirmed")
             reserved = db.execute(
@@ -183,8 +223,11 @@ def handle(op, body):
             ).fetchone()
             if not reserved:
                 return {"limit": True}
+            from .handoff import repair_implementation
+            implementation = repair_implementation(generation) if row["cutover"] else generation["implementation"]
             fixes, _ = repair_artifact(
-                generation["document"], files, generation["implementation"], failures
+                generation["document"], files, implementation, failures,
+                replace_static_host=implementation != generation["implementation"] and not row["builds"],
             )
             if digest(fixes) in {
                 digest(v) for v in [generation["files"], *row["builds"]]
@@ -203,6 +246,7 @@ def handle(op, body):
             raise ValueError("operation")
         ok = (
             plan
+            and not unreproduced
             and len(records) == len(plan)
             and {s["id"] for s in records} == {s["id"] for s in plan}
             and all(s["status"] == "passed" and not s["repeat"] for s in records)
@@ -213,14 +257,19 @@ def handle(op, body):
             "failed": "수정 한도 도달",
             "passed": "",
         }[status]
-        return bool(
-            db.execute(
+        if unreproduced:
+            reason = "미리보기 제보와 일치하는 결함을 재현하지 못했습니다."
+        with db.transaction():
+            changed = db.execute(
                 """UPDATE qa_next_run SET status=%s,reason=%s,token=NULL
                   WHERE id=%s AND token=%s AND status='running'
                   AND build_hash=%s AND plan_hash=%s AND steps=%s""",
                 (status, reason, *args, build, row["plan_hash"], Jsonb(row["steps"])),
             ).rowcount
-        )
+            if changed and ok and row["cutover"]:
+                from .handoff import promote
+                promote(db, row, generation)
+            return bool(changed)
 
 
 if __name__ == "__main__":

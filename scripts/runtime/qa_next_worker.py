@@ -81,6 +81,8 @@ def work(ticket, invoke=command, isolate=sandbox):
     try:
         gate()
         initial = call("prepare")
+        if initial and initial.get("execution_repair"):
+            return
         groups = {"browser": {}, "api": {}}
         for step in initial["plan"]:
             groups[step["engine"]].setdefault(step["id"].rsplit(":", 1)[0], []).append(

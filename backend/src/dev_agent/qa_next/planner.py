@@ -10,6 +10,8 @@ import json
 import re
 from collections.abc import Callable
 
+from .policy import browser_action
+
 
 class PlanHeld(ValueError):
     """No complete, executable plan is available."""
@@ -22,6 +24,13 @@ Each object: case (copy case ID), source_step (integer starting at 1), engine
 ("browser" or "api"), action (specific executable instruction), expected (observable
 checkpoint, copy the approved expected verbatim for the last action of each engine).
 Browser: include condition (readiness before the action, not its outcome). For a simple click with no other prerequisites use action "Click LABEL." and condition "The LABEL control is visible." Copy LABEL exactly, without adding quotes or guessing the HTML element type.
+The browser starts at /. For an initial read-only page or visibility check use
+action "Observe", condition "Page ready", and a visible checkpoint such as
+"The LABEL button is visible." Never click to observe. Preserve later actions.
+For a text field use "Fill LABEL = VALUE" and for a native dropdown "Select LABEL = VALUE".
+No trailing punctuation on Fill/Select. Preserve original language, including Korean labels.
+Use one action per row. For multiple interactions repeat source_step with intermediate
+observable checkpoints. Never combine actions in one string. Use only non-secret test data.
 API: include method, path (relative /path), status_code (integer), optional json
 (request object/array), assertions (JSONPath to scalar expected value). Check
 returned data as well as successful status. No URLs, executable code or templates.
@@ -124,6 +133,9 @@ def _coverage(source, rows):
     targets = []
     for index, procedure in enumerate(source["steps"], 1):
         actions = [row for row in rows if row["source_step"] == index]
+        if re.search(r"\bclick\b|클릭", procedure, re.I):
+            _require(any(row["engine"] == "browser" and browser_action(row["action"])[0] == "click"
+                         for row in actions), "Missing click action")
         for method, path in re.findall(
             r"\b(GET|POST|PATCH|DELETE|PUT)\s+(/[a-zA-Z0-9_./?=&-]*)(?=$|[\s\]\x60,)])",
             procedure,
@@ -194,6 +206,11 @@ def _compile(cases, proposal):
                 all(isinstance(action[k], str) and action[k].strip() for k in text),
                 "Missing action, condition or expected result",
             )
+            if engine == "browser":
+                try:
+                    browser_action(action["action"])
+                except ValueError as exc:
+                    raise PlanHeld("Use one Observe, Click, Fill or Select per browser action") from exc
             allowed = {"case", "source_step", "engine", *text}
             row = {k: v for k, v in action.items() if k != "case"}
             if engine == "api":

@@ -1,5 +1,5 @@
 FROM python:3.12-slim-bookworm@sha256:34386ef0cb081344d7ec1c103ba398e6e9f64e9ab3a1509accc92a4e24a07258
-RUN apt-get update && apt-get install -y --no-install-recommends chromium \
+RUN apt-get update && apt-get install -y --no-install-recommends chromium fonts-noto-cjk \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /opt/pilot
 ADD https://github.com/code-philia/WebTestPilot.git#26ed5ad8f4f4325bfb47c44e2c796ad2dd6cc559:webtestpilot ./
@@ -19,3 +19,29 @@ else:
 PY
 COPY backend/src/dev_agent/qa_next/ /app/dev_agent/qa_next/
 USER 10001:10001
+RUN python - <<'PY'
+from playwright.sync_api import sync_playwright
+from dev_agent.qa_next.policy import change_field
+with sync_playwright() as driver:
+    browser = driver.chromium.launch(executable_path="/usr/bin/chromium")
+    page = browser.new_page()
+    page.set_content("""
+      <label>설명<input></label>
+      <label>상태<select><option>초안</option><option>공개</option></select></label>
+      <button onclick="document.querySelector('output').textContent =
+        document.querySelector('input').value + document.querySelector('select').value">저장</button>
+      <output></output>
+      <label>암호<input type=password></label>
+      <label>중복<input></label><label>중복<input></label>""")
+    change_field(page, "fill", "설명", "자료")
+    change_field(page, "select", "상태", "공개")
+    page.get_by_role("button", name="저장").click()
+    assert page.locator("output").inner_text() == "자료공개"
+    for name in ("암호", "중복", "상태"):
+        try:
+            change_field(page, "fill", name, "금지")
+        except ValueError:
+            continue
+        raise AssertionError("Unsafe field accepted")
+    browser.close()
+PY

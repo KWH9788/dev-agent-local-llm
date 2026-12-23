@@ -189,6 +189,11 @@ def delete_project(project_id: int, data: DeleteInput):
             if data.title != project["title"]:
                 raise HTTPException(409, "삭제할 프로젝트 이름을 정확하게 입력하세요.")
             with db.transaction():
+                if db.execute("SELECT to_regclass('public.qa_next_run') AS table_id").fetchone()["table_id"]:
+                    if db.execute("""SELECT 1 FROM qa_next_run q JOIN code_generation g
+                                  ON g.id=q.generation_id WHERE g.project_id=%s LIMIT 1""",
+                                  (project_id,)).fetchone():
+                        raise HTTPException(409, "보존 중인 독립 QA 증거가 있어 프로젝트를 삭제할 수 없습니다.")
                 db.execute("DELETE FROM code_generation WHERE project_id=%s", (project_id,))
                 db.execute("DELETE FROM requirement_draft WHERE project_id=%s", (project_id,))
                 db.execute("DELETE FROM interview_turn WHERE project_id=%s", (project_id,))
