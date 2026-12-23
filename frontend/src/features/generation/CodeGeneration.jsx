@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { api, jsonRequest, readSaved, removeSaved, save } from '../../shared/api.js';
 import { newRequestId } from '../../shared/request-id.js';
 import Delivery from '../delivery/Delivery.jsx';
-import VerificationRuns from '../verification/VerificationRuns.jsx';
+import QaGate from '../qa-next/QaGate.jsx';
 
 const failureMessages = {
   configuration: '코드 모델 연결 설정이 필요합니다.',
@@ -84,7 +84,7 @@ export default function CodeGeneration({ projectId, document, available, disable
     {failed && !canPreview && <p>이 승인 문서에서 열 수 있는 이전 생성본이 없습니다.</p>}
     {loaded && !available && <p>현재 승인 문서에서 생성과 미리보기를 진행할 수 있습니다.</p>}
     {(error || loadError) && <p role="alert" className="failure">{error || loadError}</p>}
-    {verificationTarget && (canPreview || evidence) && <VerificationRuns key={`verification-${verificationTarget.id}`}
+    {verificationTarget && (canPreview || evidence) && <QaGate generations={rows} key={`verification-${verificationTarget.id}`}
       projectId={projectId} generation={verificationTarget} available={available} showRecord={!!evidence}
       disabled={disabled || generating} />}
     {loaded && available && (!latest || failed) && <button type="button" className={canPreview ? 'secondary' : undefined}

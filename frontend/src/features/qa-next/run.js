@@ -57,3 +57,9 @@ export function attempts(steps) {
     kind: step.repeat === true ? '재현 검사' : step.repeat === false ? '기본 검사' : '검사',
   }));
 }
+
+export function generationRuns(rows, projectId, generation) {
+  return rows.filter(row => String(row.project) === String(projectId)
+    && row.document_id === generation.document_id && row.version === generation.document_version
+    && (row.generation_id === generation.id || row.result_generation_id === generation.id));
+}

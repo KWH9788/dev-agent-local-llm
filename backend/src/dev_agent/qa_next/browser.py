@@ -143,6 +143,7 @@ def ask(role, instruction, data):
                         "selection",
                         "table",
                         "heading",
+                        "button",
                         "lines",
                         "message",
                         "unknown",
@@ -198,17 +199,23 @@ def guarded_click(session, action):
         "a[href],button,input[type=submit],input[type=button],[role=button],[role=link]"
     )
     matches = nodes.evaluate_all(
-        """els=>els.map((e,i)=>({i,name:e.getAttribute('aria-label')||e.innerText||e.value||'',context:e.closest('details,fieldset,section,tr,nav')?.innerText?.slice(0,250)||'',visible:e.checkVisibility({visibilityProperty:true})&&!!e.getClientRects().length})).filter(x=>x.visible)"""
+        """els=>els.map((e,i)=>({i,role:e.getAttribute('role')||(e.tagName==='A'?'link':'button'),name:e.getAttribute('aria-label')||e.innerText||e.value||'',context:e.closest('details,fieldset,section,tr,nav')?.innerText?.slice(0,250)||'',visible:e.checkVisibility({visibilityProperty:true})&&!!e.getClientRects().length})).filter(x=>x.visible)"""
     )
     options = [x for x in matches if norm(x["name"]) == label]
     literal = re.fullmatch(r"click\s+(.+?)\.?", norm(action))
     if literal:
         full = literal[1].strip("'\"")
         exact = [x for x in matches if norm(x["name"]) == full]
+        description = described_control(full)
+        if not exact and description and description[0] == label:
+            exact = [x for x in options if x["role"] == description[1]]
+            full = label
         if exact:
             label = full
             options = exact
-    if len(options) > 1:
+        elif not norm(plan.get("context", "")) or norm(plan["context"]) not in full:
+            raise ValueError("unverified label")
+    if len(options) > 1 or (literal and not exact):
         ctx = norm(plan.get("context", ""))
         options = [
             x
@@ -268,10 +275,16 @@ def observations(page):
  const root=document.querySelector('main')||document.body
  const all=(selector,node=root)=>[...node.querySelectorAll(selector)].filter(e=>e.checkVisibility({visibilityProperty:true,opacityProperty:true}) && e.getClientRects().length)
  const text=e=>e.innerText.trim()
+ const fieldName=e=>{
+   const label=e.labels?.[0]?.cloneNode(true)
+   label?.querySelectorAll('input,select,textarea').forEach(n=>n.remove())
+   return e.getAttribute('aria-label')||label?.textContent.trim()||e.name
+ }
  return {
   heading:all('h1,h2,h3,[role=heading]').map(text),
-  field:all('input:not([type=password]):not([type=hidden]),textarea,select').map(e=>({key:e.labels?.[0]?.innerText||e.getAttribute('aria-label')||e.name,value:e.value})),
-  selection:all('[aria-selected=true],[aria-current=true],.selected,:checked').map(e=>({key:e.closest('details,fieldset,section')?.querySelector('summary,legend,h2,h3')?.innerText||'',value:text(e)||e.value||''})),
+  button:all('button,[role=button],input[type=button],input[type=submit]').map(e=>e.getAttribute('aria-label')||text(e)||e.value),
+  field:all('input:not([type=password]):not([type=hidden]),textarea,select').map(e=>({key:fieldName(e),value:e.value})),
+  selection:all('select:not([multiple])').filter(e=>e.selectedIndex>=0).map(e=>({key:fieldName(e),value:e.selectedOptions[0].label})).concat(all('[aria-selected=true],[aria-current=true],.selected,input:checked').map(e=>({key:e.closest('details,fieldset,section')?.querySelector('summary,legend,h2,h3')?.innerText||'',value:text(e)||e.value||''}))),
   lists:all('ul,ol,[role=list]').map(t=>all(':scope > li,:scope > [role=listitem]',t).map(text)),
   table:all('table,[role=table],[role=grid]').map(t=>({headers:all('thead th',t).map(text),rows:all('tbody tr,[role=row]',t).map(r=>all('th,td,[role=cell]',r).map(text))})),
   message:all('[role=alert],[role=status],.messages li,[class*="message" i] > li,[class*="notice" i],[aria-live="polite"],[aria-live="assertive"],.errorlist li,.alert,.notification',document).map(text).filter(Boolean),
@@ -281,7 +294,7 @@ def observations(page):
     )
 
 
-from .policy import bind_requirement, item_values, selection_context
+from .policy import bind_requirement, browser_action, change_field, described_control, item_values, selection_context
 
 
 def decide(spec, e, requirement):
@@ -318,7 +331,7 @@ def decide(spec, e, requirement):
         if len(e["table"]) != 1:
             raise ValueError("ambiguous table")
         values = [x for row in e["table"][0]["rows"] for x in row]
-    elif scope in ("heading", "lines"):
+    elif scope in ("heading", "lines", "button"):
         values = e[scope]
     else:
         raise ValueError("unsupported predicate")
@@ -335,24 +348,34 @@ def decide(spec, e, requirement):
 
 def guarded_run(session, steps, reports):
     for step in steps:
+        kind, label, value = browser_action(step.action)
         session.simple = None
         spec = ask(
             "judge",
-            'Translate this requirement to a JSON predicate before observing the page. Return {"scope":"field" or "selection" or "table" or "heading" or "lines" or "message" or "unknown","key":"field or filter label only, otherwise empty","value":"exact case-sensitive literal from requirement without final punctuation"}. Use message only for explicit notifications, banners and errors. For plain visibility of a text literal use lines. For selected options and active filters use selection and put the option group label in key. Use table for named items in lists or grids. Use lines for standalone visible text. Use heading for explicit headings only. No guesses.',
+            'Translate this requirement to a JSON predicate before observing the page. Return {"scope":"field" or "selection" or "table" or "heading" or "button" or "lines" or "message" or "unknown","key":"field or filter label only, otherwise empty","value":"exact case-sensitive literal from requirement without final punctuation"}. Use message only for explicit notifications, banners and errors. For plain visibility of a text literal use lines. For selected options and active filters use selection and put the option group label in key. Use table for named items in lists or grids. Use lines for standalone visible text. Use heading for explicit headings only. No guesses.',
             step.expectation,
         )
         session.trace.append(dict(raw_spec=spec))
         spec = bind_requirement(spec, step.expectation)
         session.trace.append(dict(predicate=spec))
         try:
-            if re.fullmatch(
+            if kind == "observe" and step.condition == "Page ready":
+                session.page.wait_for_load_state("domcontentloaded")
+                session.trace.append(dict(assertion=step.condition, passed=True, kind="readiness"))
+            elif kind == "click" and re.fullmatch(
                 r"The (?!(?:.*\b(?:and|or|not)\b))[^.!?]+ (control|link|filter) is visible(?: in the table)?[.]",
                 step.condition,
             ):
                 session.simple = step.condition
             else:
                 engine.verify_precondition(session, step)
-            guarded_click(session, step.action)
+            if kind == "click":
+                guarded_click(session, step.action)
+            else:
+                if kind != "observe":
+                    change_field(session.page, kind, label, value)
+                session.trace.append(dict(action=kind, label=label))
+                session.capture_state(step.action)
         except engine.BugReport as exc:
             reports.append(exc)
             return
@@ -403,13 +426,14 @@ def execute_step(session, data):
             "no observed message", "missing evidence reference", "ungrounded comparison value",
             "ungrounded scope", "ambiguous field or selection", "ambiguous table",
             "unsupported predicate", "empty evidence", "inconclusive or disagreeing checks",
-            "ambiguous item collection",
+            "ambiguous item collection", "unsupported browser action", "unavailable field",
+            "unsupported field or ambiguous option", "unconfirmed input",
         }:
             reason = str(exc)
         result["actual"] = "Insufficient evidence (" + reason + ")"
     page = session.page
     mask = page.locator(
-        "input,textarea,[contenteditable],[data-sensitive],[autocomplete],iframe"
+        "input,select,textarea,[contenteditable],[data-sensitive],[autocomplete],iframe"
     )
     result["png"] = base64.b64encode(page.screenshot(mask=[mask])).decode()
     return result

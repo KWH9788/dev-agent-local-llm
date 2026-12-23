@@ -4,6 +4,17 @@ from dev_agent.qa_next import provider, worker
 
 
 class NextWorkerTest(unittest.TestCase):
+    def test_mode_is_explicit_and_defaults_to_independent(self):
+        import os
+        from dev_agent.qa_next.config import active
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertTrue(active())
+            os.environ["QA_NEXT_ACTIVE"] = "0"
+            self.assertFalse(active())
+            os.environ["QA_NEXT_ACTIVE"] = "invalid"
+            with self.assertRaises(ValueError):
+                active()
+
     def test_generation_bound_to_approval_and_file_contents(self):
         generation = dict(
             document_id="D", document_version=2, document={"content": "v2"},

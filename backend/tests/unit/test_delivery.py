@@ -34,6 +34,107 @@ class DeliveryTests(unittest.TestCase):
             operation()
         self.assertEqual(caught.exception.status_code,409)
 
+    @patch.dict(delivery.os.environ, {"QA_NEXT_ACTIVE": "1"})
+    def test_next_handoff(self):
+        from dev_agent.qa_next import routes, worker
+        from tests.fixtures.verification_fixture import FIXED_FILES, IMPLEMENTATION
+
+        routes.initialize()
+        self.denied(self.fixture.reserve)
+        old = self.generation
+        preview, token = self.preview()
+        report = self.feedback(preview, note="GET /notes returns HTTP 500")
+        self.denied(lambda: delivery.submit_feedback(self.project, old, report))
+        delivery.worker("observed", preview["id"], token)
+        for _ in range(2):
+            delivery.submit_feedback(self.project, old, report)
+        queued, = routes.runs(old)
+        feedback, = delivery.review(self.project, old)["feedback"]
+        self.assertEqual(str(feedback["run_id"]), queued["id"])
+        self.assertEqual(feedback["verification_status"], "queued")
+        self.assertIsNone(worker.handle("claim", {}))
+        preflight = execution.list_runs(self.project, self.generation)["runs"][0]
+        trial = execution.claim(preflight["id"])
+        execution.update(preflight["id"], UUID(trial["execution"]["token"]), "tests", "Synthetic execution", 0)
+        auth = worker.handle("claim", {})
+        self.assertEqual(auth["id"], queued["id"])
+        cases = self.fixture.document["content"]["requirements"][0]["scenarios"]
+        proposal = []
+        for number, case in enumerate(cases, 1):
+            for step, action in enumerate(case["steps"], 1):
+                item = dict(case=f"REQ-001:{number}", source_step=step, engine="api", action=action,
+                            expected=case["expected"])
+                if not case.get("http_checks"):
+                    item.update(method="POST" if number == 2 else "GET", path="/notes",
+                                status_code=[200, 400, 401][number-1])
+                    if number == 1:
+                        item["assertions"] = {"$.count": 0}
+                proposal.append(item)
+        assessment = {"decision": "reproduce", "scenario_id": "REQ-001:1", "step": 1}
+        with patch.object(worker, "plan_text", return_value=json.dumps(proposal)), \
+                patch.object(code_model, "request_json", return_value=assessment):
+            prepared = worker.handle("prepare", auth)
+        auth["build"] = prepared["build"]
+        first = prepared["plan"][0]["id"]
+        for repeat in [False, True]:
+            worker.handle("step", dict(auth, step=first, repeat=repeat, status="failed", actual="HTTP 500"))
+        with patch.object(worker, "repair_artifact", return_value=(FIXED_FILES, IMPLEMENTATION)):
+            auth["build"] = worker.handle("repair", auth)["build"]
+        for spec in prepared["plan"]:
+            worker.handle("step", dict(auth, step=spec["id"], repeat=False,
+                                       status="passed", actual="synthetic evidence"))
+        self.assertTrue(worker.handle("finish", auth))
+        self.generation = UUID(routes.runs(old)[0]["result_generation_id"])
+        self.assertNotEqual(old, self.generation)
+        self.assertEqual(routes.runs(self.generation)[0]["id"], auth["id"])
+        self.assertEqual(generation.get_generation(self.project, self.generation)["files"], FIXED_FILES)
+        self.assertTrue(delivery.review(self.project, self.generation)["blockers"])
+        with interview.connection() as db:
+            attempts = db.execute("SELECT attempts FROM qa_next_budget WHERE generation_id=%s",
+                                  (self.generation,)).fetchone()
+            self.assertEqual(attempts["attempts"], 1)
+        run = execution.list_runs(self.project, self.generation)["runs"][0]
+        claim = execution.claim(run["id"])
+        execution.update(run["id"], UUID(claim["execution"]["token"]), "tests", "Synthetic execution", 0)
+        self.denied(lambda: routes.enqueue(routes.Start(generation_id=old)))
+        review = delivery.review(self.project, self.generation)
+        self.assertEqual(str(review["verification_id"]), auth["id"])
+        self.assertEqual(review["feedback"][0]["fixed_generation_id"], self.generation)
+        self.assertFalse(review["can_download"])
+        self.denied(lambda: delivery.bundle(self.project, self.generation))
+        preview, token = self.preview()
+        delivery.worker("observed", preview["id"], token)
+        approval = self.approval(preview).model_copy(update={"verification_id": UUID(auth["id"])})
+        self.denied(lambda: delivery.approve(self.project, self.generation, self.approval(preview)))
+        delivery.approve(self.project, self.generation, approval)
+        with zipfile.ZipFile(io.BytesIO(delivery.bundle(self.project, self.generation).body)) as archive:
+            self.assertEqual(archive.read("app/app.py").decode(), FIXED_FILES["app.py"])
+            self.assertEqual(json.loads(archive.read("verification.json"))["id"], auth["id"])
+        with interview.connection() as db:
+            db.execute("UPDATE qa_next_run SET steps='[]' WHERE id=%s", (auth["id"],))
+        self.denied(lambda: delivery.bundle(self.project, self.generation))
+
+        unmatched = self.feedback(preview, request_id=uuid4())
+        delivery.submit_feedback(self.project, self.generation, unmatched)
+        self.assertIsNone(worker.handle("claim", {}))
+        preflight = execution.list_runs(self.project, self.generation)["runs"][0]
+        trial = execution.claim(preflight["id"])
+        execution.update(preflight["id"], UUID(trial["execution"]["token"]), "tests", "Synthetic execution", 0)
+        auth = worker.handle("claim", {})
+        with patch.object(worker, "plan_text", return_value=json.dumps(proposal)), \
+                patch.object(code_model, "request_json", return_value={**assessment, "decision": "unmapped"}):
+            auth["build"] = worker.handle("prepare", auth)["build"]
+        for repeat in [False, True]:
+            worker.handle("step", dict(auth, step=first, repeat=repeat, status="failed", actual="HTTP 500"))
+        with patch.object(worker, "repair_artifact") as repair:
+            self.assertTrue(worker.handle("repair", auth)["limit"])
+            repair.assert_not_called()
+        worker.handle("finish", auth)
+        self.assertEqual(routes.runs(self.generation)[0]["status"], "held")
+        project = interview.history(self.project)["project"]
+        self.denied(lambda: interview.delete_project(self.project, interview.DeleteInput(title=project["title"])))
+        self.assertTrue(routes.runs(old))
+
     def verified(self):
         self.fixture.reserve()
         token,manifest=self.fixture.prepare()
@@ -189,6 +290,14 @@ class DeliveryTests(unittest.TestCase):
         data=self.approval(preview)
         saved=delivery.approve(self.project,self.generation,data)
         self.assertEqual(saved,delivery.approve(self.project,self.generation,data))
+        with patch.dict(delivery.os.environ, {"QA_NEXT_ACTIVE": "1"}):
+            from dev_agent.qa_next import routes
+            routes.initialize()
+            old = verification.detail(self.project, self.generation, self.fixture.session_id)
+            self.assertEqual(old["legacy_approvals"][0]["id"], saved["id"])
+            self.assertFalse(old["current"])
+            self.assertFalse(old["requirements_fulfilled"])
+            self.denied(lambda: delivery.bundle(self.project, self.generation))
         interview.initialize(connect)
         self.assertTrue(delivery.review(self.project,self.generation)['approved'])
         self.assertTrue(verification.detail(self.project,self.generation,self.fixture.session_id)['requirements_fulfilled'])

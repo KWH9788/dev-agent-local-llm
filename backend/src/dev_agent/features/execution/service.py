@@ -152,6 +152,11 @@ def update(run_id, token, stage, log, exit_code=None):
         if exit_code == 1:
             from dev_agent.features.execution.execution_feedback import queue_failure
             queue_failure(db,saved)
+        elif exit_code == 0:
+            from dev_agent.qa_next.config import active
+            if active():
+                from dev_agent.qa_next.execution_repair import after_success
+                after_success(db, saved)
         return public(saved)
 
 

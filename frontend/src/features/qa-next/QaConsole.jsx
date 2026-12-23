@@ -4,12 +4,12 @@ import { available, finished, segment, selectRun, launchBody, streamRun, attempt
 import './console.css';
 
 const root = '/api/qa-next/runs';
-const labels = {
+export const labels = {
   queued: '대기', running: '실행 중', paused: '일시정지', held: '판정 보류',
   failed: '실패', passed: '자동 통과', stopped: '중단', pending: '미실행',
 };
 const commands = {pause: '일시정지', resume: '재개', stop: '중단'};
-const link = (reports, id) => (reports ? '/qa-next/reports' : '/qa-next')
+export const link = (reports, id) => (reports ? '/qa-next/reports' : '/qa-next')
   + (id ? '?run=' + encodeURIComponent(id) : '');
 const path = id => root + '/' + segment(id);
 const time = value => value ? new Date(value).toLocaleString('ko-KR') : '';
@@ -140,11 +140,21 @@ export default function QaConsole({reports}) {
     async function update() {
       try {
         const rows = await api(root);
-        const current = selectRun(rows, requested, reports);
+        const selected = selectRun(rows, requested, reports);
+        let archived;
+        if (requested && !selected && /^[0-9a-f-]{36}$/i.test(requested)) {
+          try {
+            archived = await api(path(requested));
+            if (archived.id !== requested) throw new Error('Run mismatch');
+          } catch (failure) {
+            if (![404, 422].includes(failure.status)) throw failure;
+          }
+        }
+        const current = selected ?? archived;
         if (cancelled) return;
         const before = lastEvent;
         const fresh = current && streamingId === current.id && Date.now() - before < 5000;
-        const detail = current && !fresh ? await api(path(current.id)) : null;
+        const detail = archived ?? (current && !fresh ? await api(path(current.id)) : null);
         if (detail && detail.id !== current.id) throw new Error('Run mismatch');
         if (!cancelled) {
           const keep = fresh || (streamingId === current?.id && lastEvent > before);
@@ -214,6 +224,9 @@ export default function QaConsole({reports}) {
         <div className="qa-line"><h2>{archiveTitle(run)}</h2><Badge status={run.status} /></div>
         <small>실행 {run.id} · {time(run.created_at)}</small>
         <p>승인 문서 {display(run.document_id)}<br />최초 생성본 {display(run.generation_id)}
+          {run.result_generation_id && <><br />결과 생성본 {display(run.result_generation_id)}</>}
+          {run.preflight_id && <><br />사전 실행 {display(run.preflight_id)}</>}
+          {run.execution_failure_id && <><br />실행 실패 {display(run.execution_failure_id)}</>}
           <br />코드 수정 {run.repairs ?? 0}회</p>
         {run.status === 'held' ? <p role="status" className="qa-hold">
           <strong>보류 사유</strong> {display(run.reason)}<br />

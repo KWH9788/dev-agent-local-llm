@@ -18,6 +18,7 @@ from dev_agent.features.delivery import preview_feedback
 from dev_agent.features.verification import browser_plan
 from dev_agent.features.verification import verification_model
 from dev_agent.features.verification import verification_plan
+from dev_agent.qa_next.config import active
 
 router = APIRouter(prefix="/api/projects/{project_id}/generations/{generation_id}/verifications")
 ACTIVE = ("queued", "running", "repair_queued", "repairing")
@@ -55,7 +56,14 @@ def initialize(db):
     db.execute("ALTER TABLE verification_attempt ADD COLUMN IF NOT EXISTS planning_trace jsonb NOT NULL DEFAULT '[]'")
 
 
+def require_legacy_writes():
+    if active():
+        raise HTTPException(409, "이전 검증 이력은 읽기 전용입니다.")
+
+
 def recover(db):
+    if active():
+        return
     db.execute("""UPDATE verification_session SET status='held', error='worker_timeout',
         help='실행기가 중단됐습니다. 마지막 실행과 수정 기록을 확인하고 운영자 도움이 필요합니다.', finished_at=clock_timestamp()
         WHERE status IN ('running','repairing') AND lease_until<clock_timestamp()""")
@@ -112,6 +120,7 @@ def previous_plan(db, source):
 
 @router.post("")
 def reserve(project_id: int, generation_id: UUID, data: ReserveInput):
+    require_legacy_writes()
     with interview.connection() as db:
         interview.acquire(db, allow_verification=True)
         try:
@@ -136,6 +145,7 @@ def reserve(project_id: int, generation_id: UUID, data: ReserveInput):
 
 def register_operator_revision(session_id, generation_id, data):
     """Register a reviewed file delta through the trusted host command."""
+    require_legacy_writes()
     note = data.note.strip()
     if not note or '\x00' in note or any('\x00' in text for text in data.changes.values()):
         raise ValueError("운영자 수정 사유와 유효한 텍스트 파일이 필요합니다.")
@@ -227,6 +237,15 @@ def detail(project_id: int, generation_id: UUID, session_id: UUID):
             result["current"] = True
         except (HTTPException, ValueError):
             result["current"] = False
+        if active():
+            result["current"] = False
+            result["requirements_fulfilled"] = False
+            result["legacy_approvals"] = db.execute(
+                """SELECT id,generation_id,confirmed_at,confirmed_by,observations FROM delivery_approval
+                WHERE verification_id=%s AND generation_id=%s ORDER BY confirmed_at DESC""",
+                (session_id, row["current_generation_id"]),
+            ).fetchall()
+            return result
         from dev_agent.features.delivery.service import review as delivery_review
         result["requirements_fulfilled"] = delivery_review(project_id, row["current_generation_id"])["approved"]
         return result
@@ -234,6 +253,7 @@ def detail(project_id: int, generation_id: UUID, session_id: UUID):
 
 @router.post("/{session_id}/cancel")
 def cancel(project_id: int, generation_id: UUID, session_id: UUID):
+    require_legacy_writes()
     detail(project_id, generation_id, session_id)
     with interview.connection() as db:
         interview.acquire(db, allow_verification=True)
@@ -290,6 +310,7 @@ def can_attempt_repair(issues):
 
 
 def claim(session_id):
+    require_legacy_writes()
     with interview.connection() as db:
         interview.acquire(db, allow_verification=True)
         try:
@@ -572,6 +593,8 @@ def main():
     if action == "next":
         from dev_agent.shared.worker_poll import poll
         def find():
+            if active():
+                return ""
             with interview.connection() as db:
                 recover(db)
                 row = db.execute("""SELECT id FROM verification_session WHERE status IN ('queued','repair_queued')
@@ -579,6 +602,7 @@ def main():
                 return row["id"] if row else ""
         print(poll(find, idle_seconds=9, wait=sys.argv[2:]==['--wait']))
         return
+    require_legacy_writes()
     session_id = UUID(sys.argv[2])
     if action == "operator-revision":
         raw = sys.stdin.buffer.read(3_100_001)
