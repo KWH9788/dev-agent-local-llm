@@ -15,8 +15,9 @@ def main():
     environment_file = root / ".env"
     if environment_file.is_file() and "COMPOSE_ENV_FILES" not in os.environ:
         os.environ["COMPOSE_ENV_FILES"] = str(environment_file)
-    workspace = root / 'workspace'
-    workspace.mkdir(exist_ok=True)
+    workspace_env = os.environ.get('DEV_AGENT_WORKSPACE_ROOT', '').strip()
+    workspace = Path(workspace_env).expanduser().resolve() if workspace_env else (root / 'workspace')
+    workspace.mkdir(parents=True, exist_ok=True)
     with (workspace / '.development-session.lock').open('a') as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

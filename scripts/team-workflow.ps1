@@ -2,6 +2,7 @@
 param(
     [Parameter(Mandatory)][ValidateSet('Start', 'Publish', 'Complete')][string]$Action,
     [string]$Name,
+    [string]$WorktreeRoot,
     [string]$Title,
     [string]$BodyFile,
     [int]$PullRequest
@@ -19,17 +20,42 @@ function Invoke-Gh([string[]]$Arguments) { Run 'gh' $Arguments }
 function Clean {
     if (Invoke-Git @('status', '--porcelain')) { throw 'Working tree must be clean; preserve and resolve existing changes first.' }
 }
+function Resolve-FullPath([string]$Base, [string]$PathValue) {
+    if ([IO.Path]::IsPathRooted($PathValue)) {
+        return [IO.Path]::GetFullPath($PathValue).TrimEnd('\', '/')
+    }
+    return [IO.Path]::GetFullPath((Join-Path $Base $PathValue)).TrimEnd('\', '/')
+}
+function Test-IsSameOrSubPath([string]$Candidate, [string]$Base) {
+    $comparison = if ($env:OS -eq 'Windows_NT') { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+    if ([string]::Equals($Candidate, $Base, $comparison)) { return $true }
+    $prefix = $Base + [IO.Path]::DirectorySeparatorChar
+    return $Candidate.StartsWith($prefix, $comparison)
+}
 $root = Invoke-Git @('rev-parse', '--show-toplevel')
+$rootFull = [IO.Path]::GetFullPath($root).TrimEnd('\', '/')
 Push-Location $root
 try {
     $branch = Invoke-Git @('branch', '--show-current')
     if ($Action -eq 'Start') {
-        Clean
         if ($Name -notmatch '^[a-z0-9][a-z0-9-]{0,60}$') { throw 'Name must be a short lowercase task slug.' }
+        if (-not $WorktreeRoot) { Clean }
         Invoke-Git @('fetch', 'origin', 'main')
         $newBranch = "codex/$Name"
         if (Invoke-Git @('branch', '--list', $newBranch)) { throw "Local branch already exists: $newBranch" }
         if (Invoke-Git @('ls-remote', '--heads', 'origin', "refs/heads/$newBranch")) { throw "Remote branch already exists: $newBranch" }
+        if ($WorktreeRoot) {
+            $resolvedRoot = Resolve-FullPath (Get-Location).Path $WorktreeRoot
+            if (Test-IsSameOrSubPath $resolvedRoot $rootFull) {
+                throw 'WorktreeRoot must be outside the Git repository to prevent nested path conflicts.'
+            }
+            $target = Join-Path $resolvedRoot $Name
+            if (Test-Path -LiteralPath $target) { throw "Worktree path already exists: $target" }
+            if (-not (Test-Path -LiteralPath $resolvedRoot)) { New-Item -ItemType Directory -Path $resolvedRoot -Force | Out-Null }
+            Invoke-Git @('worktree', 'add', '--no-track', '-b', $newBranch, $target, 'origin/main')
+            Write-Output "Created worktree '$target' on branch '$newBranch'."
+            return
+        }
         Invoke-Git @('switch', '--no-track', '-c', $newBranch, 'origin/main')
         return
     }
@@ -80,6 +106,16 @@ try {
         $remoteSha = ($remote -split '\s+')[0]
         if ($remoteSha -ne $sha) { throw 'Remote task branch has additional commits; preserve it.' }
         Invoke-Git @('push', "--force-with-lease=refs/heads/${branch}:$sha", 'origin', ":refs/heads/$branch")
+    }
+    $gitDir = Resolve-FullPath $rootFull (Invoke-Git @('rev-parse', '--git-dir'))
+    $commonDir = Resolve-FullPath $rootFull (Invoke-Git @('rev-parse', '--git-common-dir'))
+    $comparison = if ($env:OS -eq 'Windows_NT') { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+    $isLinkedWorktree = -not [string]::Equals($gitDir, $commonDir, $comparison)
+    if ($isLinkedWorktree) {
+        Invoke-Git @('switch', '--detach', 'origin/main')
+        Invoke-Git @('branch', '-D', $branch)
+        Write-Output "Cleaned merged PR #$PullRequest in linked worktree; detached at origin/main."
+        return
     }
     Invoke-Git @('switch', 'main')
     Invoke-Git @('merge', '--ff-only', 'origin/main')

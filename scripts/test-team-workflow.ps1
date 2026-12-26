@@ -171,6 +171,60 @@ try {
     if (git ls-remote --heads origin refs/heads/codex/safety-test) { throw 'Remote branch was not deleted.' }
     Write-Output 'PASS: squash merge cleanup removes only verified local/remote task branch'
     Reject 'publish from main rejected' { & $workflow -Action Publish -Title Test -BodyFile README.md } 'current codex/'
+    # Verify isolated worktree creation and linked-worktree Complete while primary checkout holds main.
+    $wtInside = Join-Path (Get-Location) 'nested-worktrees'
+    Reject 'nested worktree root rejected' { & $workflow -Action Start -Name wt-bad -WorktreeRoot $wtInside } 'must be outside'
+    $wtRoot = Join-Path $fixture 'wt-root'
+    & $workflow -Action Start -Name wt-task -WorktreeRoot $wtRoot | Out-Host
+    $wtPath = Join-Path $wtRoot 'wt-task'
+    if (-not (Test-Path -LiteralPath $wtPath -PathType Container)) { throw 'Worktree Start did not create directory.' }
+    Push-Location $wtPath
+    try {
+        if ((git branch --show-current) -ne 'codex/wt-task') { throw 'Worktree Start did not create branch.' }
+        [IO.File]::WriteAllText((Join-Path $wtPath 'wt-only.txt'), 'isolated')
+        G add wt-only.txt
+        G commit -m 'Worktree task'
+        $wtSha = git rev-parse HEAD
+        G push origin HEAD:refs/heads/codex/wt-task
+        $primary = Join-Path $fixture 'work'
+        G -C $primary merge --squash codex/wt-task
+        G -C $primary commit -m 'Fixture worktree squash'
+        $wtMergeSha = (git -C $primary rev-parse HEAD)
+        G -C $primary push origin main
+        $global:mockPr = @{ state='MERGED'; baseRefName='main'; headRefName='codex/wt-task'; headRefOid=$wtSha; isCrossRepository=$false; mergeCommit=@{oid=$wtMergeSha} }
+        & $workflow -Action Complete -PullRequest 2 | Out-Host
+        if (-not [string]::IsNullOrEmpty((git branch --show-current))) { throw 'Linked worktree did not detach at origin/main.' }
+        if ((git rev-parse HEAD) -ne (git rev-parse origin/main)) { throw 'Linked worktree did not advance to origin/main.' }
+        if (git branch --list codex/wt-task) { throw 'Linked worktree local branch was not deleted.' }
+        if (git ls-remote --heads origin refs/heads/codex/wt-task) { throw 'Linked worktree remote branch was not deleted.' }
+        if ((git -C $primary branch --show-current) -ne 'main') { throw 'Primary main checkout was altered.' }
+        Write-Output 'PASS: linked worktree Complete detaches cleanly without conflicting with primary main'
+    } finally {
+        Pop-Location
+        G worktree remove --force $wtPath
+    }
+    $initWorkspace = Join-Path $source 'scripts/init-worktree-workspace.ps1'
+    Reject 'workspace root inside repo rejected' { & $initWorkspace -WorkspaceRoot $wtInside } 'must be outside'
+    Reject 'workspace root wrapping repo rejected' { & $initWorkspace -WorkspaceRoot $fixture } 'must not wrap'
+    $wsRoot = Join-Path ([IO.Path]::GetTempPath()) ('dev-agent-ws-test-' + [guid]::NewGuid().ToString('N'))
+    try {
+        & $initWorkspace -WorkspaceRoot $wsRoot -Roles @('requirements', 'qa') | Out-Host
+        foreach ($expectedDir in @('worktrees/requirements', 'worktrees/qa', 'runtime/env', 'runtime/pr-bodies', 'runtime/workspace/official-docs')) {
+            if (-not (Test-Path -LiteralPath (Join-Path $wsRoot $expectedDir) -PathType Container)) {
+                throw "Missing expected workspace directory: $expectedDir"
+            }
+        }
+        if (-not (Test-Path -LiteralPath (Join-Path $wsRoot 'README.md') -PathType Leaf)) { throw 'Missing workspace README.md.' }
+        # Idempotent re-run must preserve existing worktrees.
+        & $initWorkspace -WorkspaceRoot $wsRoot -Roles @('requirements', 'qa') | Out-Host
+        Write-Output 'PASS: init-worktree-workspace creates isolated role worktrees and runtime layout idempotently'
+    } finally {
+        foreach ($r in @('requirements', 'qa')) {
+            $p = Join-Path $wsRoot "worktrees/$r"
+            if (Test-Path -LiteralPath $p) { & git worktree remove --force $p | Out-Null }
+        }
+        if (Test-Path -LiteralPath $wsRoot) { Remove-Item -Recurse -Force $wsRoot }
+    }
     # Exercise real check failures in this disposable repository.
     [IO.File]::WriteAllText((Join-Path (Get-Location) 'AGENTS.md'), 'missing decision IDs')
     & $powerShellExecutable -NoProfile -ExecutionPolicy Bypass -File (Join-Path $source 'scripts/check-decisions.ps1') -RepositoryRoot (Get-Location) | Out-Host
