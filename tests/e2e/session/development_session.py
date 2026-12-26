@@ -58,4 +58,23 @@ with tempfile.TemporaryDirectory() as scratch:
             if process.poll() is None:
                 process.terminate()
                 process.wait(timeout=30)
+    # Verify optional external workspace override keeps lock files outside the repository checkout.
+    external_ws = Path(tempfile.mkdtemp(prefix='external-session-ws-'))
+    try:
+        for name in ('execution', 'verification', 'preview'):
+            (root / f'{name}.pid').unlink(missing_ok=True)
+        env_ext = {**env, 'DEV_AGENT_WORKSPACE_ROOT': str(external_ws)}
+        with (root / 'output-ext.log').open('w+') as log:
+            process = subprocess.Popen(command, env=env_ext, stdout=log, stderr=log)
+            try:
+                wait_until(lambda: all((root / f'{name}.pid').exists() for name in ('execution', 'verification', 'preview')))
+                assert (external_ws / '.development-session.lock').exists(), 'External workspace root did not receive lockfile'
+                process.send_signal(signal.SIGTERM)
+                assert process.wait(timeout=30) == 0
+            finally:
+                if process.poll() is None:
+                    process.terminate()
+                    process.wait(timeout=30)
+    finally:
+        shutil.rmtree(external_ws, ignore_errors=True)
     print('PASS: combined startup, duplicate refusal, startup failure, worker failure, stop and data-service preservation')

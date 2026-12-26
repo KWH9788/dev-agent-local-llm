@@ -8,7 +8,7 @@
 
 ## 두 사람의 작업 원칙
 
-각자 별도 clone에서 주로 Codex를 사용한다. 한 작업은 한 `codex/<작업명>` 브랜치와 한 PR로 관리한다. 동시에 같은 폴더를 편집하지 않는다. 같은 PC에서 병렬 작업할 때는 별도 worktree를 사용한다. 이름 충돌 시 작업자 식별자나 짧은 접미사를 붙인다.
+각자 별도 clone에서 주로 Codex를 사용한다. 한 작업은 한 `codex/<작업명>` 브랜치와 한 PR로 관리한다. 동시에 같은 폴더를 편집하지 않는다. 같은 PC에서 병렬 작업할 때는 저장소 밖 작업 공간 루트에 별도 worktree를 사용한다. 역할별 경로 소유 경계와 초기화 절차는 [워크트리 작업 공간 운영](worktree-workspace.md)을 따른다. 이름 충돌 시 작업자 식별자나 짧은 접미사를 붙인다.
 
 작업 지시는 커밋·푸시·PR 생성과 검사 통과 후 자동 병합까지 포함한다. 사용자가 로컬 작업만 요청하면 그 범위를 따른다. 핵심 결정 변경 확인과 제품 납품 승인은 계속 별도로 필요하다.
 
@@ -72,7 +72,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/team-workflow.ps1 -A
 
 Codex는 검사와 병합을 확인한 뒤 Complete까지 수행한다. 자동 병합 예약은 완료가 아니다. 세션 종료 시 대기 중인 PR을 보고하고 다음 세션에서 재개한다. 서버 병합과 원격 삭제는 예약 후 진행되지만 로컬 삭제에는 실행 중인 Codex 또는 Complete 호출이 필요하다.
 
-Complete는 작업 트리가 깨끗하고 PR이 같은 저장소·main 대상이며 현재 작업 브랜치와 HEAD가 병합된 PR에 정확히 일치하는지 검사한다. 병합 커밋이 origin/main에 있는지 확인하고 원격 브랜치가 남았으면 동일 SHA에 대한 lease 조건으로 삭제한다. main을 fast-forward 갱신한 뒤 로컬 작업 브랜치를 삭제한다. squash는 원래 작업 커밋이 main의 조상이 아니므로 이 증거 확인 후에만 로컬 `branch -D`를 사용한다. 추가 커밋, 미병합 PR, 변경 파일은 보존한다. 다른 worktree가 main을 사용 중이면 자동 정리를 중단하고 해당 checkout에서 main 갱신 후 정리한다.
+Complete는 작업 트리가 깨끗하고 PR이 같은 저장소·main 대상이며 현재 작업 브랜치와 HEAD가 병합된 PR에 정확히 일치하는지 검사한다. 병합 커밋이 origin/main에 있는지 확인하고 원격 브랜치가 남았으면 동일 SHA에 대한 lease 조건으로 삭제한다. 연결된 worktree에서는 다른 worktree의 `main` 점유를 건드리지 않고 `origin/main`에 detach한 뒤 병합된 로컬 브랜치를 삭제하며, 기본 클론에서는 `main`을 fast-forward 갱신한 뒤 로컬 작업 브랜치를 삭제한다. squash는 원래 작업 커밋이 main의 조상이 아니므로 이 증거 확인 후에만 로컬 `branch -D`를 사용한다. 추가 커밋, 미병합 PR, 변경 파일은 보존한다.
 
 main이 앞선 경우 작업 브랜치에서 `git fetch origin main`, `git merge origin/main` 후 검사·Publish를 반복한다. 충돌은 기존 요구사항에 맞게 해결하고 불명확하면 보고한다. CORE-007의 자동 수정 횟수 제한은 제품 내부 에이전트에 적용하며 이 Git 운영 절차에는 적용하지 않는다.
 
