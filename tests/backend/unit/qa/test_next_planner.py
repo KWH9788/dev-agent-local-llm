@@ -1,0 +1,142 @@
+import json
+import unittest
+from unittest.mock import Mock
+
+from dev_agent.engines.qa.next.policy import bind_requirement, browser_action, described_control
+from dev_agent.engines.qa.next.planner import PlanHeld, generate_plan, validate_plan
+
+
+class PlannerTests(unittest.TestCase):
+    def setUp(self):
+        self.cases = [
+            dict(kind="normal", steps=["Open", "Export"], expected="Downloaded"),
+            dict(kind="exception", steps=["Export empty"], expected="No records"),
+            dict(kind="permission", steps=["Guest exports"], expected="HTTP 403"),
+        ]
+        self.approved = {"requirements": [dict(id="R1", title="Exports",
+                                               description="Invoices", scenarios=self.cases)]}
+        self.rows = [
+            dict(case="R1:1", source_step=1, engine="browser", action="Click Invoices",
+                 condition="Invoices link visible", expected="Export visible"),
+            dict(case="R1:1", source_step=2, engine="browser", action="Click Export",
+                 condition="Export visible", expected="Downloaded"),
+            dict(case="R1:2", source_step=1, engine="api", action="Request empty export",
+                 method="GET", path="/export", expected="No records", status_code=200,
+                 assertions={"$.count": 0}),
+            dict(case="R1:3", source_step=1, engine="api", action="Request as guest",
+                 method="GET", path="/export", expected="HTTP 403", status_code=403),
+        ]
+
+    def test_korean_fields_and_click_are_separate_replayable_actions(self):
+        self.cases[0]["steps"][0] = "이름에 민수 입력, 지역에서 서울 선택 후 조회"
+        actions = ["Fill 이름 = 민수", "Select 지역 = 서울", "Click 조회."]
+        rows = [dict(self.rows[0], action=a, condition=c, expected=e)
+                for a, c, e in zip(actions, ["이름 표시", "지역 표시", "조회 표시"],
+                                   ["이름에 민수 표시", "서울 선택", "조회 결과 표시"])]
+        plan = generate_plan(self.approved, Mock(return_value=json.dumps(rows + self.rows[1:])))
+        self.assertEqual(validate_plan(self.approved, plan), plan)
+        self.assertEqual([browser_action(row["action"]) for row in plan[:3]],
+                         [("fill", "이름", "민수"), ("select", "지역", "서울"),
+                          ("click", "조회", None)])
+        self.assertEqual(bind_requirement({}, '"출력 내역" 제목이 보인다.'),
+                         dict(scope="heading", key="", value="출력 내역"))
+
+    def test_description_requires_complete_control_noun_and_verb(self):
+        self.assertEqual(described_control("저장 후 닫기 버튼 클릭"), ("저장 후 닫기", "button"))
+        self.assertEqual(described_control('"More info" 링크를 클릭한다'), ("More info", "link"))
+        self.assertIsNone(described_control("취소 버튼"))
+        self.assertIsNone(described_control("제출 버튼 클릭 취소"))
+
+    def test_observe_is_read_only_and_cannot_replace_a_required_click(self):
+        self.assertEqual(browser_action("Observe"), ("observe", "", None))
+        self.cases[0]["steps"][0] = "내역 버튼 클릭"
+        with self.assertRaises(PlanHeld):
+            generate_plan(self.approved, lambda _: json.dumps([dict(self.rows[0], action="Observe"), *self.rows[1:]]))
+
+    def test_unsupported_actions_never_fall_back_to_click(self):
+        for action in ("Enter amount", "Click Save then click Close", "Select Region",
+                       "Fill Name = ", "Upload file", "Click A; Click B"):
+            with self.subTest(action=action), self.assertRaises(PlanHeld):
+                rows = [dict(self.rows[0], action=action), *self.rows[1:]]
+                generate_plan(self.approved, Mock(return_value=json.dumps(rows)))
+
+    def test_bounded_regeneration_and_replay(self):
+        model = Mock(side_effect=["not JSON", json.dumps(self.rows[:-1]), json.dumps(self.rows)])
+        plan = generate_plan(self.approved, model)
+        self.assertEqual(model.call_count, 3)
+        self.assertEqual(plan[-1]["id"], "R1:3:1")
+        self.assertEqual(validate_plan(self.approved, plan), plan)
+        plan[0]["kind"] = "permission"
+        with self.assertRaises(PlanHeld):
+            validate_plan(self.approved, plan)
+
+    def test_invalid_plans_never_execute(self):
+        for rows in (self.rows[1:], self.rows + self.rows,
+                     [*self.rows[:-1], dict(self.rows[0], case="R1:3", expected="HTTP 403")],
+                     *([*self.rows[:-1], dict(self.rows[-1], **changes)] for changes in (
+                         dict(status_code=404), dict(expected="Allowed"), dict(path="//remote"),
+                         dict(path="/../api"), dict(headers={"Authorization": "token"})))):
+            with self.subTest(rows=rows):
+                model = Mock(return_value=json.dumps(rows))
+                with self.assertRaises(PlanHeld):
+                    generate_plan(self.approved, model)
+                self.assertEqual(model.call_count, 3)
+
+    def test_role_unavailable_does_not_switch_model(self):
+        model = Mock(side_effect=TimeoutError())
+        with self.assertRaises(PlanHeld):
+            generate_plan(self.approved, model)
+        model.assert_called_once()
+
+    def test_rejects_omitted_requirement_category_before_inference(self):
+        self.cases.pop()
+        model = Mock()
+        with self.assertRaises(PlanHeld):
+            generate_plan(self.approved, model)
+        model.assert_not_called()
+
+    def test_explicit_http_operation_bound_on_generation_and_replay(self):
+        self.cases[-1]["steps"] = ["POST /reports"]
+        with self.assertRaises(PlanHeld):
+            generate_plan(self.approved, Mock(return_value=json.dumps(self.rows)))
+        self.rows[-1].update(method="POST", path="/reports")
+        plan = generate_plan(self.approved, Mock(return_value=json.dumps(self.rows)))
+        substitute = [*self.rows, dict(self.rows[-1], path="/unrelated")]
+        with self.assertRaises(PlanHeld):
+            generate_plan(self.approved, Mock(return_value=json.dumps(substitute)))
+        plan[-1]["path"] = "/unrelated"
+        with self.assertRaises(PlanHeld):
+            validate_plan(self.approved, plan)
+
+    def test_unrelated_denial_cannot_cover_successful_guest_access(self):
+        self.cases[-1]["expected"] = self.rows[-1]["expected"] = "접근 거부"
+        rows = [*self.rows, dict(self.rows[-1], status_code=200, assertions={"$.ok": True})]
+        with self.assertRaises(PlanHeld):
+            generate_plan(self.approved, Mock(return_value=json.dumps(rows)))
+
+    def test_server_failure_not_accepted_as_expected_exception(self):
+        self.rows[2].update(status_code=500, assertions={})
+        with self.assertRaises(PlanHeld):
+            generate_plan(self.approved, Mock(return_value=json.dumps(self.rows)))
+
+    def test_terminal_api_status_must_match_explicit_status(self):
+        self.rows[2].update(expected="HTTP 422", status_code=400)
+        self.cases[1]["expected"] = "HTTP 422"
+        with self.assertRaises(PlanHeld):
+            generate_plan(self.approved, Mock(return_value=json.dumps(self.rows)))
+
+    def test_approved_contract_bound_without_exposing_headers(self):
+        self.cases[2]["http_checks"] = [dict(source="Guest exports", request=dict(
+            method="POST", path="/downloads", headers={"X-Role": "private-value"},
+            body={"name": {"$sample_text": 4}},
+            expected=dict(status=403, content_type="text/plain", format="text", body="Denied")))]
+        self.rows[-1] = dict(case="R1:3", source_step=1, engine="api",
+                             action="Request as guest", expected="HTTP 403")
+        model = Mock(return_value=json.dumps(self.rows))
+        plan = generate_plan(self.approved, model)
+        self.assertNotIn("private-value", model.call_args.args[0])
+        self.assertEqual(plan[-1]["json"], {"name": "0123"})
+        self.assertEqual(plan, validate_plan(self.approved, plan))
+        plan[-1]["response_body"] = ""
+        with self.assertRaises(PlanHeld):
+            validate_plan(self.approved, plan)

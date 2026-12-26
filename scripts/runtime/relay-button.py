@@ -21,8 +21,8 @@ def select(identity, step, buttons):
     snapshot = {**identity, "schema_version": 1, "complete": True, "elements": buttons}
     request = {"source": {"id": identity["generation_id"], "files_sha256": identity["files_sha256"]},
                "snapshot": snapshot, "step": step}
-    command = ["docker", "compose", "-f", "infra/compose/compose.yaml", "exec", "-T",
-               "backend", "python", "-m", "dev_agent.features.verification.webtestpilot"]
+    command = ["docker", "compose", "-f", "config/compose/compose.yaml", "exec", "-T",
+               "backend", "python", "-m", "dev_agent.engines.qa.verification.webtestpilot"]
     response = json.loads(subprocess.check_output(
         command, input=json.dumps(request).encode(), timeout=620))
     if response["generation_id"] != identity["generation_id"]:

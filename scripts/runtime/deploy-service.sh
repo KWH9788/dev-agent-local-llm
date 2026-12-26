@@ -16,7 +16,7 @@ git fetch origin main
 [[ $(git rev-parse origin/main) == "$target" ]] || { echo 'Target must be the current origin/main'; exit 2; }
 git merge-base --is-ancestor HEAD "$target"
 [[ -f .env ]] || { echo 'The existing service .env is required'; exit 2; }
-compose=(docker compose --env-file .env -f infra/compose/compose.yaml)
+compose=(docker compose --env-file .env -f config/compose/compose.yaml)
 "${compose[@]}" config --quiet
 old=$(git rev-parse HEAD)
 printf '%s\n' "$old" > "$output/previous-revision.txt"

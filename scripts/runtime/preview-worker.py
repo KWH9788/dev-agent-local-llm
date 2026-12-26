@@ -102,7 +102,7 @@ def serve(identifier, output, bind, port, world_bank_generation=None, frame_ance
         # The extractor checks every filename and SHA256 without running customer code.
         runtime=run(['docker','run','--rm','-i','--network','none',*restricted,
             '-v',f'{ROOT}/scripts/runtime/extract-generated.py:/extract.py:ro',
-            '-v',f'{ROOT}/backend/src/dev_agent/shared/artifacts.py:/artifacts.py:ro',
+            '-v',f'{ROOT}/src/backend/dev_agent/platform/shared/artifacts.py:/artifacts.py:ro',
             '-v',f'{output}:/output','--entrypoint','python',PYTHON,'/extract.py','--prepare-application'],artifact).strip()
         image,executable,name=(PYTHON,'python','app.py') if runtime=='python-3.12-stdlib' else (NODE,'node','app.mjs')
         run(['docker','image','inspect',image])

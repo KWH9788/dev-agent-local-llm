@@ -12,11 +12,11 @@ BIND_ADDRESS 기본값은 127.0.0.1이다. Spark 사설망 공개 시 장비의 
 로그인 기능이 없으므로 공개 인터넷에 노출하지 않는다. DB/API는 호스트 포트를 열지 않는다.
 
 ```bash
-docker compose --env-file .env -f infra/compose/compose.yaml config --quiet
-docker compose --env-file .env -f infra/compose/compose.yaml up -d --build --wait --wait-timeout 180
-docker compose --env-file .env -f infra/compose/compose.yaml ps
-docker compose --env-file .env -f infra/compose/compose.yaml logs --tail 100
-docker compose --env-file .env -f infra/compose/compose.yaml down
+docker compose --env-file .env -f config/compose/compose.yaml config --quiet
+docker compose --env-file .env -f config/compose/compose.yaml up -d --build --wait --wait-timeout 180
+docker compose --env-file .env -f config/compose/compose.yaml ps
+docker compose --env-file .env -f config/compose/compose.yaml logs --tail 100
+docker compose --env-file .env -f config/compose/compose.yaml down
 ```
 
 일상 종료에는 --volumes를 붙이지 않는다. 데이터는 프로젝트별 database 볼륨에 남는다.
@@ -33,7 +33,7 @@ API는 요청마다 DB에 연결하여 DB 재시작 후 다음 요청에서 회�
 
 ## 검사
 
-Linux Docker 환경에서 `bash scripts/tests/test-foundation.sh`를 실행한다.
+Linux Docker 환경에서 `bash tests/runners/test-foundation.sh`를 실행한다.
 전용 foundation-test* 프로젝트만 허용하며 종료 시 해당 프로젝트와 테스트 볼륨을 정리한다.
 실제 DB 연결, 장애 응답의 비밀값 미노출, DB 중지 시 readiness 503/liveness 200,
 DB 복구, 컨테이너 재생성 후 데이터 보존, 프런트엔드 HTTP 및 프록시를 확인한다.
@@ -47,7 +47,7 @@ EVIDENCE_DIRECTORY에 새 절대 경로를 지정한다. 기존 경로는 이전
 ```bash
 export EVIDENCE_DIRECTORY=/absolute/path/to/new-observation
 mkdir -p "$EVIDENCE_DIRECTORY"
-docker compose --env-file .env -f infra/compose/compose.yaml -f infra/compose/observe.yaml up -d observer
+docker compose --env-file .env -f config/compose/compose.yaml -f config/compose/observe.yaml up -d observer
 cat "$EVIDENCE_DIRECTORY/summary.json"
 ```
 

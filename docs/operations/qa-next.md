@@ -3,12 +3,12 @@
 기본값은 QA_NEXT_ACTIVE=1이다. 격리된 개발 환경에서 합성 데이터만 사용한다. 이전 QA 작업을 종료하고 DB와 증거를 백업한 뒤 Linux Docker 호스트의 저장소 루트에서 아래 명령을 실행한다. 실행 중인 세션을 중복 기동하지 않는다.
 
 ```bash
-docker build -f infra/qa/NextBrowser.Dockerfile -t qa-next-browser:local .
-docker build -f infra/qa/NextHurl.Dockerfile -t qa-next-hurl:local .
+docker build -f config/qa/NextBrowser.Dockerfile -t qa-next-browser:local .
+docker build -f config/qa/NextHurl.Dockerfile -t qa-next-hurl:local .
 bash scripts/runtime/start-development.sh
 ```
 
-작업자는 Docker CLI와 Python 표준 라이브러리를 사용한다. 모델 추론과 제품 코드는 컨테이너에서 실행한다. 앱 런타임은 backend/src/dev_agent/shared/artifacts.py의 고정 Python 또는 Node 이미지가 로컬에 있어야 한다. 실행기는 자동으로 이미지를 내려받지 않는다. API에 Docker 소켓을 전달하지 않는다. 작업자를 분리해 실행할 때만 python3 scripts/runtime/qa_next_worker.py --once로 한 건을 처리한다. 앱이 127.0.0.1의 8080 포트에서 시작하지 못하면 보류한다.
+작업자는 Docker CLI와 Python 표준 라이브러리를 사용한다. 모델 추론과 제품 코드는 컨테이너에서 실행한다. 앱 런타임은 src/backend/dev_agent/platform/shared/artifacts.py의 고정 Python 또는 Node 이미지가 로컬에 있어야 한다. 실행기는 자동으로 이미지를 내려받지 않는다. API에 Docker 소켓을 전달하지 않는다. 작업자를 분리해 실행할 때만 python3 scripts/runtime/qa_next_worker.py --once로 한 건을 처리한다. 앱이 127.0.0.1의 8080 포트에서 시작하지 못하면 보류한다.
 
 비전·클릭·검사 코드 생성은 QA_VISION_MODEL_URL과 허용 IP, ID를 사용한다. 주소를 비워 두면 DOCUMENT_MODEL 설정을 공유한다. 그 외에 계획과 독립 판정은 VERIFICATION_MODEL 설정을 사용한다. VERIFICATION_MODEL_URL을 비워 두면 CODE_MODEL 주소에서 설정된 검증 모델 ID를 요청한다. 개발 수정은 CODE_MODEL 설정을 사용한다. 두 모델을 동시에 제공할 수 있어야 한다. 외부 AI, 자동 모델 교체와 임의 주소 입력은 지원하지 않는다.
 

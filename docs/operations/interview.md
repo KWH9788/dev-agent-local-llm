@@ -58,7 +58,7 @@ DB 세션 advisory lock으로 여러 API 프로세스 사이에서도 요청을 
 Linux Docker 환경의 저장소 루트에서 실행한다. 전용 interview-test* 프로젝트의 테스트 볼륨만 삭제한다.
 
 ```bash
-bash scripts/tests/test-interview.sh
+bash tests/runners/test-interview.sh
 ```
 
 실제 PostgreSQL 프로젝트 생성·조회·분리·삭제 확인·다른 프로젝트 보존·기존 스키마 업그레이드,
@@ -70,7 +70,7 @@ bash scripts/tests/test-interview.sh
 실제 DGX 문서 모델은 별도로 연결해 확인한다. 테스트 문구만 보내며 운영 DB는 사용하지 않는다.
 
 ```bash
-TEST_LIVE_MODEL=1 DOCUMENT_MODEL_URL=http://100.120.80.79:8000/v1 DOCUMENT_MODEL_ALLOWED_IP=100.120.80.79 bash scripts/tests/test-interview.sh
+TEST_LIVE_MODEL=1 DOCUMENT_MODEL_URL=http://100.120.80.79:8000/v1 DOCUMENT_MODEL_ALLOWED_IP=100.120.80.79 bash tests/runners/test-interview.sh
 ```
 
 실제 인터뷰 품질·장시간 성능·재부팅 복구·네트워크 정책은 별도 검증이며,

@@ -1,7 +1,7 @@
 """Internal developer audit only. Never supplied to the product or model."""
 import hashlib,json,sys
 from pathlib import Path
-from dev_agent.features.verification import verification_plan
+from dev_agent.engines.qa.verification import verification_plan
 root=Path(sys.argv[1]);summary={'classification':'Observed development regressions; not blind evaluation or general success rate','runs':[]}
 def blocks(case):return [[case['steps'][i-1] for i in c['step_indices']] for c in case['coverage']]
 def text(steps,value):return any(s['op']=='expect' and s['property']=='text' and s['value']==value for s in steps)

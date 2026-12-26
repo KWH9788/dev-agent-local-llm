@@ -8,7 +8,7 @@ from time import monotonic
 from qa_baseline import CONTROLS, report
 from qa_repeat import resources
 
-compose=['docker','compose','-f','infra/compose/compose.yaml']
+compose=['docker','compose','-f','config/compose/compose.yaml']
 backend=compose+['exec','-T','-e','PYTHONPATH=/app/src:/app','backend']
 cases=[('python-3.12-stdlib','fixed',set()),('python-3.12-stdlib','bad-event',{'REQ-001:1','REQ-001:3'}),
        ('node-22-stdlib','fixed',set()),('node-22-stdlib','bad-validation',{'REQ-001:2'}),
@@ -76,7 +76,7 @@ if os.environ.get('BROWSER_TEST_VARIANT'):
     cases=[c for c in cases if c[1]==os.environ['BROWSER_TEST_VARIANT']]
     assert cases,'Unknown internal browser test variant'
 evaluation='''import json,sys
-from dev_agent.features.verification import verification_plan
+from dev_agent.engines.qa.verification import verification_plan
 p=json.load(sys.stdin); print(json.dumps(verification_plan.evaluate(p['plan'],p['evidence']['observations'])))'''
 root=Path(os.environ.get('BROWSER_TEST_EVIDENCE') or tempfile.mkdtemp(prefix='browser-interpreter-'))
 root.mkdir(parents=True,exist_ok=True)

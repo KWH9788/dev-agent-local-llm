@@ -7,13 +7,13 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-compose=['docker','compose','-f','infra/compose/compose.yaml']
+compose=['docker','compose','-f','config/compose/compose.yaml']
 backend=compose+['exec','-T','backend','python']
 image=subprocess.check_output(compose+['images','-q','backend'],text=True).strip()
 assert image
 fixture=json.loads(subprocess.check_output(backend+['tests/probes/browser_runtime_probe.py','python-3.12-stdlib','fixed']))
 script=Path('scripts/runtime/verification-bundle.py').resolve()
-modules=Path('backend/src/dev_agent').resolve()
+modules=Path('src/backend/dev_agent').resolve()
 with tempfile.TemporaryDirectory(prefix='bundle-contract-') as scratch:
     root=Path(scratch)
     def prepare(manifest,name):
@@ -21,8 +21,8 @@ with tempfile.TemporaryDirectory(prefix='bundle-contract-') as scratch:
         command=['docker','run','--rm','-i','--network','none','--read-only','--cap-drop','ALL',
                  '--security-opt','no-new-privileges','--pids-limit','64','--memory','256m','--cpus','1',
                  '--user',f'{os.getuid()}:{os.getgid()}',
-                 '-v',str(script)+':/bundle.py:ro','-v',str(modules/'shared/artifacts.py')+':/artifacts.py:ro',
-                 '-v',str(modules/'features/verification/verification_plan.py')+':/verification_plan.py:ro',
+                 '-v',str(script)+':/bundle.py:ro','-v',str(modules/'platform/shared/artifacts.py')+':/artifacts.py:ro',
+                 '-v',str(modules/'engines/qa/verification/verification_plan.py')+':/verification_plan.py:ro',
                  '-v',str(output)+':/output','--entrypoint','python',image,'/bundle.py','prepare']
         return subprocess.run(command,input=json.dumps(manifest),capture_output=True,text=True),output
     result,output=prepare(fixture,'valid')

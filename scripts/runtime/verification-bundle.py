@@ -24,7 +24,7 @@ if digest(plan) != manifest["plan_sha256"]:
     raise SystemExit("Verification plan hash mismatch")
 def prepared_case(case):
     if plan['schema_version'] in (5,6):
-        from dev_agent.features.verification.browser_plan import concrete, PUBLIC_DATA_ACTIONS
+        from dev_agent.engines.qa.verification.browser_plan import concrete, PUBLIC_DATA_ACTIONS
         prepared = concrete(case)
         if any(step['op'] in PUBLIC_DATA_ACTIONS for step in prepared['steps']):
             prepared['public_data_path'] = public_data['path']
