@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 umask 077
 # Read the effective API configuration, including Compose overrides.
-mode=$(docker compose -f infra/compose/compose.yaml exec -T backend python -c 'from dev_agent.qa_next.config import active; print(int(active()))')
+mode=$(docker compose -f config/compose/compose.yaml exec -T backend python -c 'from dev_agent.engines.qa.next.config import active; print(int(active()))')
 if [[ "$mode" == 1 ]]; then
   docker image inspect "${QA_NEXT_BROWSER_IMAGE:-qa-next-browser:local}" "${QA_NEXT_HURL_IMAGE:-qa-next-hurl:local}" >/dev/null
   exec python3 scripts/runtime/qa_next_worker.py

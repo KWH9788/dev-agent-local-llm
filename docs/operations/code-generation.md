@@ -46,7 +46,7 @@ UI는 `static/index.html`을 포함하며 `static/` 아래 HTML·CSS·JS 자산�
 세계은행 조회를 개발 미리보기에서 생성하려면 공식 문서 도구로 `workspace/official-docs/world-bank.json`을 준비한다. Compose가 이 디렉터리를 백엔드의 `/official-docs`에 읽기 전용으로 연결한다. 캐시 파일은 백엔드 계정이 읽을 수 있어야 한다. `.env`에 `WORLD_BANK_DOCS_CACHE=/official-docs/world-bank.json`을 설정해 개발 세션을 시작한다.
 
 ```sh
-PYTHONPATH=backend/src python3 -m dev_agent.features.official_docs --cache workspace/official-docs/world-bank.json refresh
+PYTHONPATH=src/backend python3 -m dev_agent.engines.development.generation.official_docs --cache workspace/official-docs/world-bank.json refresh
 ```
 
 설정 시 생성기가 승인된 요구사항별로 같은 캐시를 검색한다. 모델 입력은 승인 문서 `document`, 출처와 수집 버전이 있는 `official_documents`, 일치 항목이 있는 경우 `public_data_transport`를 담는다. 생성 상세 조회의 `official_api_context`에는 모델에 보낸 참고 자료와 미리보기 규격이 저장된다. 명시적으로 지정한 캐시가 깨졌거나 읽을 수 없으면 `official_documents_unavailable`로 실패를 기록한다. 캐시 수집과 갱신은 공식 문서 도구로 실행한다. 생성 앱의 실제 호출은 [미리보기 설정](delivery.md#임시-미리보기)을 따른다.
@@ -103,8 +103,8 @@ bash scripts/runtime/run-queued-generation.sh RUN_UUID /absolute/path/new-execut
 - `GET .../runs/{run_id}`는 상태·종료 코드·로그를 조회한다.
 - `POST .../runs/{run_id}/cancel`은 대기 중 예약을 취소한다.
 
-`bash scripts/tests/test-interview.sh`에서 두 런타임의 실제 실행기·HTTP 승인 보호·DB 기록 및 재생성 보존을 검사한다.
-`bash scripts/tests/test-code-runner.sh`는 쓰기·외부 네트워크·프로젝트 밖 파일 접근·자원 제한과 import 서버 시작 실패를 검사한다.
+`bash tests/runners/test-interview.sh`에서 두 런타임의 실제 실행기·HTTP 승인 보호·DB 기록 및 재생성 보존을 검사한다.
+`bash tests/runners/test-code-runner.sh`는 쓰기·외부 네트워크·프로젝트 밖 파일 접근·자원 제한과 import 서버 시작 실패를 검사한다.
 
 신뢰하는 운영자는 실행 결과를 같은 생성 기록이 있는 PostgreSQL에 보관할 수 있다. 실행으로 만들어진
 `metadata.json`의 검사 ID와 생성 ID, 문서 버전, 요구사항 ID, 파일 해시가 연결된다.
@@ -112,7 +112,7 @@ bash scripts/runtime/run-queued-generation.sh RUN_UUID /absolute/path/new-execut
 
 ```bash
 COPYFILE_DISABLE=1 tar -C /absolute/path/new-result-directory -cf - metadata.json test-exit-code.txt test.log |
-  docker compose -f infra/compose/compose.yaml exec -T backend python -m dev_agent.features.verification.check_evidence
+  docker compose -f config/compose/compose.yaml exec -T backend python -m dev_agent.engines.qa.verification.check_evidence
 ```
 
 macOS의 tar에서는 `COPYFILE_DISABLE=1`로 파일에 붙은 별도 메타데이터 항목을 제외한다.
@@ -121,7 +121,7 @@ macOS의 tar에서는 `COPYFILE_DISABLE=1`로 파일에 붙은 별도 메타데�
 
 ## 코드 모델 서버
 
-`infra/compose/code-model.yaml`은 공식 모델 `Qwen/Qwen3-Coder-30B-A3B-Instruct`의
+`config/compose/code-model.yaml`은 공식 모델 `Qwen/Qwen3-Coder-30B-A3B-Instruct`의
 BF16 리비전 `b2cff646eb4bb1d68355c01b18ae02e7cf42d120`과 기존 vLLM 이미지 digest를 지정한다.
 두 장비별 `code-model.env.example` 복사본과 외부 모델 캐시를 사용한다. 포트 8001은 코드 API,
 29502는 노드 간 통신이다. 기존 문서 모델과 다른 포트이지만 동시 상주는 별도 실측이 필요하다.

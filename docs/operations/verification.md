@@ -7,7 +7,7 @@
 한 단계의 후보만 진단하려면 저장소 루트에서 아래 명령을 실행한다. `WORK`는 해당 작업 디렉터리, `STEP`은 승인된 조작 문장이다. 백엔드에 지정 코드 모델 설정이 필요하다.
 
 ```bash
-python3 - "$WORK" "$STEP" <<'PY' | docker compose -f infra/compose/compose.yaml exec -T backend python -m dev_agent.features.verification.webtestpilot
+python3 - "$WORK" "$STEP" <<'PY' | docker compose -f config/compose/compose.yaml exec -T backend python -m dev_agent.engines.qa.verification.webtestpilot
 import json, sys
 from pathlib import Path
 work = Path(sys.argv[1])
@@ -63,8 +63,8 @@ bash scripts/runtime/run-queued-verification.sh SESSION_UUID /absolute/path/new-
 신뢰된 Compose 운영 환경에서 수정한 파일 전체 내용과 변경 근거를 JSON으로 준비한다. `request_id`는 새 UUID, `note`는 검토 근거, `changes`는 파일 경로와 내용의 매핑이다. 정적 앱의 공통 호스트는 제품이 제공한다.
 
 ```bash
-docker compose --env-file .env -f infra/compose/compose.yaml exec -T backend \
-  python -m dev_agent.features.verification.service operator-revision HELD_SESSION_UUID CURRENT_GENERATION_UUID \
+docker compose --env-file .env -f config/compose/compose.yaml exec -T backend \
+  python -m dev_agent.engines.qa.verification.service operator-revision HELD_SESSION_UUID CURRENT_GENERATION_UUID \
   < /absolute/path/reviewed-changes.json
 ```
 
@@ -170,7 +170,7 @@ implementation.interface가 browser-static/browser-ui인 생성본은 승인 문
 
 각 case 앞에서 앱·Chromium 문맥을 새로 만든다. 앱의 파일·PID와 브라우저의 검사 계획·결과는 분리하고 네트워크 없음인 앱의 loopback만 공유한다. 브라우저는 비root·읽기 전용 루트·권한 제거·메모리1GiB·CPU1개·256 프로세스·임시 공간256MiB·공유 메모리256MiB 제한을 사용한다. 모델이 고른 JS·셸·CSS 선택자·외부 URL은 실행하지 않는다. 실행기 자체 오류는 보류한다.
 
-고정 Playwright1.56.0·Chromium 이미지는 `infra/browser/Dockerfile`과 잠금 파일을 사용한다. 최초 사용 시 필요한 이미지가 없으면 신뢰 작업자가 준비한다. 이미지 사전 준비는 `docker build -t dev-agent-browser:1.56.0 -f infra/browser/Dockerfile .`다. [공식 Docker 설명](https://playwright.dev/python/docs/docker)과 [역할·라벨 대상](https://playwright.dev/python/docs/locators)을 참고했다.
+고정 Playwright1.56.0·Chromium 이미지는 `config/browser/Dockerfile`과 잠금 파일을 사용한다. 최초 사용 시 필요한 이미지가 없으면 신뢰 작업자가 준비한다. 이미지 사전 준비는 `docker build -t dev-agent-browser:1.56.0 -f config/browser/Dockerfile .`다. [공식 Docker 설명](https://playwright.dev/python/docs/docker)과 [역할·라벨 대상](https://playwright.dev/python/docs/locators)을 참고했다.
 
 case당 최대40개, 전체300개 조작/관측·200개 시나리오·계획200KB다. 각 조작/기대 관측은3초, 첫 화면20초, 브라우저 실행 전체300초·외부 작업자 준비 포함420초 한도다. 관측에는 조작 순서·대상 수·위치·실제 값·시간 초과·콘솔/페이지 오류와 viewport PNG(최대200KB·SHA256)를 넣는다. 서버가 승인된 값과 관측을 비교하며 모델/클라이언트의 passed 필드는 받지 않는다. 화면 이미지는 관측과 함께 기록하며 이미지 하나만으로 통과 판정하지 않는다.
 
@@ -201,7 +201,7 @@ case당 최대40개, 전체300개 조작/관측·200개 시나리오·계획200K
 
 취소·종료 후 최신 생성본에서 새 검사를 예약할 수 있다. 같은 승인본의 기준·수정 횟수는 보존한다. HTTP로 통과 결과나 수정 횟수를 제출하는 API는 없다. 운영자 호스트 실행기가 최대 2MB의 실제 관측 결과를 DB CLI로 전달한다. 신뢰하는 운영자와 Docker 호스트 자체의 악의적인 결과 조작까지 방어하는 구조는 아니다.
 
-`bash scripts/tests/test-interview.sh`는 실제 PostgreSQL에서 승인·버전·증거·3회 한도와 중단을 검사하고, nginx를 거쳐 실제 격리 앱의 HTML 오류 응답을 검출·결함 저장·모형 수정·동일 검사 재실행·재생성 보존을 확인한다. 이 스크립트는 필수 CI `interview-runtime`에 포함되며 실제 DGX 모델 추론과 구분한다.
+`bash tests/runners/test-interview.sh`는 실제 PostgreSQL에서 승인·버전·증거·3회 한도와 중단을 검사하고, nginx를 거쳐 실제 격리 앱의 HTML 오류 응답을 검출·결함 저장·모형 수정·동일 검사 재실행·재생성 보존을 확인한다. 이 스크립트는 필수 CI `interview-runtime`에 포함되며 실제 DGX 모델 추론과 구분한다.
 
 ## 지원 한계
 
@@ -227,8 +227,8 @@ case당 최대40개, 전체300개 조작/관측·200개 시나리오·계획200K
 
 ```bash
 schema_probe=$(mktemp)
-docker compose -f infra/compose/compose.yaml exec -T -e PYTHONPATH=/app/src:/app/tests backend python - \
-  < backend/tests/probes/verification_schema_probe.py > "$schema_probe"
+docker compose -f config/compose/compose.yaml exec -T -e PYTHONPATH=/app/src:/app/tests backend python - \
+  < tests/backend/probes/verification_schema_probe.py > "$schema_probe"
 docker run --rm -i --pull never --network none --memory 2g --cpus 2 \
   --mount "type=bind,src=$PWD/tests/e2e/verification/verification_grammar_probe.py,dst=/probe.py,readonly" \
   --entrypoint python3 vllm/vllm-openai@sha256:2a7cde230b59f3ce6cab33dd245ba6bee41aa87b38c9fe84f966ff24016813ce \

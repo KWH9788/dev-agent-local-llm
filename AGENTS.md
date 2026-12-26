@@ -26,7 +26,7 @@ git diff --check
 git status --short
 ```
 
-최소 서비스 명령과 버전은 [운영 문서](docs/operations/foundation.md)를 따른다. 제품 검사는 Docker 환경에서 `bash scripts/tests/test-foundation.sh`로 실행한다.
+최소 서비스 명령과 버전은 [운영 문서](docs/operations/foundation.md)를 따른다. 제품 검사는 Docker 환경에서 `bash tests/runners/test-foundation.sh`로 실행한다.
 
 ## Docker 개발 환경
 
@@ -36,7 +36,7 @@ git status --short
 - 공통 설정은 공유하고 환경별 주소·포트·경로는 환경 변수 또는 Compose 추가 설정으로 분리한다. 특정 PC의 절대 경로를 공통 설정에 고정하지 않는다. 필요한 변수는 비밀값 없는 .env.example로 안내한다.
 - 런타임·이미지·의존성 버전을 기록하고 재현 가능하게 관리한다. 실제 확인한 Docker·Compose 버전과 실행·종료·로그·테스트 명령을 해당 영역 지침에 기록한다. 아직 없는 명령을 동작하는 것으로 안내하지 않는다.
 - 모델 서버는 보유 DGX의 실행 환경에서 별도로 구성하고 백엔드가 설정된 주소로 연결한다. CORE-005의 로컬 추론·역할별 모델 선택 조건을 유지하며, 개발 PC마다 모델 설치를 요구하지 않는다.
-- 이 방침은 저장소 개발 환경에 관한 것이다. 제품이 생성한 고객 앱의 실행 격리 요구사항은 별도로 구현·검증한다. 인프라 세부 지침은 [infra/AGENTS.md](infra/AGENTS.md)를 따른다.
+- 이 방침은 저장소 개발 환경에 관한 것이다. 제품이 생성한 고객 앱의 실행 격리 요구사항은 별도로 구현·검증한다. 인프라 세부 지침은 [config/AGENTS.md](config/AGENTS.md)를 따른다.
 
 ## 팀 Git 자동화
 
@@ -89,6 +89,6 @@ git status --short
 
 ## Context Map
 
-- **[API·에이전트·워크플로 구현](backend/AGENTS.md)** — 문서 인계와 실행 상태를 구현할 때.
-- **[인터뷰·승인·검증 화면](frontend/AGENTS.md)** — 상태와 검증 증거를 표시할 때.
-- **[모델 서빙·컨테이너·장비 구성](infra/AGENTS.md)** — 실행 환경과 격리를 구성할 때.
+- **[API·에이전트·워크플로 구현](src/backend/AGENTS.md)** — 문서 인계와 실행 상태를 구현할 때.
+- **[인터뷰·승인·검증 화면](src/frontend/AGENTS.md)** — 상태와 검증 증거를 표시할 때.
+- **[모델 서빙·컨테이너·장비 구성](config/AGENTS.md)** — 실행 환경과 격리를 구성할 때.

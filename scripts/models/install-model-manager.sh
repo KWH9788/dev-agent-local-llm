@@ -22,8 +22,8 @@ def quote(value):
 unit.write_text('\n'.join([
     '[Unit]', 'Description=Local development agent model preparation',
     '[Service]', 'Type=simple',
-    'Environment=' + quote('PYTHONPATH=' + str(root / 'backend/src')),
-    'ExecStart=/usr/bin/python3 -m dev_agent.models.model_manager --config ' + quote(config),
+    'Environment=' + quote('PYTHONPATH=' + str(root / 'src/backend')),
+    'ExecStart=/usr/bin/python3 -m dev_agent.platform.models.model_manager --config ' + quote(config),
     'Restart=on-failure', 'RestartSec=5', 'NoNewPrivileges=true', 'UMask=0077',
     '[Install]', 'WantedBy=default.target', ''
 ]))

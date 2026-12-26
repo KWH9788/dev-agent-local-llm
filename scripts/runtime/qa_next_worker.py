@@ -8,7 +8,7 @@ import sys
 import time
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "backend/src"))
+sys.path.insert(0, str(ROOT / "src/backend"))
 from qa_sandbox import sandbox
 
 
@@ -18,13 +18,13 @@ def command(operation, **data):
             "docker",
             "compose",
             "-f",
-            "infra/compose/compose.yaml",
+            "config/compose/compose.yaml",
             "exec",
             "-T",
             "backend",
             "python",
             "-m",
-            "dev_agent.qa_next.worker",
+            "dev_agent.engines.qa.next.worker",
             operation,
         ],
         cwd=ROOT,

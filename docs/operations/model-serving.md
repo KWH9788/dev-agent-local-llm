@@ -6,7 +6,7 @@ CORE-005를 위한 두 DGX의 모델 서버 구성이다. 2026-10-15 두 노드 
 ## 고정 구성
 
 - 모델: `Qwen/Qwen3.6-35B-A3B`, BF16 원본, 리비전 `995ad96eacd98c81ed38be0c5b274b04031597b0`.
-- 이미지: vLLM 0.28.0 ARM64, digest는 `infra/compose/model.yaml`에 고정한다.
+- 이미지: vLLM 0.28.0 ARM64, digest는 `config/compose/model.yaml`에 고정한다.
 - 컨테이너 실측: PyTorch 2.13.0+cu130, CUDA 13.0.
 - 두 노드 tensor parallel 2, multiprocessing, 동시 요청 1개, 문맥 131072 토큰.
 - 텍스트 전용으로 비전 인코더를 로드하지 않는다. 양자화 모델을 사용하지 않는다.
@@ -20,7 +20,7 @@ CORE-005를 위한 두 DGX의 모델 서버 구성이다. 2026-10-15 두 노드 
 ## 준비
 
 양쪽 장비의 SSH, Docker 그룹 권한, GPU CDI 등록을 먼저 확인한다.
-`infra/compose/model.env.example`을 Git 밖의 환경 파일로 복사해 장비별 값을 설정한다.
+`config/compose/model.env.example`을 Git 밖의 환경 파일로 복사해 장비별 값을 설정한다.
 head는 rank 0과 `--api-server-count=1`, worker는 rank 1과 `--headless`를 사용한다.
 주소와 인터페이스는 실제 장비 설정을 사용하며 예제 값을 그대로 신뢰하지 않는다.
 
@@ -37,7 +37,7 @@ head는 rank 0과 `--api-server-count=1`, worker는 rank 1과 `--headless`를 �
 NCCL all-reduce의 결과가 양쪽에서 3이어야 한다. 포트 29501은 이 검사 전용이다.
 실제 서버의 master 포트는 29500, API 포트는 8000이다.
 
-`scripts/tests/test-model-server.py <base_url>`은 컨테이너에서 실행한다.
+`tests/runners/test-model-server.py <base_url>`은 컨테이너에서 실행한다.
 health, 지정 모델 목록, 실제 생성 응답 READY, 토큰 사용량, 미등록 모델의 404를 확인한다.
 고객 요구사항이나 고객 코드를 시험 입력으로 사용하지 않는다.
 이 검사는 인터뷰 품질, 1분 응답 목표, 외부 AI 차단 정책 전체를 증명하지 않는다.

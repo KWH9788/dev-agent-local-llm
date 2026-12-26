@@ -32,7 +32,7 @@ def main():
         signal.signal(signal.SIGTERM, stop)
         signal.signal(signal.SIGINT, stop)
         try:
-            app = subprocess.Popen(['docker', 'compose', '-f', 'infra/compose/compose.yaml',
+            app = subprocess.Popen(['docker', 'compose', '-f', 'config/compose/compose.yaml',
                                     'up', '-d', '--build', '--wait', '--wait-timeout', '180'],
                                    start_new_session=True)
             children.append(app)

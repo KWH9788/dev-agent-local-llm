@@ -14,7 +14,7 @@ browser_image=dev-agent-browser:1.56.0
 restricted=(--read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 64
   --memory 256m --memory-swap 256m --cpus 1 --user "$(id -u):$(id -g)" --tmpfs /tmp:rw,nosuid,nodev,noexec,size=32m)
 extract=(docker run --rm -i --network none "${restricted[@]}"
-  -v "$script_dir/extract-generated.py:/extract.py:ro" -v "$script_dir/../../backend/src/dev_agent/shared/artifacts.py:/artifacts.py:ro"
+  -v "$script_dir/extract-generated.py:/extract.py:ro" -v "$script_dir/../../src/backend/dev_agent/platform/shared/artifacts.py:/artifacts.py:ro"
   -v "$output:/output" --entrypoint python "$python_image" /extract.py)
 runtime=$("${extract[@]}" --prepare-application < "$source_file")
 case "$runtime" in
@@ -22,7 +22,7 @@ case "$runtime" in
   node-22-stdlib) image='node:22-bookworm-slim@sha256:c3de60bf2f9dd0ac6370e6117950ff62d6e339527e7472301c9c78a017978392'; executable=node; name=app.mjs ;;
   *) exit 2 ;;
 esac
-docker image inspect "$browser_image" >/dev/null 2>&1 || docker build -t "$browser_image" -f "$script_dir/../../infra/browser/Dockerfile" "$script_dir/../.." >&2
+docker image inspect "$browser_image" >/dev/null 2>&1 || docker build -t "$browser_image" -f "$script_dir/../../config/browser/Dockerfile" "$script_dir/../.." >&2
 app=;probe=
 cleanup() {
   [[ -z "$probe" ]] || docker rm -f "$probe" >/dev/null 2>&1 || true

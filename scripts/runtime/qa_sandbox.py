@@ -9,7 +9,7 @@ import tempfile
 import threading
 import uuid
 
-from dev_agent.shared.artifacts import RUNTIMES, application_files
+from dev_agent.platform.shared.artifacts import RUNTIMES, application_files
 
 
 _READY = """import socket,time
@@ -115,7 +115,7 @@ def sandbox(files: dict[str, str], engine: str, *, infer=None):
         cmd = ["exec", "-i", worker, "python", "-u", "-m"]
         if browser:
             process = subprocess.Popen(
-                ["docker", *cmd, "dev_agent.qa_next.browser"], stdin=subprocess.PIPE,
+                ["docker", *cmd, "dev_agent.engines.qa.next.browser"], stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             )
             stack.callback(_close, process)
@@ -125,7 +125,7 @@ def sandbox(files: dict[str, str], engine: str, *, infer=None):
                 raise ValueError("Engine mismatch")
             if browser:
                 return _browser(process, step, infer)
-            response = _docker(*cmd, "dev_agent.qa_next.http_checks",
+            response = _docker(*cmd, "dev_agent.engines.qa.next.http_checks",
                                data=json.dumps(step, allow_nan=False).encode(), timeout=40)
             return _result(json.loads(response))
 

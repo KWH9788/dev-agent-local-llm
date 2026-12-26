@@ -42,9 +42,9 @@ def check(generation, root, backend):
     verify = """
 import json, sys
 from unittest.mock import patch
-from dev_agent.features.verification.webtestpilot import select_observed_button
+from dev_agent.engines.qa.verification.webtestpilot import select_observed_button
 snapshot, source = json.load(sys.stdin)
-with patch('dev_agent.features.generation.code_model.request_json', return_value={'element_id':1}):
+with patch('dev_agent.engines.development.generation.code_model.request_json', return_value={'element_id':1}):
     assert select_observed_button('오후반 신청', snapshot, source).context == '오후반'
     assert select_observed_button('신청', snapshot, source) is None
 """

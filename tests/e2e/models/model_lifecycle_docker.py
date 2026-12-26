@@ -33,9 +33,9 @@ if len(sys.argv) > 1 and sys.argv[1] == 'serve':
     ThreadingHTTPServer(('0.0.0.0',8000),Handler).serve_forever()
     raise SystemExit()
 
-from dev_agent.features.generation import code_model
-from dev_agent.models import model
-from dev_agent.models import model_manager
+from dev_agent.engines.development.generation import code_model
+from dev_agent.platform.models import model
+from dev_agent.platform.models import model_manager
 
 IMAGE = 'python:3.12-slim-bookworm@sha256:34386ef0cb081344d7ec1c103ba398e6e9f64e9ab3a1509accc92a4e24a07258'
 probe = str(Path(__file__).resolve())

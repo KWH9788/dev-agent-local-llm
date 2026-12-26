@@ -35,7 +35,7 @@ UI를 열 수 있다는 사실과 요구사항별 독립 UI 자동 검사 통과
 
 ## 검사
 
-`bash scripts/tests/test-interview.sh`에 실제 DB의 승인·버전 경계·ZIP 내용 검사와 Python/Node의 실제 격리 미리보기·HTTP·명시적 합성 확인·ZIP 연결 검사를 포함한다. 합성 검사용 승인은 실제 고객의 확인을 대신하지 않는다.
+`bash tests/runners/test-interview.sh`에 실제 DB의 승인·버전 경계·ZIP 내용 검사와 Python/Node의 실제 격리 미리보기·HTTP·명시적 합성 확인·ZIP 연결 검사를 포함한다. 합성 검사용 승인은 실제 고객의 확인을 대신하지 않는다.
 
 개발 브라우저 회귀는 고정 Playwright1.56.0 이미지·패키지로 실제 CSS·중첩 JS 모듈·클릭·상태·입력 오류·초기화·새로고침·종료·새 세션을 확인한다. 이미지와 패키지 버전 일치는 [공식 Docker 지침](https://playwright.dev/python/docs/docker)을 따른다. 이 개발 검사를 제품의 독립 UI 검사나 최종 평가 성공으로 확대하지 않는다.
 
@@ -62,8 +62,8 @@ DGX에서 `PREVIEW_DNS_ADDRESS`에 장비의 Tailscale IPv4를 지정하고 전�
 
 ```bash
 export PREVIEW_DNS_ADDRESS=$(tailscale ip -4)
-docker compose -p dev-agent-preview-dns -f infra/compose/preview-dns.yaml config --quiet
-docker compose -p dev-agent-preview-dns -f infra/compose/preview-dns.yaml up -d --build
+docker compose -p dev-agent-preview-dns -f config/compose/preview-dns.yaml config --quiet
+docker compose -p dev-agent-preview-dns -f config/compose/preview-dns.yaml up -d --build
 ```
 
 기존 `.test` 설정이 있는지 확인한 뒤, 관리자가 `test`에만 적용되는 제한 DNS로 DGX 주소를 한 번 등록한다. 일반 Tailscale 기기로 테스트 미리보기 두 세션을 차례로 열어 확인한다. 검증이 성공하면 규칙과 DNS 서비스를 유지하고, 세션 발급·종료·앱 재배포 시에는 같은 규칙을 사용한다. 실패해 되돌릴 때는 추가한 분할 DNS 규칙을 먼저 제거한 다음 전용 Compose 프로젝트를 종료한다. 운영 8080에 적용하는 절차는 별도다. [Tailscale 제한 DNS](https://tailscale.com/docs/reference/dns-in-tailscale#restricted-nameservers)

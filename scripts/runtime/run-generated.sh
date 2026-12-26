@@ -11,7 +11,7 @@ mkdir "$output"
 chmod 700 "$output"
 script_dir=$(cd "$(dirname "$0")" && pwd)
 python_image='python:3.12-slim-bookworm@sha256:34386ef0cb081344d7ec1c103ba398e6e9f64e9ab3a1509accc92a4e24a07258'
-artifact_module="$script_dir/../../backend/src/dev_agent/shared/artifacts.py"
+artifact_module="$script_dir/../../src/backend/dev_agent/platform/shared/artifacts.py"
 extract=(docker run --rm -i --network none --read-only --cap-drop ALL --security-opt no-new-privileges
   --pids-limit 32 --memory 128m --cpus 1 --user "$(id -u):$(id -g)"
   --mount "type=bind,src=$output,dst=/output"

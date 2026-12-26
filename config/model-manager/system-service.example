@@ -1,0 +1,18 @@
+[Unit]
+Description=Local development agent model preparation
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+[Service]
+Type=simple
+User=MODEL_OPERATOR
+Group=MODEL_OPERATOR_GROUP
+SupplementaryGroups=docker
+Environment=PYTHONPATH=/absolute/repository/src/backend
+ExecStart=/usr/bin/python3 -m dev_agent.platform.models.model_manager --config /absolute/private/model-manager.json
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+UMask=0077
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,13 @@
+services:
+  observer:
+    image: python:3.12-slim-bookworm@sha256:34386ef0cb081344d7ec1c103ba398e6e9f64e9ab3a1509accc92a4e24a07258
+    command: [python, /observe.py]
+    restart: "no"
+    volumes:
+      - ../../tests/runners/observe-foundation.py:/observe.py:ro
+      - ${EVIDENCE_DIRECTORY:?Set EVIDENCE_DIRECTORY}:/evidence
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

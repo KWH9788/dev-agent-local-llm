@@ -25,8 +25,8 @@ DB 장애 시 API·모델 결과는 표시하고 DB 집계는 null/—로 표시
 
 ## 검사와 배포
 
-`bash scripts/tests/test-foundation.sh`는 정상 집계와 실제 테스트 DB 중지 시 부분 장애 응답을 검사한다.
-`bash scripts/tests/test-interview.sh`는 모델 health/목록 모형 서버 검사와 기존 인터뷰 회귀를 함께 실행한다.
+`bash tests/runners/test-foundation.sh`는 정상 집계와 실제 테스트 DB 중지 시 부분 장애 응답을 검사한다.
+`bash tests/runners/test-interview.sh`는 모델 health/목록 모형 서버 검사와 기존 인터뷰 회귀를 함께 실행한다.
 두 검사 모두 Docker에서 실행하며 기존 CI 필수 검사와 최종 gate에 연결되어 있다.
 
 실제 서비스 배포는 [8080 운영 반영 절차](spark-github.md#8080-운영-반영과-완료-보고)를 따른다. 테스트 인스턴스와 운영 버전·DB를 구분하며 실제 사이트 확인까지 결과를 남긴다.
