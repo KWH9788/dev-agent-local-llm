@@ -43,10 +43,10 @@ UI는 `static/index.html`을 포함하며 `static/` 아래 HTML·CSS·JS 자산�
 
 ## 공개 API 공식 문서 인계
 
-세계은행 조회를 개발 미리보기에서 생성하려면 공식 문서 도구로 `workspace/official-docs/world-bank.json`을 준비한다. Compose가 이 디렉터리를 백엔드의 `/official-docs`에 읽기 전용으로 연결한다. 캐시 파일은 백엔드 계정이 읽을 수 있어야 한다. `.env`에 `WORLD_BANK_DOCS_CACHE=/official-docs/world-bank.json`을 설정해 개발 세션을 시작한다.
+세계은행 조회를 개발 미리보기에서 생성하려면 저장소 밖 `OFFICIAL_DOCS_DIR` 경로에 공식 문서 도구로 `world-bank.json`을 준비한다. Compose가 `.env`의 `OFFICIAL_DOCS_DIR`을 백엔드의 `/official-docs`에 읽기 전용으로 연결한다(미지정 시 빈 named volume `official_docs` 마운트). 캐시 파일은 백엔드 계정이 읽을 수 있어야 한다. `.env`에 `OFFICIAL_DOCS_DIR=<외부경로>`와 `WORLD_BANK_DOCS_CACHE=/official-docs/world-bank.json`을 설정해 개발 세션을 시작한다.
 
 ```sh
-PYTHONPATH=src/backend python3 -m dev_agent.engines.development.generation.official_docs --cache workspace/official-docs/world-bank.json refresh
+PYTHONPATH=src/backend python3 -m dev_agent.engines.development.generation.official_docs --cache "$OFFICIAL_DOCS_DIR/world-bank.json" refresh
 ```
 
 설정 시 생성기가 승인된 요구사항별로 같은 캐시를 검색한다. 모델 입력은 승인 문서 `document`, 출처와 수집 버전이 있는 `official_documents`, 일치 항목이 있는 경우 `public_data_transport`를 담는다. 생성 상세 조회의 `official_api_context`에는 모델에 보낸 참고 자료와 미리보기 규격이 저장된다. 명시적으로 지정한 캐시가 깨졌거나 읽을 수 없으면 `official_documents_unavailable`로 실패를 기록한다. 캐시 수집과 갱신은 공식 문서 도구로 실행한다. 생성 앱의 실제 호출은 [미리보기 설정](delivery.md#임시-미리보기)을 따른다.
@@ -80,7 +80,7 @@ bash scripts/runtime/execution/run-generated.sh /absolute/path/generation.json /
 서버가 시작한 백엔드와 같은 Compose 환경을 사용하는 Docker 호스트에서 운영자가 실행기를 시작한다.
 
 ```bash
-bash scripts/runtime/execution/execution-worker.sh "$PWD/workspace/execution"
+bash scripts/runtime/execution/execution-worker.sh "${DEV_AGENT_WORKSPACE_ROOT:-/tmp/dev-agent-workspace}/execution"
 ```
 
 한 예약만 처리하려면 화면에 표시된 실행 ID를 사용한다. 출력 경로는 새 경로여야 한다.

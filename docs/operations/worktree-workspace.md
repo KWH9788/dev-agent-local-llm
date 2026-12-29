@@ -12,7 +12,7 @@
 | 외부 런타임 영역 | `<작업공간>/runtime/` | `.env`, PR 임시 본문(`pr-bodies/`), 로그(`logs/`), 작업자 잠금·공식 문서 캐시(`workspace/`) | 비추적 |
 
 - 작업 공간 루트는 반드시 저장소 밖의 형제 디렉터리로 둔다. 저장소 안쪽이나 저장소를 감싸는 경로는 `scripts/init-worktree-workspace.ps1`과 `scripts/team-workflow.ps1 -Action Start -WorktreeRoot`가 거부한다.
-- 런타임 잠금 파일과 공식 문서 마운트를 저장소 밖으로 분리하려면 `.env`에 `DEV_AGENT_WORKSPACE_ROOT`와 `OFFICIAL_DOCS_DIR`를 지정한다. 미지정 시 기존 저장소 내부 `workspace/` 기본값으로 동작한다.
+- 런타임 잠금 파일과 공식 문서 마운트를 저장소 밖으로 분리하려면 `.env`에 `DEV_AGENT_WORKSPACE_ROOT`와 `OFFICIAL_DOCS_DIR`를 지정한다. 저장소 내부 `workspace/` 폴더는 Git에서 제거했으며, `OFFICIAL_DOCS_DIR` 미지정 시 Docker named volume(`official_docs`)이 마운트된다. `DEV_AGENT_WORKSPACE_ROOT` 미지정 시에만 개발 세션이 비추적 `workspace/` 폴백을 임시 생성한다.
 
 ## 2. 역할별 소유 경로(머지 충돌 방지 경계)
 

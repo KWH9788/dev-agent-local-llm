@@ -8,9 +8,7 @@ __pycache__/
 node_modules/
 dist/
 coverage/
-/workspace/**/*
-!/workspace/**/
-!/workspace/**/.gitkeep
+/workspace/
 *.gguf
 *.safetensors
 /tmp/

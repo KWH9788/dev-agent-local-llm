@@ -49,7 +49,7 @@ bash scripts/runtime/verification/run-ui-interface.sh "$SOURCE" "$NEW_DIR" --cli
 현재 승인본에 연결된 최신 생성 파일에서 `독립 검증·수정 예약`을 선택한다. 운영자는 같은 Compose 환경을 사용하는 Linux Docker 호스트에서 실행기를 시작한다.
 
 ```bash
-bash scripts/runtime/verification/verification-worker.sh "$PWD/workspace/verification"
+bash scripts/runtime/verification/verification-worker.sh "${DEV_AGENT_WORKSPACE_ROOT:-/tmp/dev-agent-workspace}/verification"
 ```
 
 한 단계만 처리하려면 새 출력 폴더와 검증 ID를 사용한다. 최초 검사, 수정, 재검사는 각각 별도 작업이며 연속 실행기는 다음 작업을 자동으로 가져간다.

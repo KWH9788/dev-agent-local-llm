@@ -1,6 +1,6 @@
 # 저장소 안내 지도
 
-최상위는 역할별로 분리(`src/`, `tests/`, `docs/`, `config/`, `assets/`, `scripts/`, `workspace/`)하고, `src/`와 `tests/` 내부는 **요구사항·개발·QA 3대 도메인 엔진 + 공통 플랫폼** 구조로 백엔드·프런트엔드·테스트를 1:1로 맞춘다.
+최상위는 역할별로 분리(`src/`, `tests/`, `docs/`, `config/`, `assets/`, `scripts/`)하고, `src/`와 `tests/` 내부는 **요구사항·개발·QA 3대 도메인 엔진 + 공통 플랫폼** 구조로 백엔드·프런트엔드·테스트를 1:1로 맞춘다.
 
 ## 도메인 엔진에서 코드 찾기
 
@@ -40,8 +40,8 @@
 - [에이전트 지침](../agent-guidelines/): 팀 공통 구현·검증 원칙. 각 영역의 `AGENTS.md`(`src/backend/AGENTS.md`, `src/frontend/AGENTS.md`, `config/AGENTS.md`)와 함께 적용한다.
 - `config/`: `compose/`(Docker Compose), `browser/`(고정 Playwright·Chromium 이미지), `qa/`(Hurl·WebTestPilot QA 이미지), `model-manager/`(호스트 모델 관리자 설정). `.env.example`은 루트의 비밀값 없는 설정 안내다.
 - `assets/`: 정적·평가 리소스 예약 위치.
-- `workspace/`: 실행 산출물·공식 문서 캐시·개발 세션 잠금 파일용 런타임 디렉터리. Git 무시 규칙과 증거/모델 입력 경계를 유지한다.
+- 런타임 산출물·공식 문서 캐시·개발 세션 잠금 파일은 저장소 밖 외부 작업 공간(`DEV_AGENT_WORKSPACE_ROOT`, `OFFICIAL_DOCS_DIR`)에 둔다. [워크트리 작업 공간 운영](../operations/worktree-workspace.md)
 
 ## 정리 기준
 
-이번 도메인 엔진 재설계에서 실제 파일이 없던 빈 예약 폴더(`configs/`, `data/`, `evals/`, `infra/{chroma,hosts,ollama,postgres}`)만 제거했다. 수동 진단 도구와 과거 구현 기록·증거는 보존하며 실행 데이터·모델 가중치·비밀값은 정리 대상으로 다루지 않는다.
+실제 파일이 없던 빈 예약 폴더(`configs/`, `data/`, `evals/`, `infra/{chroma,hosts,ollama,postgres}`, `workspace/`)를 제거했다. 수동 진단 도구와 과거 구현 기록·증거는 보존하며 실행 데이터·모델 가중치·비밀값은 정리 대상으로 다루지 않는다.
