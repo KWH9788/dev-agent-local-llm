@@ -5,7 +5,8 @@ start_dev_session() {
   local scratch=$1
   local log="$scratch/development.log"
   local pid_file="$scratch/session.pid"
-  bash scripts/runtime/session/start-development.sh > "$log" 2>&1 &
+  DEV_AGENT_WORKSPACE_ROOT="${DEV_AGENT_WORKSPACE_ROOT:-$scratch/workspace}" \
+    bash scripts/runtime/session/start-development.sh > "$log" 2>&1 &
   local pid=$!
   printf '%s\n' "$pid" > "$pid_file"
   for _ in $(seq 1 180); do

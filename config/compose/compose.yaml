@@ -56,7 +56,7 @@ services:
       MODEL_MANAGER_ALLOWED_IP: ${MODEL_MANAGER_ALLOWED_IP:-}
       MODEL_MANAGER_TOKEN: ${MODEL_MANAGER_TOKEN:-}
     volumes:
-      - ${OFFICIAL_DOCS_DIR:-../../workspace/official-docs}:/official-docs:ro
+      - ${OFFICIAL_DOCS_DIR:-official_docs}:/official-docs:ro
     depends_on:
       db:
         condition: service_healthy
@@ -90,3 +90,4 @@ services:
       retries: 3
 volumes:
   database:
+  official_docs:
