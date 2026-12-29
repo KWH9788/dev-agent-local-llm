@@ -12,7 +12,7 @@ backend=compose+['exec','-T','backend','python']
 image=subprocess.check_output(compose+['images','-q','backend'],text=True).strip()
 assert image
 fixture=json.loads(subprocess.check_output(backend+['tests/probes/browser_runtime_probe.py','python-3.12-stdlib','fixed']))
-script=Path('scripts/runtime/verification-bundle.py').resolve()
+script=Path('scripts/runtime/verification/verification-bundle.py').resolve()
 modules=Path('src/backend/dev_agent').resolve()
 with tempfile.TemporaryDirectory(prefix='bundle-contract-') as scratch:
     root=Path(scratch)

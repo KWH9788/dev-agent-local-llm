@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run in the authorized service clone, after the exact target has passed PR checks.
 set -euo pipefail
-[[ $# == 2 && $1 =~ ^[0-9a-f]{40}$ ]] || { echo 'Usage: bash scripts/runtime/deploy-service.sh MAIN_SHA NEW_PRIVATE_EVIDENCE_DIRECTORY' >&2; exit 2; }
+[[ $# == 2 && $1 =~ ^[0-9a-f]{40}$ ]] || { echo 'Usage: bash scripts/deploy/deploy-service.sh MAIN_SHA NEW_PRIVATE_EVIDENCE_DIRECTORY' >&2; exit 2; }
 cd "$(git rev-parse --show-toplevel)"
 [[ $(git branch --show-current) == main && -z $(git status --porcelain) ]] || { echo 'Deployment requires a clean main clone'; exit 2; }
 target=$1

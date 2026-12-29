@@ -8,7 +8,7 @@ import time
 
 
 def main():
-    root = Path(__file__).resolve().parents[2]
+    root = Path(__file__).resolve().parents[3]
     os.chdir(root)
     os.umask(0o077)
     # Compose files live below the checkout; all child workers need the root settings.
@@ -45,7 +45,7 @@ def main():
                 return app.returncode
             for name in ('execution', 'verification', 'preview'):
                 children.append(subprocess.Popen(
-                    ['bash', f'scripts/runtime/{name}-worker.sh', str(workspace / name)],
+                    ['bash', f'scripts/runtime/{name}/{name}-worker.sh', str(workspace / name)],
                     start_new_session=True))
             print('Development session ready: app, execution and verification workers started. '
                   'Keep this session running while using the web app. Ctrl+C stops workers; data is preserved.',

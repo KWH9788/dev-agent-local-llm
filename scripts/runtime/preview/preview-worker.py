@@ -15,10 +15,10 @@ import time
 from uuid import UUID, uuid4
 from world_bank_preview import PATH as WORLD_BANK_PATH
 
-ROOT=Path(__file__).resolve().parents[2]
+ROOT=Path(__file__).resolve().parents[3]
 PYTHON='python:3.12-slim-bookworm@sha256:34386ef0cb081344d7ec1c103ba398e6e9f64e9ab3a1509accc92a4e24a07258'
 NODE='node:22-bookworm-slim@sha256:c3de60bf2f9dd0ac6370e6117950ff62d6e339527e7472301c9c78a017978392'
-COMMAND=['bash',str(ROOT/'scripts/runtime/backend-command.sh'),'delivery']
+COMMAND=['bash',str(ROOT/'scripts/runtime/shared/backend-command.sh'),'delivery']
 stop=threading.Event()
 
 
@@ -101,7 +101,7 @@ def serve(identifier, output, bind, port, world_bank_generation=None, frame_ance
         (output/'generation.json').write_text(json.dumps(artifact,default=str))
         # The extractor checks every filename and SHA256 without running customer code.
         runtime=run(['docker','run','--rm','-i','--network','none',*restricted,
-            '-v',f'{ROOT}/scripts/runtime/extract-generated.py:/extract.py:ro',
+            '-v',f'{ROOT}/scripts/runtime/shared/extract-generated.py:/extract.py:ro',
             '-v',f'{ROOT}/src/backend/dev_agent/platform/shared/artifacts.py:/artifacts.py:ro',
             '-v',f'{output}:/output','--entrypoint','python',PYTHON,'/extract.py','--prepare-application'],artifact).strip()
         image,executable,name=(PYTHON,'python','app.py') if runtime=='python-3.12-stdlib' else (NODE,'node','app.mjs')
@@ -110,7 +110,7 @@ def serve(identifier, output, bind, port, world_bank_generation=None, frame_ance
                  '-v',f'{output}/application:/app:ro','--workdir','/app','--entrypoint',executable,image,name]).strip()
         run(['docker','start',app])
         observer=run(['docker','run','-d','--network',f'container:{app}',*restricted,
-                      '-v',f'{ROOT}/scripts/runtime/preview-request.py:/request.py:ro',
+                      '-v',f'{ROOT}/scripts/runtime/preview/preview-request.py:/request.py:ro',
                       '--entrypoint','python',PYTHON,'-c','import time; time.sleep(1900)']).strip()
 
         def request(method,path,body=b'',headers=None):
@@ -166,7 +166,7 @@ def serve(identifier, output, bind, port, world_bank_generation=None, frame_ance
                             return
                         try:
                             status, payload=json.loads(run(
-                                [sys.executable, str(ROOT/'scripts/runtime/world_bank_preview.py')], query, timeout=8))
+                                [sys.executable, str(ROOT/'scripts/runtime/preview/world_bank_preview.py')], query, timeout=8))
                         except subprocess.TimeoutExpired:
                             status, payload=504, {'error':'upstream_timeout'}
                         value={'status':status,'content_type':'application/json'}

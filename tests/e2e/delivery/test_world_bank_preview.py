@@ -18,7 +18,7 @@ from uuid import uuid4
 
 from playwright.sync_api import expect, sync_playwright
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts/runtime"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts/runtime/preview"))
 gateway = importlib.import_module("preview-worker")
 adapter = importlib.import_module("world_bank_preview")
 

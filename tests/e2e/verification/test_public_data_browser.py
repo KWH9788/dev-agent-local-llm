@@ -11,7 +11,7 @@ from threading import Thread
 import unittest
 
 
-RUNTIME = Path(__file__).resolve().parents[3] / 'scripts/runtime'
+RUNTIME = Path(__file__).resolve().parents[3] / 'scripts/runtime/verification'
 PATH = '/public/tides'
 APP = """<!doctype html>
 <label>Port <input value="east"></label><button>Read</button><p></p>

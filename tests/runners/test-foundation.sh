@@ -4,8 +4,8 @@ source "$(dirname "$0")/lib/common.sh"
 cd_repo_root
 
 # Only a dedicated test project may be stopped or have its test volume removed.
-bash -n scripts/runtime/deploy-service.sh
-if bash scripts/runtime/deploy-service.sh invalid /tmp/must-not-create-deployment; then
+bash -n scripts/deploy/deploy-service.sh
+if bash scripts/deploy/deploy-service.sh invalid /tmp/must-not-create-deployment; then
   echo 'Invalid deployment revision must be rejected'; exit 1
 fi
 

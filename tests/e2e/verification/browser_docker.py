@@ -112,7 +112,7 @@ for index,(runtime,variant,expected_failures) in enumerate(cases):
     source=root/f'{index}-manifest.json';source.write_text(json.dumps(manifest))
     if variant in ('fixed','empty-collection','scoped-removed'):
         generation=root/f'{index}-generation.json';generation.write_text(json.dumps(manifest['generation']))
-        inventory=subprocess.run(['bash','scripts/runtime/run-ui-interface.sh',str(generation),str(root/f'{index}-interface')],
+        inventory=subprocess.run(['bash','scripts/runtime/verification/run-ui-interface.sh',str(generation),str(root/f'{index}-interface')],
             capture_output=True,timeout=180)
         assert inventory.returncode==0,inventory.stderr.decode()[-4000:]
         snapshot=json.loads(inventory.stdout)
@@ -138,7 +138,7 @@ for index,(runtime,variant,expected_failures) in enumerate(cases):
         save_baseline()
     with resources(baseline.get(variant)):
         started = monotonic()
-        completed=subprocess.run(['bash','scripts/runtime/run-verification.sh',str(source),str(output)],capture_output=True,timeout=420)
+        completed=subprocess.run(['bash','scripts/runtime/verification/run-verification.sh',str(source),str(output)],capture_output=True,timeout=420)
         (root/f'{index}-stderr.log').write_bytes(completed.stderr)
         assert completed.returncode==0,completed.stderr.decode()[-4000:]
         evidence=json.loads(completed.stdout)
