@@ -27,7 +27,7 @@ def check(generation, root, backend):
     source.write_text(json.dumps(generation))
     directory = Path(root) / "button-interface"
     inventory = json.loads(subprocess.check_output(
-        ["bash", "scripts/runtime/run-ui-interface.sh", str(source), str(directory)],
+        ["bash", "scripts/runtime/verification/run-ui-interface.sh", str(source), str(directory)],
         timeout=180))
     assert "buttons" not in inventory and "오후반" not in json.dumps(inventory, ensure_ascii=False)
     assert "buttons" not in json.loads((directory / "observed.json").read_text())

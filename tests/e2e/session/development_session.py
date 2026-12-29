@@ -7,12 +7,13 @@ import subprocess
 import tempfile
 import time
 
-source = Path(__file__).resolve().parents[3] / 'scripts/runtime/development-session.py'
+source = Path(__file__).resolve().parents[3] / 'scripts/runtime/session/development-session.py'
 with tempfile.TemporaryDirectory() as scratch:
     root = Path(scratch)
     scripts = root / 'scripts/runtime'
-    scripts.mkdir(parents=True)
-    shutil.copyfile(source, scripts / source.name)
+    session_dir = scripts / 'session'
+    session_dir.mkdir(parents=True)
+    shutil.copyfile(source, session_dir / source.name)
     (root / '.env').write_text('POSTGRES_PASSWORD=synthetic-only\n')
     binary = root / 'bin'
     binary.mkdir()
@@ -20,12 +21,14 @@ with tempfile.TemporaryDirectory() as scratch:
     docker.write_text('#!/bin/sh\n[ "$COMPOSE_ENV_FILES" = "$TEST_ROOT/.env" ] || exit 9\necho "$@" >> "$TEST_ROOT/docker.log"\nexit "${DOCKER_EXIT:-0}"\n')
     docker.chmod(0o755)
     for name in ('execution', 'verification', 'preview'):
-        (scripts / f'{name}-worker.sh').write_text(
+        worker_dir = scripts / name
+        worker_dir.mkdir(parents=True, exist_ok=True)
+        (worker_dir / f'{name}-worker.sh').write_text(
             f'#!/bin/sh\necho $$ > "$TEST_ROOT/{name}.pid"\n'
             '[ "$COMPOSE_ENV_FILES" = "$TEST_ROOT/.env" ] || exit 9\n'
             'trap "exit 0" TERM INT\nwhile true; do sleep 0.1; done\n')
     env = {**os.environ, 'PATH': str(binary) + ':' + os.environ['PATH'], 'TEST_ROOT': str(root)}
-    command = ['python3', str(scripts / source.name)]
+    command = ['python3', str(session_dir / source.name)]
     def wait_until(check):
         limit = time.monotonic() + 15
         while not check():

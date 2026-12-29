@@ -1,20 +1,21 @@
 #!/usr/bin/env bash
 # Customer code and the HTTP observer have separate PID/mount namespaces and users.
 set -euo pipefail
-[[ $# == 2 && $(id -u) != 0 ]] || { echo 'Usage (non-root): bash scripts/runtime/run-verification.sh manifest.json NEW_DIRECTORY' >&2; exit 2; }
+[[ $# == 2 && $(id -u) != 0 ]] || { echo 'Usage (non-root): bash scripts/runtime/verification/run-verification.sh manifest.json NEW_DIRECTORY' >&2; exit 2; }
 umask 077
 manifest=$(realpath "$1")
 output=$(python3 -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).resolve())' "$2")
 [[ -f "$manifest" && ! -e "$output" ]] || exit 2
 mkdir "$output"
 script_dir=$(cd "$(dirname "$0")" && pwd)
-module_dir="$script_dir/../../src/backend/dev_agent"
+repo_root=$(cd "$script_dir/../../.." && pwd)
+module_dir="$repo_root/src/backend/dev_agent"
 python_image='python:3.12-slim-bookworm@sha256:34386ef0cb081344d7ec1c103ba398e6e9f64e9ab3a1509accc92a4e24a07258'
 restricted=(--read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 64
   --memory 256m --memory-swap 256m --cpus 1 --user "$(id -u):$(id -g)"
   --tmpfs /tmp:rw,nosuid,nodev,noexec,size=32m)
 # The bundle validator uses pydantic in the backend image; no customer files run there.
-backend_image=$(docker compose -f "$script_dir/../../config/compose/compose.yaml" images -q backend | head -n 1)
+backend_image=$(docker compose -f "$repo_root/config/compose/compose.yaml" images -q backend | head -n 1)
 [[ -n "$backend_image" ]] || { echo 'Build the backend Compose image first' >&2; exit 2; }
 bundle=(docker run --rm -i --network none "${restricted[@]}"
   --mount "type=bind,src=$script_dir/verification-bundle.py,dst=/bundle.py,readonly"
@@ -30,7 +31,7 @@ if [[ "$interface" == browser ]]; then
   probe_image=dev-agent-browser:1.56.0
   probe_source=probe-browser.py
   budget=300
-  docker image inspect "$probe_image" >/dev/null 2>&1 || docker build -t "$probe_image" -f "$script_dir/../../config/browser/Dockerfile" "$script_dir/../.." >&2
+  docker image inspect "$probe_image" >/dev/null 2>&1 || docker build -t "$probe_image" -f "$repo_root/config/browser/Dockerfile" "$repo_root" >&2
 fi
 case "$runtime" in
   python-3.12-stdlib) image=$python_image; executable=python; name=app.py ;;

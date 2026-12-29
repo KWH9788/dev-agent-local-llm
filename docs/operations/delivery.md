@@ -1,6 +1,6 @@
 # 생성 앱 직접 확인과 결과물
 
-Linux Docker 호스트에서 `bash scripts/runtime/start-development.sh`를 시작하면 실행·검증·임시 미리보기 작업자가 함께 동작한다. 별도 관리자나 서비스 등록은 필요하지 않다.
+Linux Docker 호스트에서 `bash scripts/runtime/session/start-development.sh`를 시작하면 실행·검증·임시 미리보기 작업자가 함께 동작한다. 별도 관리자나 서비스 등록은 필요하지 않다.
 
 ## 웹 사용 흐름
 

@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
-[[ $# == 2 && $1 =~ ^[0-9a-fA-F-]{36}$ ]] || { echo 'Usage: bash scripts/runtime/run-queued-verification.sh SESSION_UUID NEW_DIRECTORY' >&2; exit 2; }
-cd "$(dirname "$0")/../.."
+[[ $# == 2 && $1 =~ ^[0-9a-fA-F-]{36}$ ]] || { echo 'Usage: bash scripts/runtime/verification/run-queued-verification.sh SESSION_UUID NEW_DIRECTORY' >&2; exit 2; }
+cd "$(dirname "$0")/../../.."
 umask 077
 session=$1
 output=$(python3 -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).resolve())' "$2")
 [[ ! -e "$output" ]] || exit 2
 mkdir "$output"
-cli=(bash scripts/runtime/backend-command.sh verification)
+cli=(bash scripts/runtime/shared/backend-command.sh verification)
 # Model loading must not consume the claimed verification/repair lease or attempt.
 if ! timeout --kill-after=10s 630s "${cli[@]}" prepare-model "$session" > "$output/model-preparation.json"; then
   timeout 15s "${cli[@]}" hold-queued "$session"
@@ -38,7 +38,7 @@ else
   timeout 15s "${cli[@]}" interface-source "$session" "$token" > "$output/interface-source.json"
   interface=$(python3 -c 'import json,sys; print((json.load(sys.stdin).get("implementation") or {}).get("interface",""))' < "$output/interface-source.json")
   if [[ "$interface" == browser-ui || "$interface" == browser-static ]]; then
-    timeout --kill-after=10s 180s bash scripts/runtime/run-ui-interface.sh "$output/interface-source.json" "$output/interface" > "$output/interface.json"
+    timeout --kill-after=10s 180s bash scripts/runtime/verification/run-ui-interface.sh "$output/interface-source.json" "$output/interface" > "$output/interface.json"
     timeout --kill-after=10s 660s "${cli[@]}" prepare-ui "$session" "$token" < "$output/interface.json" > "$output/manifest.json"
   else
     timeout --kill-after=10s 660s "${cli[@]}" prepare "$session" "$token" > "$output/manifest.json"
@@ -49,7 +49,7 @@ else
   fi
   timeout 15s "${cli[@]}" execution-input "$session" "$token" > "$output/generation.json"
   set +e
-  timeout --kill-after=10s 240s bash scripts/runtime/run-generated.sh "$output/generation.json" "$output/execution" > "$output/execution.log" 2>&1
+  timeout --kill-after=10s 240s bash scripts/runtime/execution/run-generated.sh "$output/generation.json" "$output/execution" > "$output/execution.log" 2>&1
   execution_code=$?
   set -e
   # A broken build/startup cannot serve HTTP. Preserve that failure before trying an observer.
@@ -59,7 +59,7 @@ else
     observer_limit=420
   fi
   if [[ $execution_code == 0 || ( $execution_code == 1 && $execution_stage == tests ) ]]; then
-    if ! timeout --kill-after=10s "${observer_limit}s" bash scripts/runtime/run-verification.sh "$output/manifest.json" "$output/runner" > "$output/observations.json"; then
+    if ! timeout --kill-after=10s "${observer_limit}s" bash scripts/runtime/verification/run-verification.sh "$output/manifest.json" "$output/runner" > "$output/observations.json"; then
       rm -f "$output/observations.json"
       # A genuine build/test failure still needs repair if the observer could not run.
       [[ $execution_code != 0 ]] || exit 1

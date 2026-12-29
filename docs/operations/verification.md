@@ -25,7 +25,7 @@ PY
 지정 코드 모델에 연결된 Compose 백엔드가 실행 중일 때 저장소 루트에서 사용한다. `SOURCE`는 작업자가 내보낸 신뢰할 수 있는 `interface-source.json`, `NEW_DIR`는 아직 없는 디렉터리다. 예시는 REQ-001의 첫 시나리오 첫 단계를 지정한다. 번호는 1부터 시작한다.
 
 ```bash
-bash scripts/runtime/run-ui-interface.sh "$SOURCE" "$NEW_DIR" --click REQ-001:1:1
+bash scripts/runtime/verification/run-ui-interface.sh "$SOURCE" "$NEW_DIR" --click REQ-001:1:1
 ```
 
 초기 화면에서 버튼 하나를 클릭하는 문서 단계에만 사용한다. 앞 단계나 로그인 상태는 재현하지 않는다. 이 진단은 입력 파일을 기준으로 새 격리 앱을 실행한다. DB의 최신 승인이나 활성 작업 토큰을 확인하는 검증 작업자와 분리되어 있다. 기본 작업자는 기존 관측 모드를 유지한다.
@@ -43,19 +43,19 @@ bash scripts/runtime/run-ui-interface.sh "$SOURCE" "$NEW_DIR" --click REQ-001:1:
 
 ## 검증 작업자
 
-단일 사용자 기본 시작은 `bash scripts/runtime/start-development.sh`다. 앱과 실행·검증 작업자가 함께 동작하므로 웹에서 예약하면 자동 처리된다. 아래 개별 작업자 명령은 진단·개발용이다. 별도 관리자나 systemd/linger 설치는 필요하지 않다.
+단일 사용자 기본 시작은 `bash scripts/runtime/session/start-development.sh`다. 앱과 실행·검증 작업자가 함께 동작하므로 웹에서 예약하면 자동 처리된다. 아래 개별 작업자 명령은 진단·개발용이다. 별도 관리자나 systemd/linger 설치는 필요하지 않다.
 
 
 현재 승인본에 연결된 최신 생성 파일에서 `독립 검증·수정 예약`을 선택한다. 운영자는 같은 Compose 환경을 사용하는 Linux Docker 호스트에서 실행기를 시작한다.
 
 ```bash
-bash scripts/runtime/verification-worker.sh "$PWD/workspace/verification"
+bash scripts/runtime/verification/verification-worker.sh "$PWD/workspace/verification"
 ```
 
 한 단계만 처리하려면 새 출력 폴더와 검증 ID를 사용한다. 최초 검사, 수정, 재검사는 각각 별도 작업이며 연속 실행기는 다음 작업을 자동으로 가져간다.
 
 ```bash
-bash scripts/runtime/run-queued-verification.sh SESSION_UUID /absolute/path/new-verification-directory
+bash scripts/runtime/verification/run-queued-verification.sh SESSION_UUID /absolute/path/new-verification-directory
 ```
 
 ## 보류된 생성본에 운영자 수정 등록

@@ -1,6 +1,6 @@
 # 승인 문서 기반 코드 생성
 
-단일 사용자 기본 시작은 `bash scripts/runtime/start-development.sh`다. 앱과 실행·검증 작업자가 함께 동작하므로 웹에서 예약하면 자동 처리된다. 아래 개별 작업자 명령은 진단·개발용이다. 별도 관리자나 systemd/linger 설치는 필요하지 않다.
+단일 사용자 기본 시작은 `bash scripts/runtime/session/start-development.sh`다. 앱과 실행·검증 작업자가 함께 동작하므로 웹에서 예약하면 자동 처리된다. 아래 개별 작업자 명령은 진단·개발용이다. 별도 관리자나 systemd/linger 설치는 필요하지 않다.
 
 각 작업자는 백엔드 안에 전용 명령 프로세스를 시작해 Python 초기화를 공유한다. 제어는 일반 사용자 소유 0600 Unix socket으로만 전달하며 외부 포트나 Docker 권한을 추가하지 않는다. 세션 종료 시 전용 프로세스와 socket을 정리한다. 보류·종료 명령은 긴 작업과 독립적인 기존 CLI를 사용한다. 백엔드가 재시작돼 채널이 사라지면 개발 세션을 재시작한다. 개별 예약 실행 스크립트의 직접 호출은 기존 일회용 CLI를 사용한다.
 
@@ -56,7 +56,7 @@ PYTHONPATH=src/backend python3 -m dev_agent.engines.development.generation.offic
 Linux Docker 환경에서 Docker를 사용할 수 있는 비관리자 사용자로 아래 명령을 실행한다. 출력 폴더는 존재하지 않는 새 경로여야 한다.
 
 ```bash
-bash scripts/runtime/run-generated.sh /absolute/path/generation.json /absolute/path/new-result-directory
+bash scripts/runtime/execution/run-generated.sh /absolute/path/generation.json /absolute/path/new-result-directory
 ```
 
 고정 Python 이미지에서 파일·해시·런타임을 검증하고 선택한 고정 Python/Node 이미지에서 문법·import,
@@ -80,13 +80,13 @@ bash scripts/runtime/run-generated.sh /absolute/path/generation.json /absolute/p
 서버가 시작한 백엔드와 같은 Compose 환경을 사용하는 Docker 호스트에서 운영자가 실행기를 시작한다.
 
 ```bash
-bash scripts/runtime/execution-worker.sh "$PWD/workspace/execution"
+bash scripts/runtime/execution/execution-worker.sh "$PWD/workspace/execution"
 ```
 
 한 예약만 처리하려면 화면에 표시된 실행 ID를 사용한다. 출력 경로는 새 경로여야 한다.
 
 ```bash
-bash scripts/runtime/run-queued-generation.sh RUN_UUID /absolute/path/new-execution-directory
+bash scripts/runtime/execution/run-queued-generation.sh RUN_UUID /absolute/path/new-execution-directory
 ```
 
 실행기는 승인본을 다시 확인해 해당 예약을 한 번만 가져가고, 준비·빌드·기동·생성 테스트 단계와 로그를 DB에 기록한다.

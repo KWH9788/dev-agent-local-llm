@@ -39,7 +39,7 @@ case "$stage" in
       "$PYTHON_SLIM_IMAGE" python -B /checks/test_qa_baseline.py -v
     docker run --rm --init --network none --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
       --shm-size 256m --pids-limit 256 --memory 1g --cpus 1 -e HOME=/tmp \
-      -v "$PWD/scripts/runtime/button_action.py:/button_action.py:ro" \
+      -v "$PWD/scripts/runtime/verification/button_action.py:/button_action.py:ro" \
       -v "$PWD/tests/e2e/verification/live_button.py:/test.py:ro" "$BROWSER_IMAGE" /test.py
     baseline_dir=${BROWSER_TEST_EVIDENCE:-"$scratch/baseline"}
     BROWSER_TEST_EVIDENCE="$baseline_dir" QA_REPEAT_ONLY=0 python3 tests/e2e/verification/browser_docker.py
