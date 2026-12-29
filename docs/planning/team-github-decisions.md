@@ -13,3 +13,7 @@
 검증 기준: 격리된 Git 저장소에서 정상 생성·정리와 잘못된 정리 거부를 실행한다. 실제 PR의 필수 검사, 자동 병합, 원격 삭제와 로컬 정리를 확인한다. 서버 설정은 API 재조회로 검증한다.
 
 세부 선택: squash 병합, 최신 main 반영 필수, 관리자 우회 금지, GitHub Actions 앱으로 검사 제공자를 고정한다. 이 파일은 제품의 승인 절차를 대체하지 않는다.
+
+## 변경 이력
+
+- 2026-12-29: 사용자 승인으로 PR 필수 검사를 6개에서 3개(`policy-and-lint`, `runtime-checks`, `required-checks`)로 단순화하고, 매 PR마다 브랜치 보호 API를 재조회하던 `main-protection` job·`wait-protection-check.ps1` 대기와 구형 QA 반복 측정 기본 실행을 제거했다. `TEAM-001~005`의 PR 보호·최종 gate·squash 자동 병합·원격/로컬 정리 원칙은 유지한다.
