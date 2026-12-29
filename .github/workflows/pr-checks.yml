@@ -47,6 +47,8 @@ jobs:
         run: |
           docker buildx inspect dev-agent-ci-dgx --bootstrap
           printf '%s\n' 'BUILDX_BUILDER=dev-agent-ci-dgx' 'CI_SERVICE_CPUS=1.0' 'CI_SERVICE_MEMORY=1g' >> "$GITHUB_ENV"
+      - name: Check CI shell script syntax
+        run: bash -n tests/runners/*.sh tests/runners/lib/*.sh tests/runners/suites/*.sh
       - name: Build and verify services and database persistence
         env:
           COMPOSE_PROJECT_NAME: foundation-test-ci-${{ github.run_id }}-${{ github.run_attempt }}

@@ -24,7 +24,7 @@
 - `tests/frontend/`: 공통 함수와 화면 구성 요소 검사. `src/frontend/`에서 `npm test`(Docker 프런트엔드 빌드 포함)로 실행한다.
 - `tests/e2e/`: `session/` 개발 세션, `models/` 모델 준비·복구, `verification/` 브라우저 판별·기준선, `delivery/` 미리보기·납품 연결 검사.
 - `tests/runtime/`: 호스트 작업자·샌드박스·WebTestPilot 브라우저 계약 검사(`test_qa_sandbox.py`, `test_qa_next_worker.py`, `test_qa_browser.py`).
-- `tests/runners/`: `test-foundation.sh`, `test-interview.sh`, `test-code-runner.sh`, `test-model-lifecycle.sh`, `test-preview-dns.sh`와 서비스 관측 도구.
+- `tests/runners/`: `test-foundation.sh`, `test-interview.sh`(오케스트레이터), `test-code-runner.sh`, `test-model-lifecycle.sh`, `test-preview-dns.sh`와 공통 유틸(`lib/common.sh`, `lib/session.sh`), 도메인별 검사 스위트(`suites/host-session.sh`, `backend-unit.sh`, `qa-next.sh`, `core-api-and-execution.sh`, `verification-and-repair.sh`, `persistence-and-ui.sh`, `legacy-opt-in.sh`).
 - `scripts/runtime/`: 개발 세션 시작(`bash scripts/runtime/start-development.sh`), 실행/검증/미리보기 작업자, 생성 앱 제한 컨테이너 실행과 배포 도구.
 - `scripts/models/`: 모델 서비스 설치, 모델·캐시·클러스터 진단. 임의 모델 전환 전에 공용 DGX 사용 상태를 확인한다.
 - `scripts/*.ps1`: 팀 Git·PR·보호 설정·문서 검사·워크트리 작업 공간 초기화(`init-worktree-workspace.ps1`). 저장소 작업 지침에서 직접 호출하는 기존 진입 경로를 유지한다. [워크트리 작업 공간 운영](../operations/worktree-workspace.md)
