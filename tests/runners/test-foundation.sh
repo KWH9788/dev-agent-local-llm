@@ -10,7 +10,10 @@ export COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-foundation-test}"
 [[ "$COMPOSE_PROJECT_NAME" == foundation-test* ]] || { echo 'Use a foundation-test* project'; exit 1; }
 export POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-local-test-only}"
 export BIND_ADDRESS=127.0.0.1
-export HTTP_PORT="${HTTP_PORT:-18080}"
+free_port() {
+  python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()'
+}
+export HTTP_PORT="${HTTP_PORT:-$(free_port)}"
 # Deterministic CI: no connection to a real model or developer-provided endpoint.
 export APP_REVISION=0123456789abcdef0123456789abcdef01234567
 export DOCUMENT_MODEL_URL=
@@ -22,9 +25,6 @@ cleanup() {
 }
 trap cleanup EXIT
 "${compose[@]}" config --quiet
-docker run --rm --network none -v "$PWD/tests/e2e/verification:/checks:ro" \
-  python:3.12-slim-bookworm@sha256:34386ef0cb081344d7ec1c103ba398e6e9f64e9ab3a1509accc92a4e24a07258 \
-  python -B /checks/test_qa_baseline.py -v
 "${compose[@]}" up --build --wait --wait-timeout 180
 "${compose[@]}" exec -T backend python -m unittest discover -s tests -p test_health.py -v
 "${compose[@]}" exec -T backend python tests/probes/status_http_probe.py normal

@@ -49,16 +49,16 @@ git diff --cached
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/team-workflow.ps1 -Action Publish -Title "변경 목적" -BodyFile "$env:TEMP\task-pr.md"
 ```
 
-본문은 실제 문제·결과·관련 결정·검증·한계를 담은 UTF-8 파일로 먼저 작성한다. Publish는 미선택 파일이 남으면 중단한다. 명시적으로 stage한 변경을 검사하고 커밋하며, 기존 커밋만 있는 재실행도 지원한다. branch push 후 PR을 만들거나 갱신하고, 해당 커밋의 `main-protection` CI 성공을 확인한 뒤 squash 자동 병합을 요청한다. `--admin`으로 우회하지 않는다.
-
-협업자는 자신의 Write 계정으로 실행한다. 로컬에서는 관리자 권한이 필요한 보호 API 대신 체크 결과를 조회한다. `wait-protection-check.ps1`은 최대 10분 동안 5초 간격으로 기다리며 정확한 HEAD SHA, 검사 이름과 GitHub Actions 앱 ID 15368을 확인한다. 최신 결과가 실패·취소·건너뜀인 경우 중단하며, 누락·대기 상태가 시간 내 끝나지 않으면 CI를 확인하고 Publish를 다시 실행한다. 이전 커밋 또는 이전 실행의 성공을 재사용하지 않는다.
+본문은 실제 문제·결과·관련 결정·검증·한계를 담은 UTF-8 파일로 먼저 작성한다. Publish는 미선택 파일이 남으면 중단한다. 명시적으로 stage한 변경을 검사하고 커밋하며, 기존 커밋만 있는 재실행도 지원한다. branch push 후 PR을 만들거나 갱신하고 squash 자동 병합을 요청한다. `--admin`으로 우회하지 않는다.
 
 GitHub 설정:
 - PR을 통해서만 main에 반영, 관리자에도 보호 적용. 리뷰 승인 인원은 0명.
 - 최신 main 반영 필수. 강제 푸시 및 main 삭제 금지.
-- GitHub Actions의 `decision-structure`, `whitespace`, `foundation-runtime`, `interview-runtime`, `main-protection`, `required-checks` 필수.
+- GitHub Actions의 `policy-and-lint`, `runtime-checks`, `required-checks` 3개 필수.
 - 선행 검사 모두의 성공만 최종 `required-checks`에서 허용. 실패·취소·건너뜀·미실행은 병합 불가.
 - 자동 병합 허용, squash 방식 사용, 병합 후 원격 작업 브랜치 자동 삭제.
+
+구형 QA 전환 전 기준선(`RUN_LEGACY_BROWSER_BASELINE=1`, `QA_REPEAT=1`), 과도기 QA 시제품 이미지(`RUN_LEGACY_QA_PROTOTYPES=1`), 보류된 공개데이터 브라우저 검사(`RUN_PUBLIC_DATA_TESTS=1`)는 기본 PR CI에서 분리해 필요 시 수동으로 실행한다. `test-foundation.sh`와 `test-interview.sh`는 포트가 미지정이면 빈 루프백 포트를 자동 배정해 이전 중단 실행과의 포트 충돌을 방지한다.
 
 필수 워크플로에는 경로 필터를 두지 않는다. 기능 구현 시 해당 테스트 job을 만들고 최종 gate의 needs와 성공 조건, GitHub 필수 검사에 함께 추가한다. 테스트가 없는 기능은 문서 검사만으로 검증 완료 처리하지 않는다.
 
@@ -78,13 +78,7 @@ main이 앞선 경우 작업 브랜치에서 `git fetch origin main`, `git merge
 
 ## 보호 설정 관리
 
-`main-protection` CI는 전용 비공개 GitHub App의 `Administration: read` 설치 토큰으로 보호 API를 조회한다. App은 이 저장소에만 설치하며 필수 `Metadata: read` 외 다른 권한은 부여하지 않는다. 관리자 보호·최신 main 요구·PR 요구·강제 푸시 및 삭제 금지와 필수 검사 6개를 모두 확인한다. App 오류나 설정 누락도 실패로 처리하며 최종 required-checks에 연결한다.
-
-저장소 Actions 변수 `PROTECTION_APP_ID`와 비밀값 `PROTECTION_APP_PRIVATE_KEY`가 필요하다. 개인키는 Git·PR 본문·채팅·로그에 기록하지 않는다. 고정 커밋의 공식 `actions/create-github-app-token` v2가 현재 저장소에 한정된 읽기 토큰을 생성하고 작업 종료 시 폐기한다. App 키는 CI 비밀값으로 보관하고 협업자 PC에 배포하지 않는다. 저장소 워크플로를 변경할 수 있는 사람은 CI 비밀값을 사용하는 코드를 작성할 수 있으므로 이 App의 권한을 쓰기로 확장하지 않는다. 키 교체 시 새 키로 비밀값을 갱신하고 실서버 검사를 확인한 뒤 이전 키를 폐기한다.
-
-외부 fork PR에는 비밀값이 제공되지 않아 이 검사가 실패할 수 있다. 현재 팀은 같은 저장소의 작업 브랜치를 사용한다. 이를 해결하려고 `pull_request_target`에서 외부 PR 코드를 실행하거나 실패를 건너뛰지 않는다.
-
-이미 작업 중인 협업자는 자신의 변경을 보존하고 최신 `origin/main`을 작업 브랜치에 merge한 뒤 기존 Publish 절차를 사용한다. 병합된 PR #14의 작업자는 자신의 clone에서 해당 PR과 HEAD가 일치하는지 확인한 후 Complete를 실행하고 다음 작업을 시작한다.
+브랜치 보호는 GitHub 서버 설정으로 강제하며, 매 PR마다 전용 App으로 보호 API를 재조회하는 `main-protection` job과 로컬 `wait-protection-check.ps1` 대기는 2026-12-29 사용자 승인으로 제거했다. 보호 설정 변경 시 아래 명령으로 적용하고 실서버 API 재조회로 확인한다.
 
 설정 원본은 [.github/main-protection.json](../../.github/main-protection.json)이다. 관리자만 기존 설정을 확인하고 승인된 범위로 적용한다. 재적용은 기존 보호 설정을 대체하므로 새로운 필수 검사 등 현재 설정을 먼저 파일에 반영한다.
 

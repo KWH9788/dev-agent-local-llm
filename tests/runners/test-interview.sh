@@ -7,8 +7,15 @@ export POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-local-test-only}"
 # Keep legacy engine regression coverage independent of the default QA engine.
 export QA_NEXT_ACTIVE=0
 export BIND_ADDRESS=127.0.0.1
-export HTTP_PORT="${HTTP_PORT:-18082}"
-export PREVIEW_PORT="${PREVIEW_PORT:-18089}"
+free_port() {
+  python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()'
+}
+export HTTP_PORT="${HTTP_PORT:-$(free_port)}"
+if [[ -z "${PREVIEW_PORT:-}" ]]; then
+  PREVIEW_PORT=$(free_port)
+  while [[ "$PREVIEW_PORT" == "$HTTP_PORT" ]]; do PREVIEW_PORT=$(free_port); done
+  export PREVIEW_PORT
+fi
 export CODE_MODEL_URL=http://127.0.0.1:19092/v1
 export CODE_MODEL_ALLOWED_IP=127.0.0.1
 mode=offline
@@ -41,16 +48,18 @@ docker run --rm --read-only --network none --cap-drop ALL --security-opt no-new-
 docker run --rm -v "$PWD:/source:ro" python:3.12-slim-bookworm@sha256:34386ef0cb081344d7ec1c103ba398e6e9f64e9ab3a1509accc92a4e24a07258 python /source/tests/e2e/session/development_session.py
 "${compose[@]}" config --quiet
 phase build-start
-docker build -f config/qa/Hurl.Dockerfile -t "$COMPOSE_PROJECT_NAME-qa-hurl" .
-docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
-  --memory 256m --pids-limit 64 --tmpfs /tmp:rw,noexec,nosuid,size=16m \
-  -v "$PWD/tests/backend/unit/qa/test_qa_engines.py:/app/test_qa_engines.py:ro" \
-  "$COMPOSE_PROJECT_NAME-qa-hurl" python -m unittest -v test_qa_engines
-docker build -f config/qa/Browser.Dockerfile -t "$COMPOSE_PROJECT_NAME-qa-browser" config/qa
-docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
-  --memory 1g --pids-limit 256 --tmpfs /tmp:rw,nosuid,size=256m \
-  -v "$PWD/tests/runtime/test_qa_browser.py:/opt/pilot/test_browser.py:ro" \
-  "$COMPOSE_PROJECT_NAME-qa-browser" python test_browser.py
+if [[ "${RUN_LEGACY_QA_PROTOTYPES:-0}" == 1 ]]; then
+  docker build -f config/qa/Hurl.Dockerfile -t "$COMPOSE_PROJECT_NAME-qa-hurl" .
+  docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+    --memory 256m --pids-limit 64 --tmpfs /tmp:rw,noexec,nosuid,size=16m \
+    -v "$PWD/tests/backend/unit/qa/test_qa_engines.py:/app/test_qa_engines.py:ro" \
+    "$COMPOSE_PROJECT_NAME-qa-hurl" python -m unittest -v test_qa_engines
+  docker build -f config/qa/Browser.Dockerfile -t "$COMPOSE_PROJECT_NAME-qa-browser" config/qa
+  docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+    --memory 1g --pids-limit 256 --tmpfs /tmp:rw,nosuid,size=256m \
+    -v "$PWD/tests/runtime/test_qa_browser.py:/opt/pilot/test_browser.py:ro" \
+    "$COMPOSE_PROJECT_NAME-qa-browser" python test_browser.py
+fi
 "${compose[@]}" up -d --build --wait --wait-timeout 180
 phase backend-tests
 "${compose[@]}" exec -T backend python -m unittest -v \
@@ -113,14 +122,17 @@ for runtime in python-3.12-stdlib node-22-stdlib; do
 done
 "${compose[@]}" exec -T backend python tests/probes/execution_repair_http_probe.py http://frontend seed python-3.12-stdlib verify > "$scratch/repair-build.json"
 wait_probe "${compose[@]}" exec -T backend python tests/probes/execution_repair_http_probe.py http://frontend read python-3.12-stdlib < "$scratch/repair-build.json"
-phase preview-public-api
+phase browser-image
 docker build -t dev-agent-browser:1.56.0 -f config/browser/Dockerfile .
-docker run --rm --init --network none --user "$(id -u):$(id -g)" --cap-drop ALL \
-  --security-opt no-new-privileges --shm-size 256m -e HOME=/tmp -v "$PWD:/source:ro" \
-  dev-agent-browser:1.56.0 /source/tests/e2e/delivery/test_world_bank_preview.py
-docker run --rm --init --network none --user "$(id -u):$(id -g)" --cap-drop ALL \
-  --security-opt no-new-privileges --shm-size 256m -e HOME=/tmp -v "$PWD:/source:ro" \
-  dev-agent-browser:1.56.0 /source/tests/e2e/verification/test_public_data_browser.py
+if [[ "${RUN_PUBLIC_DATA_TESTS:-0}" == 1 ]]; then
+  phase preview-public-api
+  docker run --rm --init --network none --user "$(id -u):$(id -g)" --cap-drop ALL \
+    --security-opt no-new-privileges --shm-size 256m -e HOME=/tmp -v "$PWD:/source:ro" \
+    dev-agent-browser:1.56.0 /source/tests/e2e/delivery/test_world_bank_preview.py
+  docker run --rm --init --network none --user "$(id -u):$(id -g)" --cap-drop ALL \
+    --security-opt no-new-privileges --shm-size 256m -e HOME=/tmp -v "$PWD:/source:ro" \
+    dev-agent-browser:1.56.0 /source/tests/e2e/verification/test_public_data_browser.py
+fi
 phase browser-pipeline-preview
 "${compose[@]}" exec -T backend python tests/probes/browser_http_probe.py http://frontend seed-missing-script > "$scratch/browser-missing-script.json"
 wait_probe "${compose[@]}" exec -T backend python tests/probes/browser_http_probe.py http://frontend missing-script < "$scratch/browser-missing-script.json"
@@ -139,17 +151,23 @@ docker run --rm --init --user "$(id -u):$(id -g)" --network host --cap-drop ALL 
   --shm-size 256m --pids-limit 256 --memory 1g --cpus 1 -e HOME=/tmp -e "PRODUCT_URL=http://127.0.0.1:$HTTP_PORT" \
   -e "STORAGE_PROJECTS=$storage_projects" -v "$PWD/tests/e2e/delivery/browser_storage_preview.py:/probe.py:ro" \
   dev-agent-browser:1.56.0 /probe.py
-phase browser-discrimination
-docker run --rm --init --network none --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
-  --shm-size 256m --pids-limit 256 --memory 1g --cpus 1 -e HOME=/tmp \
-  -v "$PWD/scripts/runtime/button_action.py:/button_action.py:ro" \
-  -v "$PWD/tests/e2e/verification/live_button.py:/test.py:ro" dev-agent-browser:1.56.0 /test.py
+phase browser-bundle-contract
 python3 tests/e2e/verification/bundle_docker.py
-baseline_dir=${BROWSER_TEST_EVIDENCE:-"$scratch/baseline"}
-BROWSER_TEST_EVIDENCE="$baseline_dir" QA_REPEAT_ONLY=0 python3 tests/e2e/verification/browser_docker.py
-if [[ -z "${BROWSER_TEST_VARIANT:-}" && "${QA_REPEAT:-0}" == 1 ]]; then
-  BROWSER_TEST_EVIDENCE="$baseline_dir/repeat" QA_REPEAT_ONLY=1 python3 tests/e2e/verification/browser_docker.py
-  python3 tests/e2e/verification/qa_repeat.py "$baseline_dir/qa-baseline.json" "$baseline_dir/repeat/qa-baseline.json"
+if [[ "${RUN_LEGACY_BROWSER_BASELINE:-0}" == 1 ]]; then
+  phase browser-discrimination
+  docker run --rm --network none -v "$PWD/tests/e2e/verification:/checks:ro" \
+    python:3.12-slim-bookworm@sha256:34386ef0cb081344d7ec1c103ba398e6e9f64e9ab3a1509accc92a4e24a07258 \
+    python -B /checks/test_qa_baseline.py -v
+  docker run --rm --init --network none --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
+    --shm-size 256m --pids-limit 256 --memory 1g --cpus 1 -e HOME=/tmp \
+    -v "$PWD/scripts/runtime/button_action.py:/button_action.py:ro" \
+    -v "$PWD/tests/e2e/verification/live_button.py:/test.py:ro" dev-agent-browser:1.56.0 /test.py
+  baseline_dir=${BROWSER_TEST_EVIDENCE:-"$scratch/baseline"}
+  BROWSER_TEST_EVIDENCE="$baseline_dir" QA_REPEAT_ONLY=0 python3 tests/e2e/verification/browser_docker.py
+  if [[ -z "${BROWSER_TEST_VARIANT:-}" && "${QA_REPEAT:-0}" == 1 ]]; then
+    BROWSER_TEST_EVIDENCE="$baseline_dir/repeat" QA_REPEAT_ONLY=1 python3 tests/e2e/verification/browser_docker.py
+    python3 tests/e2e/verification/qa_repeat.py "$baseline_dir/qa-baseline.json" "$baseline_dir/repeat/qa-baseline.json"
+  fi
 fi
 phase delivery
 for runtime in python-3.12-stdlib node-22-stdlib; do

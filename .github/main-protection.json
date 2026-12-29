@@ -3,23 +3,11 @@
     "strict": true,
     "checks": [
       {
-        "context": "decision-structure",
+        "context": "policy-and-lint",
         "app_id": 15368
       },
       {
-        "context": "whitespace",
-        "app_id": 15368
-      },
-      {
-        "context": "foundation-runtime",
-        "app_id": 15368
-      },
-      {
-        "context": "interview-runtime",
-        "app_id": 15368
-      },
-      {
-        "context": "main-protection",
+        "context": "runtime-checks",
         "app_id": 15368
       },
       {
