@@ -11,6 +11,6 @@ FastAPI · PostgreSQL · LangGraph 기반 도메인 엔진(`engines/{requirement
 
 ## 검증 명령
 
-- 정적 가드레일: `python3 scripts/check-guardrails.py`
+- 정적 가드레일·린트: `python3 scripts/check-guardrails.py` · `ruff check src/backend tests/backend scripts`
 - 통합·단위(Docker): `bash tests/runners/test-foundation.sh` · `bash tests/runners/test-interview.sh` · `bash tests/runners/test-code-runner.sh`
 - 상세 운영: [runtime-and-testing.md](../../docs/operations/runtime-and-testing.md)

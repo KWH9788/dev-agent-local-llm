@@ -118,7 +118,7 @@ def serve(identifier, output, bind, port, world_bank_generation=None, frame_ance
                                   {'method':method,'path':path,'body':base64.b64encode(body).decode(),
                                    'headers':headers or {}},timeout=8))
 
-        for attempt in range(20):
+        for _attempt in range(20):
             if stop.is_set():
                 return
             cli('heartbeat',identifier,token)

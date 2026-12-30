@@ -11,5 +11,5 @@ React 19 · Vite 8 기반 [PURPOSE-001](../../docs/planning/project-purpose.md) 
 
 ## 검증 명령
 
-- 단위 테스트: `npm --prefix src/frontend test`
+- 정적 린트·단위 테스트: `npx --yes oxlint@1.100.0 -c .oxlintrc.json --deny-warnings src/frontend/src tests/frontend` · `npm --prefix src/frontend test`
 - 통합(Docker/nginx): `bash tests/runners/test-foundation.sh` · `bash tests/runners/test-interview.sh`

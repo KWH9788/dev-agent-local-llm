@@ -18,6 +18,8 @@
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-decisions.ps1
+ruff check src/backend tests/backend scripts
+npx --yes oxlint@1.100.0 -c .oxlintrc.json --deny-warnings src/frontend/src tests/frontend
 git diff --check
 ```
 

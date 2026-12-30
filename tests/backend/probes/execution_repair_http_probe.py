@@ -19,7 +19,7 @@ if action=='seed':
     from dev_agent.engines.requirements.conversation import service as interview
     from dev_agent.platform.models import model
     from dev_agent.engines.requirements.specification import service as requirements
-    from tests.fixtures.verification_fixture import content,FIXED_FILES,IMPLEMENTATION,NODE_FIXED,NODE_IMPLEMENTATION
+    from tests.fixtures.verification_fixture import FIXED_FILES,IMPLEMENTATION,NODE_FIXED,NODE_IMPLEMENTATION
     project=interview.create_project(interview.ProjectInput(request_id=uuid4(),title='Execution repair integration '+runtime))['id']
     with patch.object(model,'generate',return_value='확인'):interview.send_turn(project,interview.TurnInput(request_id=uuid4(),content='합성 실행 실패 수정 검사'))
     from tests.fixtures.verification_fixture import contract_content
