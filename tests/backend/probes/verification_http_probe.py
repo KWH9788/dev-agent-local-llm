@@ -18,7 +18,7 @@ if phase in ('serve','seed'):
     from dev_agent.engines.requirements.conversation import service as interview
     from dev_agent.platform.models import model
     from dev_agent.engines.requirements.specification import service as requirements
-    from tests.fixtures.verification_fixture import FILES, FIXED_FILES, IMPLEMENTATION, NODE_FILES, NODE_FIXED, NODE_IMPLEMENTATION, PLAN, content, contract_content
+    from tests.fixtures.verification_fixture import FILES, FIXED_FILES, IMPLEMENTATION, NODE_FILES, NODE_FIXED, NODE_IMPLEMENTATION, PLAN, contract_content
     from tests.fixtures.ui_fixture import attach
 
 

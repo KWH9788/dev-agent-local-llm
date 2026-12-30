@@ -26,6 +26,24 @@ jobs:
       - name: Verify decision invariants and mechanical guardrails
         shell: pwsh
         run: ./scripts/check-decisions.ps1
+      - name: Setup Ruff
+        uses: astral-sh/setup-ruff@v3
+        with:
+          version: "0.17.8"
+      - name: Verify Python lint (Ruff)
+        shell: pwsh
+        run: |
+          ruff check src/backend tests/backend scripts
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify frontend lint (Oxlint)
+        shell: pwsh
+        run: |
+          if (Get-Command npx -ErrorAction SilentlyContinue) {
+            npx --yes oxlint@1.100.0 -c .oxlintrc.json --deny-warnings src/frontend/src tests/frontend
+          } else {
+            docker run --rm -v "${PWD}:/work:ro" -w /work node:22-bookworm-slim@sha256:c3de60bf2f9dd0ac6370e6117950ff62d6e339527e7472301c9c78a017978392 npx --yes oxlint@1.100.0 -c .oxlintrc.json --deny-warnings src/frontend/src tests/frontend
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify team workflow behavior
         if: vars.CI_RUNNER_MODE != 'dgx'
         shell: powershell

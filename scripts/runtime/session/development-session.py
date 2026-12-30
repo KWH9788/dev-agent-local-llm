@@ -22,7 +22,7 @@ def main():
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            raise SystemExit('A development session is already running in this checkout.')
+            raise SystemExit('A development session is already running in this checkout.') from None
         children = []
         stopping = False
 

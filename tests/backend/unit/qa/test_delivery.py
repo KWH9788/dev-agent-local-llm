@@ -1,5 +1,4 @@
 """Final confirmation never substitutes for a current independent verification."""
-import copy
 import io
 import json
 import unittest
@@ -16,7 +15,6 @@ from dev_agent.engines.requirements.conversation import service as interview
 from dev_agent.engines.qa.verification import service as verification
 from dev_agent.main import connect
 import tests.unit.qa.test_verification as test_verification
-from tests.fixtures.verification_fixture import PLAN
 
 
 class DeliveryTests(unittest.TestCase):

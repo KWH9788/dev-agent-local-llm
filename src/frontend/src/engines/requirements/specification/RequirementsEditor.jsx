@@ -56,7 +56,7 @@ export default function RequirementsEditor({ projectId, document, baseLatestVers
           const text = checksText[`${ri}:${si}`];
           const checks = text === undefined ? scenario.http_checks : text.trim() ? JSON.parse(text) : null;
           if (text?.trim() && !Array.isArray(checks)) throw new Error('검사 목록은 JSON 배열이어야 합니다.');
-          const { http_checks, ...rest } = scenario;
+          const { http_checks: _httpChecks, ...rest } = scenario;
           return { ...rest, steps: cleanLines(scenario.steps), ...(checks ? { http_checks: checks } : {}) };
         }),
       })),

@@ -34,7 +34,7 @@ class FixedModels:
         self.roles = config["roles"]
         if set(self.roles) != set(MODELS):
             raise ValueError("Both fixed model roles are required")
-        for role, settings in self.roles.items():
+        for _role, settings in self.roles.items():
             address = urllib.parse.urlsplit(settings["url"])
             if (address.scheme != "http" or not private_address(address.hostname or "") or address.path != "/v1"
                     or not address.port or address.username or address.password or address.query or address.fragment):

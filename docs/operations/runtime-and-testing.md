@@ -41,6 +41,7 @@ docker compose -p dev-agent-preview-dns -f config/compose/preview-dns.yaml up -d
 | 검증 대상 | 명령 | 검증 내용 |
 | --- | --- | --- |
 | 정적 가드레일 · 결정 구조 | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-decisions.ps1` | CORE ID, Python 문법, 도메인 경계, CORE-005/Docker 격리, 문서 예산·링크 |
+| 백엔드 · 프런트엔드 정적 린트 | `ruff check src/backend tests/backend scripts` · `npx --yes oxlint@1.100.0 -c .oxlintrc.json --deny-warnings src/frontend/src tests/frontend` | Python(`ruff.toml`) 및 JS/JSX(`.oxlintrc.json`) 버그·미사용·React 핵심 규칙 차단 |
 | 프런트엔드 단위 테스트 | `npm --prefix src/frontend test` | 요청 ID, 임시 편집 격리, 승인 버튼 비활성화 등 Node 내장 러너 |
 | 최소 서비스 · DB 영속성 | `bash tests/runners/test-foundation.sh` | DB 연결·장애 503·복구·재생성 보존·프록시 (전용 `foundation-test*` 프로젝트) |
 | 전체 제품 흐름 · 독립 QA | `bash tests/runners/test-interview.sh` | 인터뷰·편집·승인·코드 생성·격리 실행·독립 QA·3회 수정 한도·미리보기·ZIP |

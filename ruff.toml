@@ -1,0 +1,11 @@
+target-version = "py312"
+extend-exclude = [
+  "src/backend/dev_agent/engines/qa/verification/webtestpilot",
+]
+
+[lint]
+select = ["F", "E9", "B", "E711", "E712", "E722"]
+ignore = ["B905"]
+
+[lint.per-file-ignores]
+"tests/**" = ["B023"]
