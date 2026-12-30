@@ -26,6 +26,12 @@ jobs:
       - name: Verify decision invariants and mechanical guardrails
         shell: pwsh
         run: ./scripts/check-decisions.ps1
+      - name: Verify verification and eval tooling unit tests
+        shell: pwsh
+        run: |
+          $py = if (Get-Command python3 -ErrorAction SilentlyContinue) { 'python3' } else { 'python' }
+          & $py -m unittest -v tests/backend/unit/platform/test_verify_and_collect.py tests/backend/unit/platform/test_eval_runner.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify Python lint (Ruff)
         shell: pwsh
         run: |
