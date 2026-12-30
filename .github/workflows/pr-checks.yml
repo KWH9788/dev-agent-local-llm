@@ -26,14 +26,21 @@ jobs:
       - name: Verify decision invariants and mechanical guardrails
         shell: pwsh
         run: ./scripts/check-decisions.ps1
-      - name: Setup Ruff
-        uses: astral-sh/setup-ruff@v3
-        with:
-          version: "0.17.8"
       - name: Verify Python lint (Ruff)
         shell: pwsh
         run: |
-          ruff check src/backend tests/backend scripts
+          $venv = Join-Path ([IO.Path]::GetTempPath()) 'dev-agent-ruff-0.17.8'
+          $binDir = if ($IsWindows) { 'Scripts' } else { 'bin' }
+          $ext = if ($IsWindows) { '.exe' } else { '' }
+          $ruffBin = Join-Path $venv "$binDir/ruff$ext"
+          if (-not (Test-Path $ruffBin)) {
+            $py = if (Get-Command python3 -ErrorAction SilentlyContinue) { 'python3' } else { 'python' }
+            & $py -m venv $venv
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & (Join-Path $venv "$binDir/pip$ext") install --quiet ruff==0.17.8
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          & $ruffBin check src/backend tests/backend scripts
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify frontend lint (Oxlint)
         shell: pwsh
