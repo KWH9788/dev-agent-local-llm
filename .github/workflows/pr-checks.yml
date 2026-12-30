@@ -23,7 +23,7 @@ jobs:
         run: |
           git diff --check "$env:BASE_SHA...$env:HEAD_SHA"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Verify decision documentation structure
+      - name: Verify decision invariants and mechanical guardrails
         shell: pwsh
         run: ./scripts/check-decisions.ps1
       - name: Verify team workflow behavior
@@ -47,6 +47,8 @@ jobs:
         run: |
           docker buildx inspect dev-agent-ci-dgx --bootstrap
           printf '%s\n' 'BUILDX_BUILDER=dev-agent-ci-dgx' 'CI_SERVICE_CPUS=1.0' 'CI_SERVICE_MEMORY=1g' >> "$GITHUB_ENV"
+      - name: Verify mechanical guardrails on Linux
+        run: python3 scripts/check-guardrails.py
       - name: Check shell script syntax
         run: bash -n tests/runners/*.sh tests/runners/lib/*.sh tests/runners/suites/*.sh scripts/deploy/*.sh scripts/models/*.sh scripts/runtime/*/*.sh
       - name: Build and verify services and database persistence
