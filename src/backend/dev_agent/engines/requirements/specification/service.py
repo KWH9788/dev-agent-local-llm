@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, Validation
 
 from dev_agent.engines.requirements.conversation import service as interview
 from dev_agent.platform.models import model
-from dev_agent.engines.qa.verification import verification_plan
+from dev_agent.platform.shared import http_contract
 from dev_agent.engines.requirements.specification.approval import stage
 
 router = APIRouter(prefix="/api/projects/{project_id}/requirements")
@@ -50,7 +50,7 @@ class Role(StrictModel):
 class HttpCheck(StrictModel):
     id: Text
     source: Text
-    request: verification_plan.Step
+    request: http_contract.Step
 
 
 class Scenario(StrictModel):
@@ -75,8 +75,8 @@ class Requirement(StrictModel):
             for check in checks:
                 if not any(check.source in source for source in sources):
                     raise ValueError("HTTP check source must quote the approved requirement or scenario")
-                verification_plan.materialize_body(check.request.body)
-                verification_plan.materialize_body(check.request.expected.body)
+                http_contract.materialize_body(check.request.body)
+                http_contract.materialize_body(check.request.expected.body)
         return self
 
 
@@ -260,7 +260,7 @@ def review_document(db, row):
             if any(scenario.get("http_checks") for requirement in content["requirements"] for scenario in requirement["scenarios"]):
                 try:
                     document = {"content": content}
-                    verification_plan.validate(verification_plan.approved_plan(document), document)
+                    http_contract.validate_http(http_contract.approved_plan(document), document)
                 except ValueError as error:
                     blockers.append("HTTP 세부 검사 목록을 확인하세요: " + str(error))
             text = json.dumps(content, ensure_ascii=False)

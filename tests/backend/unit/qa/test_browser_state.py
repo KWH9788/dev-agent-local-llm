@@ -9,7 +9,7 @@ from psycopg.types.json import Jsonb
 
 from dev_agent.engines.development.generation import code_model
 from dev_agent.engines.qa.delivery import service as delivery
-from dev_agent.engines.development.execution import execution_feedback
+from dev_agent.engines.qa.verification import execution_feedback
 from dev_agent.engines.development.generation import service as generation
 from dev_agent.engines.requirements.conversation import service as interview
 from dev_agent.platform.models import model

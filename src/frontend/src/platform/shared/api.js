@@ -1,3 +1,5 @@
+import { newRequestId } from './request-id.js';
+
 export function readSaved(key, fallback) {
   try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
 }
@@ -32,4 +34,12 @@ export function removeProjectEdits(projectId) {
 }
 export function elapsedSeconds({ created_at, finished_at }) {
   return Math.max(0, (Date.parse(finished_at) - Date.parse(created_at)) / 1000).toFixed(1);
+}
+export async function reserveGeneration(projectId, document) {
+  const key = `code-generation-${projectId}-${document.id}`;
+  const payload = readSaved(key, null) ?? { request_id: newRequestId(), document_id: document.id, version: document.version };
+  save(key, payload);
+  const generation = await api(`/api/projects/${projectId}/generations`, jsonRequest('POST', payload));
+  removeSaved(key);
+  return generation;
 }

@@ -5,9 +5,10 @@ from fastapi import HTTPException
 from psycopg.types.json import Jsonb
 
 from dev_agent.engines.development.execution import service as execution
-from dev_agent.engines.requirements.conversation import service as interview
 from dev_agent.engines.qa.delivery import preview_feedback
 from dev_agent.engines.qa.next.config import active
+from dev_agent.engines.requirements.conversation import service as interview
+from dev_agent.platform.shared import lifecycle
 
 ISSUE = 'execution'
 
@@ -52,6 +53,14 @@ def queue_failure(db, run):
         (uuid4(),source['id'],source['id'],'held' if exhausted else 'repair_queued',
          Jsonb(previous['plan']) if previous else None,previous['plan_sha256'] if previous else None,
          'repair_limit' if exhausted else None,'실행 실패 자동 수정 3회를 소진했습니다.' if exhausted else None))
+
+
+def on_execution_finished(db, run):
+    if run['exit_code'] == 1:
+        queue_failure(db, run)
+    elif run['exit_code'] == 0 and active():
+        from dev_agent.engines.qa.next.execution_repair import after_success
+        after_success(db, run)
 
 
 def begin(session_id, token):
@@ -108,3 +117,6 @@ def finish(session_id, token, data):
                 finished_at=CASE WHEN %s THEN now() ELSE NULL END WHERE id=%s""",
                 ('held' if exhausted else 'repair_queued','repair_limit' if exhausted else None,exhausted,exhausted,session_id))
         return {'status':'held' if exhausted else 'repair_queued'}
+
+
+lifecycle.register_execution_listener(on_execution_finished)

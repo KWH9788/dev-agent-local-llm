@@ -9,7 +9,7 @@ from fastapi import APIRouter, HTTPException
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field
 
-from dev_agent.platform.shared import artifacts
+from dev_agent.platform.shared import artifacts, lifecycle
 from dev_agent.engines.development.generation import code_model
 from dev_agent.engines.development.execution import service as execution
 from dev_agent.engines.development.generation import service as generation
@@ -645,10 +645,10 @@ def main():
                 if len(raw)>150_000:raise ValueError('Interface snapshot is too large')
                 result=prepare(session_id,token,json.loads(raw))
             elif action == 'execution-input':
-                from dev_agent.engines.development.execution import execution_feedback
+                from dev_agent.engines.qa.verification import execution_feedback
                 result = execution_feedback.begin(session_id, token)
             elif action == 'execution-result':
-                from dev_agent.engines.development.execution import execution_feedback
+                from dev_agent.engines.qa.verification import execution_feedback
                 raw = sys.stdin.buffer.read(3_000_001)
                 if len(raw)>3_000_000:
                     raise ValueError('Execution evidence is too large')
@@ -669,6 +669,10 @@ def main():
             hold(session_id, token, str(error))
             raise
     print(json.dumps(result, default=str, ensure_ascii=False))
+
+
+lifecycle.register_initializer(initialize)
+lifecycle.register_lock_recovery(recover)
 
 
 if __name__ == "__main__":
