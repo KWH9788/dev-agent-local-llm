@@ -3,6 +3,9 @@ import { createRoot } from 'react-dom/client';
 import { newRequestId } from './platform/shared/request-id.js';
 import Dashboard from './platform/dashboard/Dashboard.jsx';
 import QaConsole from './engines/qa/next/QaConsole.jsx';
+import QaGate from './engines/qa/next/QaGate.jsx';
+import Delivery from './engines/qa/delivery/Delivery.jsx';
+import CodeGeneration from './engines/development/generation/CodeGeneration.jsx';
 import Requirements from './engines/requirements/specification/Requirements.jsx';
 import Markdown from './platform/shared/Markdown.jsx';
 import { api, jsonRequest, readSaved, save, removeSaved } from './platform/shared/api.js';
@@ -207,7 +210,14 @@ function Chat({ projectId, onBack }) {
     <Requirements projectId={projectId} stage={stage} correction={correction} setCorrection={setCorrection}
       disabled={!loaded || sending || !!pending} onBusy={setDocumentBusy} onFollowUp={openFollowUp} answering={!!followUp}
       onNavigate={navigate} onAvailability={setAvailableStage}
-      latestSequence={history?.turns.filter(turn => turn.status === 'completed').at(-1)?.sequence}>
+      latestSequence={history?.turns.filter(turn => turn.status === 'completed').at(-1)?.sequence}
+      renderImplementation={({ document, available, disabled: implementationDisabled, previewGeneration, onPreview }) => (
+        <CodeGeneration key={document.id} projectId={projectId} document={document}
+          available={available} disabled={implementationDisabled}
+          stage={stage} previewGeneration={previewGeneration} onNavigate={navigate} onPreview={onPreview}
+          renderQaGate={({ key, ...props }) => <QaGate key={key} {...props} />}
+          renderDelivery={({ key, ...props }) => <Delivery key={key} {...props} />} />
+      )}>
       {!analysis && !correction && <>
         {followUp && <section>
           <small>검토 중인 버전 {followUp.version}</small>

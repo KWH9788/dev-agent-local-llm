@@ -159,15 +159,15 @@ def check_backend_isolation_and_boundaries(
                     dst_area = backend_area(target)
                     if dst_area == src_area:
                         continue
-                    if src_area == "platform" and (dst_area.startswith("engines.") or dst_area == "main"):
+                    if src_area == "platform" and (dst_area.startswith("engines.") or dst_area in {"main", "wiring"}):
                         failures.append(
                             f"[boundary] src/backend/dev_agent/{rel}:{node.lineno}: "
                             f"platform must never import {dst_area} ('{target}'). Move shared types into platform/shared."
                         )
-                    elif src_area.startswith("engines.") and dst_area == "main":
+                    elif src_area.startswith("engines.") and dst_area in {"main", "wiring"}:
                         failures.append(
                             f"[boundary] src/backend/dev_agent/{rel}:{node.lineno}: "
-                            "engine module must never import dev_agent.main."
+                            f"engine module must never import dev_agent.{dst_area}."
                         )
                     elif (src_area, dst_area) in BACKWARD_ENGINE_PAIRS:
                         edge = f"{rel} -> {target}"

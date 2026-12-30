@@ -20,6 +20,7 @@ from dev_agent.engines.qa.delivery import preview_feedback
 from dev_agent.engines.qa.verification import service as verification
 from dev_agent.engines.qa.verification import verification_plan
 from dev_agent.engines.qa.next.config import active
+from dev_agent.platform.shared import lifecycle
 
 router = APIRouter(prefix='/api/projects/{project_id}/generations/{generation_id}/delivery')
 
@@ -397,6 +398,9 @@ def main():
         result=worker(sys.argv[1],UUID(sys.argv[2]) if len(sys.argv)>2 else None,
                       UUID(sys.argv[3]) if len(sys.argv)>3 else None,json.load(sys.stdin))
     print(json.dumps(result,default=str,ensure_ascii=False))
+
+
+lifecycle.register_initializer(initialize)
 
 
 if __name__=='__main__':main()

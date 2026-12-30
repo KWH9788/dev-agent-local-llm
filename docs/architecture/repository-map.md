@@ -22,8 +22,8 @@ main.py / main.jsx
   └──────────────────────────▶ platform/* (engines·main import 절대 금지)
 ```
 
-- `platform/*`는 `engines/*`와 `main`을 절대 import할 수 없다.
-- 신규 역방향 엔진 import(`requirements → development|qa`, `development → qa`)는 CI에서 즉시 차단된다. 기존 부채 목록은 [architecture-ratchet.json](../../config/architecture-ratchet.json)에서 줄이는 방향으로만 관리한다.
+- `platform/*`는 `engines/*`·`main`·`wiring`을 절대 import할 수 없다.
+- 역방향 엔진 import(`requirements → development|qa`, `development → qa`)는 0건으로 유지되며 CI([architecture-ratchet.json](../../config/architecture-ratchet.json))에서 즉시 차단된다.
 - `src/backend/dev_agent/`는 클라우드 AI SDK(`CORE-005`), `tests/*`, 그리고 `platform/models/model_manager.py` 외 `docker` 호출을 포함할 수 없다.
 
 ## 3. 스크립트 · 설정 · 문서 지도

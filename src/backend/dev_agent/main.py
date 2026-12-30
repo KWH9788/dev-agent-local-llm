@@ -16,6 +16,9 @@ from dev_agent.engines.requirements.specification import service as requirements
 from dev_agent.engines.qa.verification import service as verification
 from dev_agent.platform.shared.database import connect
 from dev_agent.engines.qa.next import routes as qa_next
+from dev_agent import wiring
+
+wiring.wire()
 
 
 @asynccontextmanager

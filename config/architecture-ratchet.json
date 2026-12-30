@@ -1,20 +1,5 @@
 {
-  "description": "Legacy backward engine imports allowed only while refactoring. Never add new entries; remove entries as you untangle them.",
-  "backend_backward_imports": [
-    "engines/development/execution/execution_feedback.py -> dev_agent.engines.qa.delivery",
-    "engines/development/execution/execution_feedback.py -> dev_agent.engines.qa.next.config",
-    "engines/development/execution/execution_feedback.py -> dev_agent.engines.qa.next.execution_repair",
-    "engines/development/execution/execution_feedback.py -> dev_agent.engines.qa.verification",
-    "engines/development/execution/service.py -> dev_agent.engines.qa.next.config",
-    "engines/development/execution/service.py -> dev_agent.engines.qa.next.execution_repair",
-    "engines/requirements/conversation/service.py -> dev_agent.engines.development.execution.service",
-    "engines/requirements/conversation/service.py -> dev_agent.engines.qa.delivery.service",
-    "engines/requirements/conversation/service.py -> dev_agent.engines.qa.verification.service",
-    "engines/requirements/specification/service.py -> dev_agent.engines.qa.verification"
-  ],
-  "frontend_backward_imports": [
-    "engines/development/generation/CodeGeneration.jsx -> engines/qa/delivery/Delivery.jsx",
-    "engines/development/generation/CodeGeneration.jsx -> engines/qa/next/QaGate.jsx",
-    "engines/requirements/specification/Requirements.jsx -> engines/development/generation/CodeGeneration.jsx"
-  ]
+  "description": "Legacy backward engine imports ratchet. Cleared to zero; keep both lists empty.",
+  "backend_backward_imports": [],
+  "frontend_backward_imports": []
 }

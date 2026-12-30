@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { api, jsonRequest, readSaved, save, removeSaved } from '../../../platform/shared/api.js';
+import { api, jsonRequest, readSaved, save, removeSaved, reserveGeneration } from '../../../platform/shared/api.js';
 import { newRequestId } from '../../../platform/shared/request-id.js';
-import CodeGeneration, { reserveGeneration } from '../../development/generation/CodeGeneration.jsx';
 import Markdown from '../../../platform/shared/Markdown.jsx';
 import ApprovalAction from './ApprovalAction.jsx';
 
@@ -25,7 +24,7 @@ function Items({ items, empty = '확인된 내용 없음' }) {
 }
 
 export default function Requirements({
-  projectId, stage, correction, setCorrection, disabled, onBusy, onFollowUp, onNavigate, onAvailability, latestSequence, answering, children,
+  projectId, stage, correction, setCorrection, disabled, onBusy, onFollowUp, onNavigate, onAvailability, latestSequence, answering, renderImplementation, children,
 }) {
   const key = `requirements-${projectId}-outbox`;
   const [rows, setRows] = useState([]);
@@ -161,10 +160,13 @@ export default function Requirements({
   </>;
   if (stage >= 3 && document) return <>
     {loadError && <p className="failure" role="alert">{loadError}</p>}
-    <CodeGeneration key={document.id} projectId={projectId} document={document}
-      available={loaded && !!review?.available_for_implementation} disabled={disabled || acting}
-      stage={stage} previewGeneration={previewGeneration} onNavigate={onNavigate}
-      onPreview={id => { setPreviewGeneration(id); onNavigate(4); }} />
+    {renderImplementation({
+      document,
+      available: loaded && !!review?.available_for_implementation,
+      disabled: disabled || acting,
+      previewGeneration,
+      onPreview: id => { setPreviewGeneration(id); onNavigate(4); },
+    })}
   </>;
   return <>
     <h1 ref={heading} tabIndex={-1}>요구사항 분석{document && ` · v${document.version}`}</h1>

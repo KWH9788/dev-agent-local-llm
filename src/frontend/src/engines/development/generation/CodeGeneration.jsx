@@ -1,8 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { api, jsonRequest, readSaved, removeSaved, save } from '../../../platform/shared/api.js';
-import { newRequestId } from '../../../platform/shared/request-id.js';
-import Delivery from '../../qa/delivery/Delivery.jsx';
-import QaGate from '../../qa/next/QaGate.jsx';
+import { api, reserveGeneration } from '../../../platform/shared/api.js';
+
+export { reserveGeneration };
 
 const failureMessages = {
   configuration: '코드 모델 연결 설정이 필요합니다.',
@@ -27,16 +26,7 @@ const failureMessages = {
   internal_error: '코드 생성 중 오류가 발생했습니다.',
 };
 
-export async function reserveGeneration(projectId, document) {
-  const key = `code-generation-${projectId}-${document.id}`;
-  const payload = readSaved(key, null) ?? { request_id: newRequestId(), document_id: document.id, version: document.version };
-  save(key, payload);
-  const generation = await api(`/api/projects/${projectId}/generations`, jsonRequest('POST', payload));
-  removeSaved(key);
-  return generation;
-}
-
-export default function CodeGeneration({ projectId, document, available, disabled, stage, previewGeneration, onPreview, onNavigate }) {
+export default function CodeGeneration({ projectId, document, available, disabled, stage, previewGeneration, onPreview, onNavigate, renderQaGate, renderDelivery }) {
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [rows, setRows] = useState([]);
@@ -62,10 +52,16 @@ export default function CodeGeneration({ projectId, document, available, disable
   }
   if (stage === 4) {
     const generation = rows.find(row => row.id === previewGeneration);
-    return generation ? <Delivery key={generation.id} projectId={projectId} generation={generation}
-      available={available} disabled={disabled} workspace
-      onFixed={onPreview}
-      onInspection={() => { setEvidenceGeneration(generation.id); onNavigate(3); }} />
+    return generation ? renderDelivery({
+      key: generation.id,
+      projectId,
+      generation,
+      available,
+      disabled,
+      workspace: true,
+      onFixed: onPreview,
+      onInspection: () => { setEvidenceGeneration(generation.id); onNavigate(3); },
+    })
       : <><h1>미리보기</h1><p role="status">미리보기의 생성본을 확인하고 있습니다.</p></>;
   }
   const latest = rows[0];
@@ -84,14 +80,25 @@ export default function CodeGeneration({ projectId, document, available, disable
     {failed && !canPreview && <p>이 승인 문서에서 열 수 있는 이전 생성본이 없습니다.</p>}
     {loaded && !available && <p>현재 승인 문서에서 생성과 미리보기를 진행할 수 있습니다.</p>}
     {(error || loadError) && <p role="alert" className="failure">{error || loadError}</p>}
-    {verificationTarget && (canPreview || evidence) && <QaGate generations={rows} key={`verification-${verificationTarget.id}`}
-      projectId={projectId} generation={verificationTarget} available={available} showRecord={!!evidence}
-      disabled={disabled || generating} />}
+    {verificationTarget && (canPreview || evidence) && renderQaGate({
+      key: `verification-${verificationTarget.id}`,
+      generations: rows,
+      projectId,
+      generation: verificationTarget,
+      available,
+      showRecord: !!evidence,
+      disabled: disabled || generating,
+    })}
     {loaded && available && (!latest || failed) && <button type="button" className={canPreview ? 'secondary' : undefined}
       disabled={disabled || generating || !!loadError} onClick={start}>{failed ? '코드 생성 다시 요청' : '승인 문서로 코드 생성'}</button>}
-    {canPreview && <Delivery key={`delivery-${target.id}`} projectId={projectId} generation={target} available={available}
-      disabled={disabled || generating}
-      launchLabel={latest.id === target.id ? '미리보기 열기' : `이전 버전 미리보기 열기 · 생성본 ${target.id.slice(0, 8)}`}
-      onPreview={() => { setEvidenceGeneration(null); onPreview(target.id); }} />}
+    {canPreview && renderDelivery({
+      key: `delivery-${target.id}`,
+      projectId,
+      generation: target,
+      available,
+      disabled: disabled || generating,
+      launchLabel: latest.id === target.id ? '미리보기 열기' : `이전 버전 미리보기 열기 · 생성본 ${target.id.slice(0, 8)}`,
+      onPreview: () => { setEvidenceGeneration(null); onPreview(target.id); },
+    })}
   </>;
 }

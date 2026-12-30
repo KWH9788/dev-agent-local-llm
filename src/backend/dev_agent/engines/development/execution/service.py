@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict
 
-from dev_agent.platform.shared import artifacts
+from dev_agent.platform.shared import artifacts, lifecycle
 from dev_agent.engines.development.generation import service as generation
 from dev_agent.engines.requirements.conversation import service as interview
 from dev_agent.engines.requirements.specification import service as requirements
@@ -149,14 +149,8 @@ def update(run_id, token, stage, log, exit_code=None):
             lease_until=clock_timestamp()+interval '5 minutes',
             finished_at=CASE WHEN %s='running' THEN NULL ELSE clock_timestamp() END
             WHERE id=%s RETURNING *""", (stage, log, exit_code, status, status, run_id)).fetchone()
-        if exit_code == 1:
-            from dev_agent.engines.development.execution.execution_feedback import queue_failure
-            queue_failure(db,saved)
-        elif exit_code == 0:
-            from dev_agent.engines.qa.next.config import active
-            if active():
-                from dev_agent.engines.qa.next.execution_repair import after_success
-                after_success(db, saved)
+        if exit_code is not None:
+            lifecycle.notify_execution_finished(db, saved)
         return public(saved)
 
 
@@ -180,6 +174,9 @@ def main():
         print(json.dumps(result, default=str, ensure_ascii=False))
     else:
         raise ValueError("Unknown execution worker command")
+
+
+lifecycle.register_lock_recovery(recover)
 
 
 if __name__ == "__main__":
