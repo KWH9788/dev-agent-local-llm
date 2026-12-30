@@ -45,6 +45,7 @@ FORBIDDEN_DOC_DIRS = ("docs/implementation", "docs/agent-guidelines")
 JS_IMPORT_RE = re.compile(r"""(?:import|from)\s+['"]([^'"]+)['"]""")
 MD_LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
 DOCKER_SUBPROCESS_RE = re.compile(r"""\bsubprocess\b[^\n]*docker|['"]docker['"]""")
+EVAL_LEAK_RE = re.compile(r"""config/evals|eval-001-cases\.json|scripts/eval""")
 
 
 def iter_files(root: pathlib.Path, subdirs: tuple[str, ...], suffixes: set[str]) -> list[pathlib.Path]:
@@ -115,6 +116,13 @@ def check_backend_isolation_and_boundaries(
             failures.append(
                 f"[isolation] src/backend/dev_agent/{rel}: references 'docker' command/subprocess. "
                 "Keep Docker execution in host workers (scripts/runtime/) or platform/models/model_manager.py."
+            )
+
+        # EVAL-001 isolation check (product code must never read benchmark cases)
+        if EVAL_LEAK_RE.search(text):
+            failures.append(
+                f"[eval-boundary] src/backend/dev_agent/{rel}: references benchmark dataset/runner. "
+                "Keep EVAL-001 cases strictly outside product code."
             )
 
         for node in ast.walk(tree):

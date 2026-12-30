@@ -25,7 +25,7 @@ git diff --check
 
 `scripts/check-guardrails.py`가 아래 규칙을 자동 차단한다:
 - Python 문법 오류 (`src/backend/`, `tests/backend/`, `scripts/`)
-- `src/backend/dev_agent/` 내 클라우드 AI SDK import (`CORE-005`), `tests/` import, API 컨테이너 내 `docker` 호출
+- `src/backend/dev_agent/` 내 클라우드 AI SDK import (`CORE-005`), `tests/`·`config/evals` 참조, API 컨테이너 내 `docker` 호출
 - 도메인 의존성 역류 (`platform` → `engines`/`main`/`wiring` 금지, `requirements → development → qa` 역방향 import 0건 강제)
 - 문서 비대화 (`AGENTS.md` ≤ 100줄, 하위 `AGENTS.md` ≤ 40줄, 전체 `.md` ≤ 20개, `docs/implementation/`·`docs/agent-guidelines/` 재생성 금지, 깨진 상대 링크 0개)
 
@@ -33,6 +33,8 @@ git diff --check
 
 "완료" 보고 전에 수정한 영역의 실제 명령을 실행하고 결과를 확인한다. 코드·테스트 매핑은 [repository-map.md](docs/architecture/repository-map.md) 참조.
 
+- **통합 증거 수집 (PR 제출 전 권장)**: `python scripts/verify-and-collect.py --mode quick` (실서버 관측 포함 시 `--probe-url http://127.0.0.1:8080`, Docker 전체 회귀 시 `--mode full`)
+- **EVAL-001 실기 벤치마크**: `python scripts/eval/run-eval.py --base-url http://127.0.0.1:8080 --stages 1,2 --split dev` (기준선 비교 `--compare <prev-report.json>`)
 - **프런트엔드 (`src/frontend/`)**: `npm --prefix src/frontend test` (빌드 포함 검증은 Docker)
 - **백엔드·기반 (`src/backend/`, `config/`)**: `bash tests/runners/test-foundation.sh` 및 `bash tests/runners/test-interview.sh`
 - **실행 격리 / 모델 전환**: `bash tests/runners/test-code-runner.sh` · `bash tests/runners/test-model-lifecycle.sh`

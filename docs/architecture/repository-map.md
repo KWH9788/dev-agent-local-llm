@@ -29,6 +29,8 @@ main.py / main.jsx
 ## 3. 스크립트 · 설정 · 문서 지도
 
 - `scripts/check-decisions.ps1` + `scripts/check-guardrails.py`: PR 필수 정적 가드레일(결정 ID, 문법, 격리, 경계, 문서 예산·링크).
+- `scripts/verify-and-collect.py`: 변경 도메인 자동 판별 → 검증 실행·라이브 표면 관측 → JSON/PR Markdown 증거 번들 생성.
+- `scripts/eval/run-eval.py` + `config/evals/eval-001-cases.json`: `EVAL-001` 4단계(dev/eval 분리) 로컬 모델 자동 벤치마크 및 기준선 회귀 비교.
 - `scripts/runtime/{session,execution,verification,qa-next,preview,shared}/`: 호스트 작업자 및 통합 개발 세션(`start-development.sh`).
 - `scripts/deploy/`, `scripts/models/`, `scripts/*.ps1`: 8080 운영 배포, DGX 모델 진단, 팀 Git·워크트리 자동화.
 - `tests/{backend,frontend,e2e,runtime,runners}/`: 도메인별 단위 테스트 및 Docker 실행 오케스트레이터(`tests/runners/test-*.sh`).
