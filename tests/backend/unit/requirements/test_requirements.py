@@ -21,6 +21,48 @@ CONTENT = {
 }
 
 
+class DraftBoundaryTests(unittest.TestCase):
+    def test_generated_schema_scopes_scenarios_to_requirements(self):
+        schema = requirements.draft_schema()
+        self.assertFalse(schema["additionalProperties"])
+        self.assertNotIn("scenarios", schema["properties"])
+        self.assertIn("scenarios", schema["$defs"]["Requirement"]["required"])
+        self.assertNotIn("http_checks", schema["$defs"]["Scenario"]["properties"])
+        self.assertIn("http_checks", requirements.Scenario.model_fields)
+
+    def test_customer_statements_are_separate_from_unconfirmed_suggestions(self):
+        turns = [
+            {"sequence": 5, "content": "재고를 예약합니다.", "answer": "관리자만 예약할까요?"},
+            {"sequence": 9, "content": "아니요. 직원도 가능합니다.", "answer": "보관 기한은 하루로 할까요?"},
+        ]
+        before = copy.deepcopy(turns)
+        data = requirements.analysis_request("비품", turns)
+        self.assertEqual([turn["content"] for turn in data["turns"]], [turn["content"] for turn in turns])
+        self.assertEqual(data["turns"][1]["previous_assistant"], turns[0]["answer"])
+        self.assertNotIn(turns[-1]["answer"], json.dumps(data, ensure_ascii=False))
+        self.assertEqual(turns, before)
+
+    def test_missing_kinds_prompt_for_business_rules_without_fabricating_scenarios(self):
+        content = copy.deepcopy(CONTENT)
+        content["open_questions"] = []
+        content["requirements"].append({"title": "출고", "description": "출고 처리",
+                                         "scenarios": [{"kind": "permission", "steps": ["직원이 출고한다"],
+                                                        "expected": "처리 가능"}]})
+        draft = requirements.model_draft(json.dumps(content))
+        self.assertEqual(len(draft["open_questions"]), 2)
+        self.assertTrue(all(item["title"] in question for item, question in
+                            zip(content["requirements"], draft["open_questions"], strict=True)))
+        for old, new in zip(content["requirements"], draft["requirements"], strict=True):
+            self.assertEqual(old["scenarios"], new["scenarios"])
+
+    def test_keep_explicit_unknowns_and_collapse_only_duplicate_questions(self):
+        content = copy.deepcopy(CONTENT)
+        content["open_questions"] = ["  보관 기한은? ", "보관 기한은?", "기한 초과 시 처리는?"]
+        draft = requirements.model_draft(json.dumps(content))
+        self.assertEqual(draft["open_questions"], ["보관 기한은?", "기한 초과 시 처리는?"])
+        self.assertEqual(draft["out_of_scope"], content["out_of_scope"])
+
+
 class RequirementsTests(unittest.TestCase):
     def setUp(self):
         wiring.initialize(connect)
