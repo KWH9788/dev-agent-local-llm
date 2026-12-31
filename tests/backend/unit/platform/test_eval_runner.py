@@ -78,7 +78,7 @@ class EvalRunnerTests(unittest.TestCase):
 
             def do_GET(self):
                 if self.path == "/api/status":
-                    return self._json(200, {"api": {"status": "ok", "revision": "test-sha"}, "document_model": {"name": "mock-doc"}})
+                    return self._json(200, {"database": {"status": "ok"}, "api": {"status": "ok", "revision": "test-sha"}, "document_model": {"name": "mock-doc"}})
                 if self.path == "/api/model-runtime":
                     return self._json(200, {"mode": "direct"})
                 if self.path == "/api/qa-next/runs/config":
@@ -144,7 +144,7 @@ class EvalRunnerTests(unittest.TestCase):
                     return self._json(200, draft)
                 m = re.fullmatch(r"/api/projects/(\d+)/requirements/([^/]+)/approval", self.path)
                 if m:
-                    return self._json(200, {"approved": True})
+                    return self._json(200, {"document_id": m.group(2), "version": body["version"]})
                 m = re.fullmatch(r"/api/projects/(\d+)/generations", self.path)
                 if m:
                     pid = int(m.group(1))
@@ -152,6 +152,7 @@ class EvalRunnerTests(unittest.TestCase):
                     mode = state["projects"][pid]["mode"]
                     gen = {
                         "id": gid,
+                        "document_id": body["document_id"], "version": body["version"],
                         "model": "mock-coder",
                         "status": "failed" if mode == "generation_failed" else "completed",
                         "error": "invalid_json_response" if mode == "generation_failed" else None,
@@ -167,7 +168,10 @@ class EvalRunnerTests(unittest.TestCase):
                         "id": rid,
                         "status": "passed" if mode == "qa_passed" else "held",
                         "reason": "" if mode == "qa_passed" else "repair_limit",
-                        "builds": [{"id": 1}] if mode == "qa_passed" else [{"id": 1}, {"id": 2}, {"id": 3}, {"id": 4}],
+                        "repairs": 0 if mode == "qa_passed" else 3,
+                        "document_id": state["generations"][gid]["document_id"],
+                        "version": state["generations"][gid]["version"],
+                        "generation_id": gid, "steps": [{"status": "passed"}] if mode == "qa_passed" else [{"status": "failed"}],
                     }
                     state["qa_runs"][rid] = row
                     return self._json(200, row)
@@ -210,6 +214,13 @@ class EvalRunnerTests(unittest.TestCase):
                 self.assertEqual(report1["summary"]["pass_rate_over_executed"], 0.5)
                 self.assertEqual(report1["summary"]["total_repair_attempts"], 3)
 
+                blocked = report1["results"][-1]
+                self.assertEqual(blocked["approved_scenarios"], 0)
+                self.assertEqual(blocked["draft_scenarios"], 2)
+                self.assertEqual(report1["summary"]["reached"]["approved"], 3)
+                self.assertEqual(report1["summary"]["reached"]["generated"], 2)
+                self.assertEqual(report1["summary"]["reached"]["qa_steps"], 2)
+
                 # Regression check: compare current run where s1-counter regressed against baseline where it passed
                 baseline = json.loads(json.dumps(report1))
                 regressed_run = json.loads(json.dumps(report1))
@@ -221,3 +232,135 @@ class EvalRunnerTests(unittest.TestCase):
         finally:
             server.shutdown()
             server.server_close()
+
+    def test_missing_or_duplicate_cases_are_not_comparable(self):
+        rows = [dict(id=i, stage=1, stage_name="UI", split="dev", outcome="qa_passed") for i in ("a", "b")]
+        base = dict(results=rows, summary=self.runner.summarize_results(rows))
+        for current in [rows[:1], rows + rows[:1], [rows[0], dict(rows[1], split="eval")]]:
+            with self.subTest(current=current), self.assertRaises(ValueError):
+                self.runner.compare_reports(dict(base, results=current), base)
+
+    def test_progress_before_pass(self):
+        row = dict(id="x", stage=1, stage_name="UI", split="dev", outcome="blocked_open_questions")
+        later = dict(row, outcome="qa_held")
+        def report(item):
+            return dict(results=[item], summary=self.runner.summarize_results([item]))
+        self.assertEqual(self.runner.compare_reports(report(later), report(row))["improved"], ["x"])
+        self.assertEqual(self.runner.compare_reports(report(row), report(later))["regressed"], ["x"])
+
+    def test_approval_must_match(self):
+        for response in [{}, {"document_id": "x", "version": 3}]:
+            with self.assertRaises(ValueError):
+                self.runner.check_approval({"id": "x", "version": 2}, response)
+
+    def test_invalid_repair_counts_are_not_zero(self):
+        for value in [None, -1, True, [], "1"]:
+            with self.assertRaises(ValueError):
+                self.runner.repair_count({"repairs": value}, True)
+        self.assertEqual(self.runner.repair_count({"repairs": [{}, {}]}, False), 2)
+
+    def test_no_steps_and_unknown_repairs(self):
+        item = dict(id="a", stage=1, stage_name="UI", outcome="qa_held",
+                    milestones=["qa_requested"], repair_attempts=None)
+        summary = self.runner.summarize_results([item])
+        self.assertEqual(summary["qa_executed"], 0)
+        self.assertEqual(summary["pre_qa_blocked_or_failed"], 0)
+        self.assertIsNone(summary["pass_rate_over_executed"])
+        self.assertIsNone(summary["total_repair_attempts"])
+
+    def test_host_rejects_bad_settings(self):
+        from unittest.mock import Mock
+        app = Mock()
+        app.request.side_effect = [{"database": {"status": "ok"}, "api": {"status": "ok", "revision": "abc"}},
+                                   {"mode": "automatic", "status": "unavailable"}, {"active": True}]
+        with self.assertRaises(ValueError):
+            self.runner.capture_environment(app)
+        with self.assertRaisesRegex(ValueError, "MODEL_MANAGER_URL"):
+            self.runner.validate_host_config({"MODEL_MANAGER_URL": "http://127.0.0.1:8002"})
+
+    def test_no_silent_legacy_fallback(self):
+        from unittest.mock import Mock
+        app = Mock()
+        app.request.side_effect = [{"database": {"status": "ok"}, "api": {"status": "ok", "revision": "abc"}}, {"mode": "direct"}, {}]
+        with self.assertRaises(ValueError):
+            self.runner.capture_environment(app)
+
+    def test_preview_checks_require_independent_observations(self):
+        rows = [{"id": "a", "expected": "X", "observed": "X", "action_performed": False},
+                {"id": "b", "expected": "Y", "observed": "Z", "action_performed": True},
+                {"id": "c", "expected": "Y", "observed": "Y", "action_performed": True}]
+        self.assertEqual(self.runner.preview_results(rows), {"a": "blocked", "b": "failed", "c": "passed"})
+        with self.assertRaises(ValueError):
+            self.runner.preview_results([rows[0], rows[0]])
+
+    def test_opt_in_timing_records_no_payload(self):
+        import runpy
+        from unittest.mock import patch
+        timer = runpy.run_path(str(REPO_ROOT / "src/backend/dev_agent/platform/models/timing.py"))
+        with tempfile.TemporaryDirectory() as td:
+            path = pathlib.Path(td) / "events"
+            with patch.dict(timer["measure"].__wrapped__.__globals__, {"EVENTS": path}):
+                with timer["measure"]("prepare", "code"):
+                    pass
+                self.assertFalse(path.exists())
+                path.touch()
+                with timer["measure"]("prepare", "document"):
+                    pass
+                with self.assertRaisesRegex(ValueError, "private"):
+                    with timer["measure"]("inference_http", "document"):
+                        raise ValueError("private")
+                rows = [json.loads(line) for line in path.read_text().splitlines()]
+                self.assertEqual([r["success"] for r in rows], [True, False])
+                self.assertNotIn("private", path.read_text())
+                self.assertEqual([r["phase"] for r in rows], ["prepare", "inference_http"])
+
+    def test_archive_restore_checks_document_and_approval(self):
+        draft = dict(id="d", project_id=1, version=2, status="completed",
+                     content={"requirements": [{"scenarios": [{"kind": "normal"}]}]})
+        row = dict(id="a", document_id="d", project_id=1, document_version=2,
+                   outcome="blocked_open_questions", approved_scenarios=1)
+        trace = dict(drafts=[draft], approvals=[], generations=[])
+        fixed = self.runner.restore_case(row, trace)
+        self.assertEqual((fixed["draft_scenarios"], fixed["approved_scenarios"]), (1, 0))
+        self.assertEqual(row["approved_scenarios"], 1)
+        with self.assertRaises(ValueError):
+            self.runner.restore_case(dict(row, document_version=3), trace)
+        with self.assertRaises(ValueError):
+            self.runner.restore_case(row, dict(trace, approvals=[dict(document_id="d", version=2)]))
+
+    def test_host_checks_source_modes_and_images(self):
+        import sys
+        from unittest.mock import patch, Mock
+        env = {"MODEL_MANAGER_TOKEN": "t" * 32, "QA_NEXT_ACTIVE": "1"}
+        for key in ("DOCUMENT_MODEL", "CODE_MODEL", "MODEL_MANAGER"):
+            env[key + "_URL"] = "http://127.0.0.1:8000/v1"
+            env[key + "_ALLOWED_IP"] = "127.0.0.1"
+        backend = {"environment": env, "build": {"args": {"APP_REVISION": "abc"}}}
+        config = json.dumps({"services": {"backend": backend}})
+        with tempfile.TemporaryDirectory() as tmp, patch("subprocess.check_output", return_value=config), \
+                patch("subprocess.run", return_value=Mock(returncode=0)) as inspect:
+            root = pathlib.Path(tmp)
+            (root / "config/qa").mkdir(parents=True)
+            source = root / "src/backend/module.py"
+            source.parent.mkdir(parents=True)
+            source.touch()
+            source.chmod(0o644)
+            for name in ("Browser", "Hurl"):
+                (root / f"config/qa/Next{name}.Dockerfile").write_text("COPY src/backend/module.py /app/")
+            self.assertEqual(self.runner.host_preflight(root)[1], "abc")
+            self.assertEqual(inspect.call_count, 2)
+            inspect.return_value.returncode = 1
+            with self.assertRaisesRegex(ValueError, "Build"):
+                self.runner.host_preflight(root)
+            if sys.platform != "win32":
+                source.chmod(0o600)
+                with self.assertRaisesRegex(ValueError, "unreadable"):
+                    self.runner.host_preflight(root)
+
+    def test_case_timing_window(self):
+        from unittest.mock import patch
+        event = '{"phase":"inference_http","duration_ms":25,"success":true,"role":"code"}'
+        with patch.object(self.runner, "run_case", return_value={}), patch("subprocess.run"), \
+                patch("subprocess.check_output", return_value=event):
+            result = self.runner.measured_case(None, {}, ["docker", "compose"])
+            self.assertEqual(result["model_timing"]["inference_http_ms"], 25)

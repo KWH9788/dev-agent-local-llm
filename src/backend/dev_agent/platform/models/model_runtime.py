@@ -39,6 +39,12 @@ def request(path, payload=None):
 
 
 def prepare(role):
+    from dev_agent.platform.models.timing import measure
+    with measure("prepare", role):
+        return _prepare(role)
+
+
+def _prepare(role):
     if role not in ("document", "code"):
         raise ValueError("Unknown model role")
     if not os.environ.get("MODEL_MANAGER_URL"):
