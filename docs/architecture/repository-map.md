@@ -17,12 +17,13 @@
 ## 2. 기계적으로 강제되는 의존성 규칙 (`scripts/check-guardrails.py`)
 
 ```text
-main.py / main.jsx
-  ├──▶ engines/requirements ──▶ engines/development ──▶ engines/qa
+main.py / wiring.py / application / main.jsx
+  ├──▶ engines/qa ──▶ engines/development ──▶ engines/requirements
   └──────────────────────────▶ platform/* (engines·main import 절대 금지)
 ```
 
-- `platform/*`는 `engines/*`·`main`·`wiring`을 절대 import할 수 없다.
+- 화살표는 import 방향이다. 업무는 요구사항 → 개발 → QA 순으로 진행한다. 백엔드의 초기화 순서는 `wiring.py`, 작업 잠금 정책과 삭제 순서는 `application/projects.py`, 생성본·실행 기록 쓰기는 `engines/development/storage.py`에서 관리한다.
+- `platform/*`는 `engines/*`·`main`·`wiring`·`application`을 import할 수 없다.
 - 역방향 엔진 import(`requirements → development|qa`, `development → qa`)는 0건으로 유지되며 CI([architecture-ratchet.json](../../config/architecture-ratchet.json))에서 즉시 차단된다.
 - `src/backend/dev_agent/`는 클라우드 AI SDK(`CORE-005`), `tests/*`, 그리고 `platform/models/model_manager.py` 외 `docker` 호출을 포함할 수 없다.
 

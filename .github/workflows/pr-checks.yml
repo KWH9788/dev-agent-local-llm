@@ -30,7 +30,7 @@ jobs:
         shell: pwsh
         run: |
           $py = if (Get-Command python3 -ErrorAction SilentlyContinue) { 'python3' } else { 'python' }
-          & $py -m unittest -v tests/backend/unit/platform/test_verify_and_collect.py tests/backend/unit/platform/test_eval_runner.py
+          & $py -m unittest -v tests/backend/unit/platform/test_verify_and_collect.py tests/backend/unit/platform/test_eval_runner.py tests/backend/unit/platform/test_domain_boundaries.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify Python lint (Ruff)
         shell: pwsh

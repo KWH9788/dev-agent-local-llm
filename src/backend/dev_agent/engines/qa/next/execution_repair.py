@@ -6,15 +6,14 @@ from uuid import uuid4
 from fastapi import HTTPException
 from psycopg.types.json import Jsonb
 
-from dev_agent.engines.requirements.conversation import service as interview
+from dev_agent.engines.development import storage
+from dev_agent.platform.shared import database
 from dev_agent.engines.development.generation import code_model
 from .planner import validate_plan
 from .routes import approved, digest, origin_hash
 
 
 def initialize(db):
-    db.execute("""ALTER TABLE IF EXISTS execution_run ADD COLUMN IF NOT EXISTS
-        retry_of uuid REFERENCES execution_run(id)""")
     db.execute("""ALTER TABLE qa_next_run ADD COLUMN IF NOT EXISTS execution_failure_id uuid""")
 
 
@@ -58,8 +57,7 @@ def queue(db, run):
     if owner and owner["status"] != "queued":
         return
     if not run["retry_of"]:
-        db.execute("""INSERT INTO execution_run(id,generation_id,status,retry_of)
-            VALUES (%s,%s,'queued',%s) ON CONFLICT DO NOTHING""", (uuid4(), gid, run["id"]))
+        storage.queue_retry(db, uuid4(), gid, run["id"])
         return
     first = db.execute("SELECT * FROM execution_run WHERE id=%s", (run["retry_of"],)).fetchone()
     confirmed = reproduced(first, run)
@@ -111,7 +109,7 @@ def repair(db, row, generation):
     first = db.execute("SELECT * FROM execution_run WHERE id=%s", (failed["retry_of"],)).fetchone()
     if not reproduced(first, failed):
         raise ValueError("unconfirmed execution failure")
-    interview.acquire(db)
+    database.acquire(db)
     if origin_hash(latest(db, gid)) != row["origin_hash"]:
         raise ValueError("stale generation")
     args = (row["id"], row["token"])

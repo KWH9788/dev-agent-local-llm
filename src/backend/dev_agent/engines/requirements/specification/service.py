@@ -9,6 +9,8 @@ from fastapi import APIRouter, HTTPException
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, model_validator
 
+from dev_agent.engines.requirements import projects
+from dev_agent.platform.shared import database
 from dev_agent.engines.requirements.conversation import service as interview
 from dev_agent.platform.models import model
 from dev_agent.platform.shared import http_contract
@@ -114,17 +116,17 @@ def strip_empty_checks(content):
 
 
 def recover_if_abandoned(db, pending):
-    if pending and db.execute("SELECT pg_try_advisory_lock(%s) AS acquired", (interview.LOCK,)).fetchone()["acquired"]:
+    if pending and db.execute("SELECT pg_try_advisory_lock(%s) AS acquired", (database.LOCK,)).fetchone()["acquired"]:
         try:
             interview.recover(db)
         finally:
-            db.execute("SELECT pg_advisory_unlock(%s)", (interview.LOCK,))
+            db.execute("SELECT pg_advisory_unlock(%s)", (database.LOCK,))
 
 
 @router.get("")
 def list_drafts(project_id: int):
-    with interview.connection() as db:
-        interview.require_project(db, project_id)
+    with database.connection() as db:
+        projects.require_project(db, project_id)
         pending = db.execute("SELECT 1 FROM requirement_draft WHERE project_id=%s AND status='pending'", (project_id,)).fetchone()
         recover_if_abandoned(db, pending)
         with db.transaction():
@@ -142,8 +144,8 @@ def list_drafts(project_id: int):
 
 @router.get("/{draft_id}")
 def get_draft(project_id: int, draft_id: UUID):
-    with interview.connection() as db:
-        interview.require_project(db, project_id)
+    with database.connection() as db:
+        projects.require_project(db, project_id)
         row = db.execute("SELECT * FROM requirement_draft WHERE project_id=%s AND id=%s", (project_id, draft_id)).fetchone()
         if not row:
             raise HTTPException(404, "요구사항 초안이 없습니다.")
@@ -155,10 +157,10 @@ def get_draft(project_id: int, draft_id: UUID):
 
 @router.post("")
 def generate_draft(project_id: int, data: GenerateInput):
-    with interview.connection() as db:
-        interview.acquire(db)
+    with database.connection() as db:
+        database.acquire(db)
         try:
-            project = interview.require_project(db, project_id)
+            project = projects.require_project(db, project_id)
             interview.recover(db)
             existing = db.execute("SELECT * FROM requirement_draft WHERE id=%s", (data.request_id,)).fetchone()
             if existing:
@@ -185,7 +187,7 @@ def generate_draft(project_id: int, data: GenerateInput):
                     WHERE id=%s""", (str(error), data.request_id))
             return db.execute("SELECT * FROM requirement_draft WHERE id=%s", (data.request_id,)).fetchone()
         finally:
-            db.execute("SELECT pg_advisory_unlock(%s)", (interview.LOCK,))
+            db.execute("SELECT pg_advisory_unlock(%s)", (database.LOCK,))
 
 
 class EditableRequirement(Requirement):
@@ -212,7 +214,7 @@ class ApprovalInput(BaseModel):
 
 
 def require_document(db, project_id, draft_id):
-    interview.require_project(db, project_id)
+    projects.require_project(db, project_id)
     row = db.execute("SELECT * FROM requirement_draft WHERE project_id=%s AND id=%s", (project_id, draft_id)).fetchone()
     if not row:
         raise HTTPException(404, "요구사항 문서가 없습니다.")
@@ -284,7 +286,7 @@ def require_approved_document(db, project_id, draft_id, version):
 
 @router.get("/{draft_id}/review")
 def review_draft(project_id: int, draft_id: UUID):
-    with interview.connection() as db:
+    with database.connection() as db:
         # A single snapshot keeps a concurrent new version from producing inconsistent review metadata.
         with db.transaction():
             db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
@@ -293,8 +295,8 @@ def review_draft(project_id: int, draft_id: UUID):
 
 @router.post("/{draft_id}/revisions")
 def revise_draft(project_id: int, draft_id: UUID, data: RevisionInput):
-    with interview.connection() as db:
-        interview.acquire(db)
+    with database.connection() as db:
+        database.acquire(db)
         try:
             base = require_document(db, project_id, draft_id)
             payload = data.model_dump(mode="json")
@@ -322,15 +324,15 @@ def revise_draft(project_id: int, draft_id: UUID, data: RevisionInput):
                 (data.request_id, project_id, latest + 1, Jsonb(base["source_turns"]), Jsonb(content),
                  base["model"], draft_id, data.change_note, Jsonb(payload))).fetchone()
         finally:
-            db.execute("SELECT pg_advisory_unlock(%s)", (interview.LOCK,))
+            db.execute("SELECT pg_advisory_unlock(%s)", (database.LOCK,))
 
 
 @router.post("/{draft_id}/approval")
 def approve_draft(project_id: int, draft_id: UUID, data: ApprovalInput):
     if not data.confirmed:
         raise HTTPException(422, "대상 문서를 직접 검토하고 승인 확인을 선택하세요.")
-    with interview.connection() as db:
-        interview.acquire(db)
+    with database.connection() as db:
+        database.acquire(db)
         try:
             row = require_document(db, project_id, draft_id)
             if data.version != row["version"]:
@@ -346,15 +348,15 @@ def approve_draft(project_id: int, draft_id: UUID, data: ApprovalInput):
             return db.execute("""INSERT INTO requirement_approval(document_id, version, approved_by)
                 VALUES (%s, %s, 'initial-operator') RETURNING *""", (draft_id, data.version)).fetchone()
         finally:
-            db.execute("SELECT pg_advisory_unlock(%s)", (interview.LOCK,))
+            db.execute("SELECT pg_advisory_unlock(%s)", (database.LOCK,))
 
 
 @router.get("/{draft_id}/approved")
 def approved_document(project_id: int, draft_id: UUID, version: int):
-    with interview.connection() as db:
-        interview.acquire(db)
+    with database.connection() as db:
+        database.acquire(db)
         try:
             row, approval = require_approved_document(db, project_id, draft_id, version)
             return {"document": row, "approval": approval}
         finally:
-            db.execute("SELECT pg_advisory_unlock(%s)", (interview.LOCK,))
+            db.execute("SELECT pg_advisory_unlock(%s)", (database.LOCK,))

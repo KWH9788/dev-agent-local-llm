@@ -5,7 +5,8 @@ import sys
 import tarfile
 from uuid import UUID
 
-from dev_agent.engines.requirements.conversation import service as interview
+from dev_agent.engines.development import storage
+from dev_agent.platform.shared import database
 
 FILES = {"metadata.json": 65536, "test-exit-code.txt": 16, "test.log": 1048576}
 
@@ -13,7 +14,7 @@ FILES = {"metadata.json": 65536, "test-exit-code.txt": 16, "test.log": 1048576}
 def record(metadata, exit_code, log):
     check_id = UUID(metadata["check_id"])
     generation_id = UUID(metadata["generation_id"])
-    with interview.connection() as db, db.transaction():
+    with database.connection() as db, db.transaction():
         generation = db.execute("""SELECT * FROM code_generation WHERE id=%s AND status='completed'
             FOR KEY SHARE""", (generation_id,)).fetchone()
         if (not generation or not generation["files_sha256"]
@@ -27,8 +28,7 @@ def record(metadata, exit_code, log):
             raise ValueError("Runner evidence does not match a stored code generation")
         if not 0 <= exit_code <= 255 or (exit_code == 0 and not log) or "\x00" in log:
             raise ValueError("Invalid runner exit code or log")
-        db.execute("""INSERT INTO generated_check (id, generation_id, exit_code, log)
-            VALUES (%s, %s, %s, %s) ON CONFLICT (id) DO NOTHING""", (check_id, generation_id, exit_code, log))
+        storage.record_check(db, check_id, generation_id, exit_code, log)
         row = db.execute("SELECT * FROM generated_check WHERE id=%s", (check_id,)).fetchone()
         if (row["generation_id"], row["exit_code"], row["log"]) != (generation_id, exit_code, log):
             raise ValueError("Runner check ID was already recorded with different evidence")

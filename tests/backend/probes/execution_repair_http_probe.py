@@ -16,6 +16,8 @@ if action=='seed':
     from fastapi import BackgroundTasks
     from dev_agent.engines.development.generation import code_model
     from dev_agent.engines.development.generation import service as generation
+    from dev_agent.wiring import wire
+    wire()
     from dev_agent.engines.requirements.conversation import service as interview
     from dev_agent.platform.models import model
     from dev_agent.engines.requirements.specification import service as requirements

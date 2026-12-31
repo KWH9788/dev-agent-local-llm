@@ -3,19 +3,33 @@
 import importlib
 import sys
 
+from dev_agent.application import projects
+from dev_agent.engines.requirements.conversation import service as conversation
+from dev_agent.engines.development import storage
+
 from dev_agent.engines.development.execution import service as execution
 from dev_agent.engines.qa.delivery import service as delivery
-from dev_agent.engines.qa.verification import execution_feedback
+from dev_agent.engines.qa.verification import execution_feedback, schema
 from dev_agent.engines.qa.verification import service as verification
-from dev_agent.platform.shared import lifecycle
+from dev_agent.platform.shared import database, lifecycle
 
 
 def wire():
-    lifecycle.register_initializer(verification.initialize)
-    lifecycle.register_initializer(delivery.initialize)
+    lifecycle.check_slot = projects.check_slot
+    lifecycle.before_project_delete = projects.before_project_delete
     lifecycle.register_lock_recovery(verification.recover)
     lifecycle.register_lock_recovery(execution.recover)
     lifecycle.register_execution_listener(execution_feedback.on_execution_finished)
+
+
+def initialize(connect):
+    with connect() as db:
+        db.execute("SELECT pg_advisory_xact_lock(%s)", (database.LOCK,))
+        conversation.initialize(db)
+        storage.initialize(db)
+        schema.initialize(db)
+        delivery.initialize(db)
+        storage.recover_pending(db)
 
 
 def main():

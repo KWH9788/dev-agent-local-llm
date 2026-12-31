@@ -19,13 +19,13 @@ from dev_agent.engines.requirements.specification import service as requirements
 from dev_agent.engines.qa.verification import service as verification
 from dev_agent.engines.qa.verification import verification_model
 from dev_agent.engines.qa.verification import verification_plan
-from dev_agent.main import connect
+from dev_agent.main import connect, wiring
 from tests.fixtures.verification_fixture import FILES, FIXED_FILES, IMPLEMENTATION, PLAN, content, observations
 
 
 class VerificationTests(unittest.TestCase):
     def setUp(self):
-        interview.initialize(connect)
+        wiring.initialize(connect)
         with connect() as db:
             db.execute("TRUNCATE execution_run,generated_check,code_generation,requirement_approval,requirement_draft,interview_turn,interview_project RESTART IDENTITY CASCADE")
         self.project = interview.create_project(interview.ProjectInput(request_id=uuid4(), title="독립 검증"))["id"]
@@ -153,7 +153,7 @@ class VerificationTests(unittest.TestCase):
         self.assertFalse(detail["requirements_fulfilled"])
         self.assertEqual(len(detail["attempts"]), 2)
         self.assertEqual(detail["repairs"][0]["issue_counts"], {"REQ-001:2": 1})
-        interview.initialize(connect)
+        wiring.initialize(connect)
         self.assertEqual(verification.detail(self.project, self.generation, self.session_id), detail)
 
     def test_third_failed_repair_holds_and_fourth_is_blocked_even_new_session(self):

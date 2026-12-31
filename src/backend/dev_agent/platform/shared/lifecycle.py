@@ -2,19 +2,8 @@
 
 from __future__ import annotations
 
-_initializers: list = []
 _lock_recoveries: list = []
 _execution_listeners: list = []
-
-
-def register_initializer(fn) -> None:
-    if fn not in _initializers:
-        _initializers.append(fn)
-
-
-def run_initializers(db) -> None:
-    for fn in _initializers:
-        fn(db)
 
 
 def register_lock_recovery(fn) -> None:
@@ -35,3 +24,11 @@ def register_execution_listener(fn) -> None:
 def notify_execution_finished(db, run) -> None:
     for fn in _execution_listeners:
         fn(db, run)
+
+
+def _unconfigured(*args, **kwargs):
+    raise RuntimeError("Call wiring.wire() before using project workflows")
+
+
+check_slot = _unconfigured
+before_project_delete = _unconfigured

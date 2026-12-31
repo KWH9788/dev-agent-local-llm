@@ -5,7 +5,7 @@ import Dashboard from './platform/dashboard/Dashboard.jsx';
 import QaConsole from './engines/qa/next/QaConsole.jsx';
 import QaGate from './engines/qa/next/QaGate.jsx';
 import Delivery from './engines/qa/delivery/Delivery.jsx';
-import CodeGeneration from './engines/development/generation/CodeGeneration.jsx';
+import CodeGeneration, { reserveGeneration } from './engines/development/generation/CodeGeneration.jsx';
 import Requirements from './engines/requirements/specification/Requirements.jsx';
 import Markdown from './platform/shared/Markdown.jsx';
 import { api, jsonRequest, readSaved, save, removeSaved } from './platform/shared/api.js';
@@ -101,7 +101,9 @@ function Chat({ projectId, onBack }) {
   const outboxKey = `interview-${projectId}-outbox`;
   const [history, setHistory] = useState(null);
   const [stage, setStage] = useState(1);
-  const [availableStage, setAvailableStage] = useState(1);
+  const [documentStage, setAvailableStage] = useState(1);
+  const [previewGeneration, setPreviewGeneration] = useState(null);
+  const availableStage = documentStage === 3 && previewGeneration ? 4 : documentStage;
   const [correction, setCorrection] = useState(null);
   const chatLog = useRef(null);
   const atLatest = useRef(true);
@@ -210,11 +212,16 @@ function Chat({ projectId, onBack }) {
     <Requirements projectId={projectId} stage={stage} correction={correction} setCorrection={setCorrection}
       disabled={!loaded || sending || !!pending} onBusy={setDocumentBusy} onFollowUp={openFollowUp} answering={!!followUp}
       onNavigate={navigate} onAvailability={setAvailableStage}
+      onDocumentChange={() => setPreviewGeneration(null)}
+      onApproved={async document => {
+        await reserveGeneration(projectId, document);
+        if (active.current) navigate(3);
+      }}
       latestSequence={history?.turns.filter(turn => turn.status === 'completed').at(-1)?.sequence}
-      renderImplementation={({ document, available, disabled: implementationDisabled, previewGeneration, onPreview }) => (
+      renderImplementation={({ document, available, disabled: implementationDisabled }) => (
         <CodeGeneration key={document.id} projectId={projectId} document={document}
           available={available} disabled={implementationDisabled}
-          stage={stage} previewGeneration={previewGeneration} onNavigate={navigate} onPreview={onPreview}
+          stage={stage} previewGeneration={previewGeneration} onNavigate={navigate} onPreview={id => { setPreviewGeneration(id); navigate(4); }}
           renderQaGate={({ key, ...props }) => <QaGate key={key} {...props} />}
           renderDelivery={({ key, ...props }) => <Delivery key={key} {...props} />} />
       )}>

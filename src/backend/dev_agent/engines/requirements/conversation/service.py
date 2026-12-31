@@ -3,14 +3,14 @@
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
-from psycopg.rows import dict_row
+from dev_agent.platform.shared.database import LOCK, acquire, connection
+from dev_agent.engines.requirements.projects import require_project
 from pydantic import BaseModel, Field, field_validator
 
 from dev_agent.platform.models import model
 from dev_agent.platform.shared import lifecycle
 
 router = APIRouter(prefix="/api/projects")
-LOCK = 71649201
 
 
 class TurnInput(BaseModel):
@@ -41,69 +41,41 @@ class DeleteInput(BaseModel):
     title: str
 
 
-def initialize(connect):
-    with connect() as db:
-        db.execute("SELECT pg_advisory_xact_lock(%s)", (LOCK,))
-        db.execute("""CREATE TABLE IF NOT EXISTS interview_project (
-            id integer PRIMARY KEY, title text NOT NULL,
-            created_at timestamptz NOT NULL DEFAULT now())""")
-        # Upgrade the original singleton schema without changing project 1 or its turns.
-        db.execute("ALTER TABLE interview_project DROP CONSTRAINT IF EXISTS interview_project_id_check")
-        db.execute("ALTER TABLE interview_project ADD COLUMN IF NOT EXISTS creation_id uuid UNIQUE")
-        db.execute("CREATE SEQUENCE IF NOT EXISTS interview_project_id_seq OWNED BY interview_project.id")
-        db.execute("ALTER TABLE interview_project ALTER COLUMN id SET DEFAULT nextval('interview_project_id_seq')")
-        db.execute("""SELECT setval('interview_project_id_seq', GREATEST(
-            (SELECT COALESCE(MAX(id), 0) + 1 FROM interview_project),
-            (SELECT last_value + CASE WHEN is_called THEN 1 ELSE 0 END FROM interview_project_id_seq)), false)""")
-        db.execute("""CREATE TABLE IF NOT EXISTS interview_turn (
-            sequence bigserial PRIMARY KEY, request_id uuid NOT NULL UNIQUE,
-            project_id integer NOT NULL REFERENCES interview_project(id),
-            content text NOT NULL, answer text,
-            status text NOT NULL CHECK (status IN ('pending', 'completed', 'failed')),
-            error text, model text NOT NULL,
-            created_at timestamptz NOT NULL DEFAULT now(), finished_at timestamptz)""")
-        db.execute("""CREATE TABLE IF NOT EXISTS requirement_draft (
-            id uuid PRIMARY KEY, project_id integer NOT NULL REFERENCES interview_project(id),
-            version integer NOT NULL, schema_version integer NOT NULL DEFAULT 1,
-            source_turns jsonb NOT NULL, content jsonb,
-            status text NOT NULL CHECK (status IN ('pending', 'completed', 'failed')),
-            error text, model text NOT NULL,
-            created_at timestamptz NOT NULL DEFAULT now(), finished_at timestamptz,
-            UNIQUE(project_id, version))""")
-        db.execute("ALTER TABLE requirement_draft ADD COLUMN IF NOT EXISTS parent_id uuid REFERENCES requirement_draft(id)")
-        db.execute("ALTER TABLE requirement_draft ADD COLUMN IF NOT EXISTS origin text NOT NULL DEFAULT 'model'")
-        db.execute("ALTER TABLE requirement_draft ADD COLUMN IF NOT EXISTS change_note text")
-        db.execute("ALTER TABLE requirement_draft ADD COLUMN IF NOT EXISTS revision_request jsonb")
-        db.execute("""CREATE TABLE IF NOT EXISTS requirement_approval (
-            document_id uuid PRIMARY KEY REFERENCES requirement_draft(id) ON DELETE CASCADE,
-            version integer NOT NULL, approved_by text NOT NULL,
-            approved_at timestamptz NOT NULL DEFAULT now())""")
-        db.execute("""CREATE TABLE IF NOT EXISTS code_generation (
-            id uuid PRIMARY KEY, project_id integer NOT NULL, document_id uuid NOT NULL,
-            document_version integer NOT NULL, document jsonb NOT NULL,
-            model text NOT NULL, status text NOT NULL CHECK (status IN ('pending', 'completed', 'failed')),
-            files jsonb, files_sha256 jsonb, error text, created_at timestamptz NOT NULL DEFAULT now(),
-            finished_at timestamptz)""")
-        db.execute("ALTER TABLE code_generation ADD COLUMN IF NOT EXISTS files_sha256 jsonb")
-        db.execute("ALTER TABLE code_generation ADD COLUMN IF NOT EXISTS implementation jsonb")
-        db.execute("ALTER TABLE code_generation ADD COLUMN IF NOT EXISTS official_api_context jsonb")
-        db.execute("""CREATE TABLE IF NOT EXISTS generated_check (
-            id uuid PRIMARY KEY, generation_id uuid NOT NULL REFERENCES code_generation(id) ON DELETE CASCADE,
-            exit_code integer NOT NULL CHECK (exit_code BETWEEN 0 AND 255),
-            log text NOT NULL, recorded_at timestamptz NOT NULL DEFAULT now())""")
-        db.execute("CREATE INDEX IF NOT EXISTS generated_check_generation_idx ON generated_check (generation_id)")
-        db.execute("""CREATE TABLE IF NOT EXISTS execution_run (
-            id uuid PRIMARY KEY, generation_id uuid NOT NULL REFERENCES code_generation(id) ON DELETE CASCADE,
-            status text NOT NULL CHECK (status IN ('queued', 'running', 'completed', 'failed')),
-            stage text NOT NULL DEFAULT 'queued', token uuid, lease_until timestamptz,
-            exit_code integer, log text NOT NULL DEFAULT '', error text,
-            created_at timestamptz NOT NULL DEFAULT now(), finished_at timestamptz)""")
-        db.execute("""CREATE UNIQUE INDEX IF NOT EXISTS execution_run_active
-            ON execution_run ((1)) WHERE status IN ('queued', 'running')""")
-        db.execute("CREATE INDEX IF NOT EXISTS execution_run_generation ON execution_run (generation_id, created_at)")
-        lifecycle.run_initializers(db)
-        db.execute("""UPDATE code_generation SET status='failed', error='interrupted', finished_at=now()
-            WHERE status='pending'""")
+def initialize(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS interview_project (
+        id integer PRIMARY KEY, title text NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now())""")
+    # Upgrade the original singleton schema without changing project 1 or its turns.
+    db.execute("ALTER TABLE interview_project DROP CONSTRAINT IF EXISTS interview_project_id_check")
+    db.execute("ALTER TABLE interview_project ADD COLUMN IF NOT EXISTS creation_id uuid UNIQUE")
+    db.execute("CREATE SEQUENCE IF NOT EXISTS interview_project_id_seq OWNED BY interview_project.id")
+    db.execute("ALTER TABLE interview_project ALTER COLUMN id SET DEFAULT nextval('interview_project_id_seq')")
+    db.execute("""SELECT setval('interview_project_id_seq', GREATEST(
+        (SELECT COALESCE(MAX(id), 0) + 1 FROM interview_project),
+        (SELECT last_value + CASE WHEN is_called THEN 1 ELSE 0 END FROM interview_project_id_seq)), false)""")
+    db.execute("""CREATE TABLE IF NOT EXISTS interview_turn (
+        sequence bigserial PRIMARY KEY, request_id uuid NOT NULL UNIQUE,
+        project_id integer NOT NULL REFERENCES interview_project(id),
+        content text NOT NULL, answer text,
+        status text NOT NULL CHECK (status IN ('pending', 'completed', 'failed')),
+        error text, model text NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now(), finished_at timestamptz)""")
+    db.execute("""CREATE TABLE IF NOT EXISTS requirement_draft (
+        id uuid PRIMARY KEY, project_id integer NOT NULL REFERENCES interview_project(id),
+        version integer NOT NULL, schema_version integer NOT NULL DEFAULT 1,
+        source_turns jsonb NOT NULL, content jsonb,
+        status text NOT NULL CHECK (status IN ('pending', 'completed', 'failed')),
+        error text, model text NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now(), finished_at timestamptz,
+        UNIQUE(project_id, version))""")
+    db.execute("ALTER TABLE requirement_draft ADD COLUMN IF NOT EXISTS parent_id uuid REFERENCES requirement_draft(id)")
+    db.execute("ALTER TABLE requirement_draft ADD COLUMN IF NOT EXISTS origin text NOT NULL DEFAULT 'model'")
+    db.execute("ALTER TABLE requirement_draft ADD COLUMN IF NOT EXISTS change_note text")
+    db.execute("ALTER TABLE requirement_draft ADD COLUMN IF NOT EXISTS revision_request jsonb")
+    db.execute("""CREATE TABLE IF NOT EXISTS requirement_approval (
+        document_id uuid PRIMARY KEY REFERENCES requirement_draft(id) ON DELETE CASCADE,
+        version integer NOT NULL, approved_by text NOT NULL,
+        approved_at timestamptz NOT NULL DEFAULT now())""")
 
 
 def recover(db):
@@ -112,38 +84,6 @@ def recover(db):
         finished_at=now() WHERE status='pending'""")
     db.execute("""UPDATE requirement_draft SET status='failed', error='interrupted',
         finished_at=now() WHERE status='pending'""")
-
-
-def connection():
-    from dev_agent.platform.shared.database import connect
-    db = connect()
-    db.autocommit = True
-    db.row_factory = dict_row
-    return db
-
-
-def require_project(db, project_id):
-    project = db.execute("SELECT * FROM interview_project WHERE id=%s", (project_id,)).fetchone()
-    if not project:
-        raise HTTPException(404, "프로젝트가 없거나 삭제되었습니다. 목록에서 다시 선택하세요.")
-    return project
-
-
-def acquire(db, *, allow_generation=False, allow_execution=False, allow_verification=False):
-    if not db.execute("SELECT pg_try_advisory_lock(%s) AS acquired", (LOCK,)).fetchone()["acquired"]:
-        raise HTTPException(409, "응답을 작성 중입니다. 완료 후 다시 시도하세요.")
-    lifecycle.run_lock_recoveries(db)
-    if not allow_verification and db.execute("""SELECT 1 FROM verification_session
-            WHERE status IN ('queued','running','repair_queued','repairing')""").fetchone():
-        db.execute("SELECT pg_advisory_unlock(%s)", (LOCK,))
-        raise HTTPException(409, "독립 검증·수정이 진행 중입니다. 완료 후 다시 시도하세요.")
-    # A committed reservation owns the slot before the background task starts.
-    if not allow_generation and db.execute("SELECT 1 FROM code_generation WHERE status='pending'").fetchone():
-        db.execute("SELECT pg_advisory_unlock(%s)", (LOCK,))
-        raise HTTPException(409, "코드 생성이 진행 중입니다. 완료 후 다시 시도하세요.")
-    if not allow_execution and db.execute("SELECT 1 FROM execution_run WHERE status IN ('queued', 'running')").fetchone():
-        db.execute("SELECT pg_advisory_unlock(%s)", (LOCK,))
-        raise HTTPException(409, "격리 실행이 예약됐거나 진행 중입니다. 완료 후 다시 시도하세요.")
 
 
 @router.get("")
@@ -184,12 +124,7 @@ def delete_project(project_id: int, data: DeleteInput):
             if data.title != project["title"]:
                 raise HTTPException(409, "삭제할 프로젝트 이름을 정확하게 입력하세요.")
             with db.transaction():
-                if db.execute("SELECT to_regclass('public.qa_next_run') AS table_id").fetchone()["table_id"]:
-                    if db.execute("""SELECT 1 FROM qa_next_run q JOIN code_generation g
-                                  ON g.id=q.generation_id WHERE g.project_id=%s LIMIT 1""",
-                                  (project_id,)).fetchone():
-                        raise HTTPException(409, "보존 중인 독립 QA 증거가 있어 프로젝트를 삭제할 수 없습니다.")
-                db.execute("DELETE FROM code_generation WHERE project_id=%s", (project_id,))
+                lifecycle.before_project_delete(db, project_id)
                 db.execute("DELETE FROM requirement_draft WHERE project_id=%s", (project_id,))
                 db.execute("DELETE FROM interview_turn WHERE project_id=%s", (project_id,))
                 db.execute("DELETE FROM interview_project WHERE id=%s", (project_id,))

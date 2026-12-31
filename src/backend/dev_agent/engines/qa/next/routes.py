@@ -9,7 +9,8 @@ from fastapi import APIRouter, HTTPException, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict
 
-from dev_agent.engines.requirements.conversation.service import connection
+from dev_agent.engines.development import storage
+from dev_agent.platform.shared.database import connection
 from dev_agent.engines.requirements.specification.service import require_approved_document
 from .reports import evidence_zip, pdf_report
 from .config import active
@@ -114,8 +115,7 @@ def reserve(db, generation, feedback_id=None):
         if active():
             check_id = uuid4()
             db.execute("UPDATE qa_next_run SET preflight_id=%s WHERE id=%s", (check_id, rid))
-            db.execute("""INSERT INTO execution_run(id,generation_id,status)
-                VALUES (%s,%s,'queued')""", (check_id, generation['id']))
+            storage.queue_execution(db, check_id, generation['id'])
     return rid
 
 
@@ -132,9 +132,9 @@ def insert_run(db, generation, feedback_id, rid):
 def enqueue(body: Start):
     with connection() as db:
         if active():
-            from dev_agent.engines.requirements.conversation import service as interview
+            from dev_agent.platform.shared import database
             from dev_agent.engines.qa.verification.service import current
-            interview.acquire(db)
+            database.acquire(db)
         generation = approved(db, body.generation_id)
         if active():
             current(db, generation["project_id"], body.generation_id)

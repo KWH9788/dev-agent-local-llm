@@ -11,7 +11,7 @@ from pydantic import ValidationError
 from dev_agent.engines.requirements.conversation import service as interview
 from dev_agent.platform.models import model
 from dev_agent.engines.requirements.specification import service as requirements
-from dev_agent.main import connect
+from dev_agent.main import connect, wiring
 from tests.unit.requirements.test_requirements import CONTENT
 
 
@@ -27,7 +27,7 @@ def ready_content():
 
 class ApprovalTests(unittest.TestCase):
     def setUp(self):
-        interview.initialize(connect)
+        wiring.initialize(connect)
         with connect() as db:
             db.execute("TRUNCATE requirement_approval, requirement_draft, interview_turn, interview_project RESTART IDENTITY CASCADE")
         self.project = interview.create_project(interview.ProjectInput(request_id=uuid4(), title="승인 검증"))["id"]
@@ -136,7 +136,7 @@ class ApprovalTests(unittest.TestCase):
         self.assertEqual(approval["version"], 1)
         self.assertEqual(self.approve(), approval)
         self.assertEqual(requirements.approved_document(self.project, self.base["id"], 1)["document"], self.base)
-        interview.initialize(connect)
+        wiring.initialize(connect)
         self.assertEqual(requirements.review_draft(self.project, self.base["id"])["approval"], approval)
         revised = requirements.revise_draft(self.project, self.base["id"], self.revision_input())
         self.assertIsNone(requirements.review_draft(self.project, revised["id"])["approval"])
@@ -216,8 +216,8 @@ class ApprovalTests(unittest.TestCase):
             db.execute("DROP TABLE requirement_approval")
             for column in ("parent_id", "origin", "change_note", "revision_request"):
                 db.execute(f"ALTER TABLE requirement_draft DROP COLUMN {column}")
-        interview.initialize(connect)
-        interview.initialize(connect)
+        wiring.initialize(connect)
+        wiring.initialize(connect)
         self.assertEqual(requirements.get_draft(self.project, self.base["id"]), self.base)
         self.assertTrue(requirements.review_draft(self.project, self.base["id"])["can_approve"])
         self.approve()

@@ -14,13 +14,13 @@ from dev_agent.engines.development.generation import service as generation
 from dev_agent.engines.requirements.conversation import service as interview
 from dev_agent.platform.models import model
 from dev_agent.engines.requirements.specification import service as requirements
-from dev_agent.main import connect
+from dev_agent.main import connect, wiring
 from tests.unit.requirements.test_approval import ready_content
 
 
 class ExecutionTests(unittest.TestCase):
     def setUp(self):
-        interview.initialize(connect)
+        wiring.initialize(connect)
         with connect() as db:
             db.execute("""TRUNCATE execution_run, generated_check, code_generation, requirement_approval,
                 requirement_draft, interview_turn, interview_project RESTART IDENTITY CASCADE""")
@@ -71,7 +71,7 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual((saved["status"], saved["exit_code"]), ("completed", 0))
         self.assertEqual(saved["log"], "all\\0passed")
         self.assertEqual(execution.update(self.payload.request_id, token, "tests", "all\x00passed", 0), saved)
-        interview.initialize(connect)
+        wiring.initialize(connect)
         self.assertEqual(execution.get_run(self.project, self.generation_id, row["id"]), saved)
 
     def test_global_slot_is_held_from_reservation_until_failure_or_cancellation(self):

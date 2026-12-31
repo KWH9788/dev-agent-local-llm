@@ -15,7 +15,7 @@ from dev_agent.engines.requirements.conversation import service as interview
 from dev_agent.platform.models import model
 from dev_agent.engines.requirements.specification import service as requirements
 from dev_agent.engines.qa.verification import service as verification
-from dev_agent.main import connect
+from dev_agent.main import connect, wiring
 from tests.fixtures.browser_fixture import PLAN,IMPLEMENTATION,content,files,model_proposal,review
 from tests.unit.qa.test_browser import observations
 
@@ -208,7 +208,7 @@ class BrowserStateTests(unittest.TestCase):
         self.assertEqual(rows[str(unrelated)]['status'],'running')
 
     def setUp(self):
-        interview.initialize(connect)
+        wiring.initialize(connect)
         with connect() as db:db.execute('TRUNCATE execution_run,generated_check,code_generation,requirement_approval,requirement_draft,interview_turn,interview_project RESTART IDENTITY CASCADE')
         self.project,self.generation,self.document=seed()
         self.session=uuid4()
