@@ -36,9 +36,10 @@ API: include method, path (relative /path), status_code (integer), optional json
 returned data as well as successful status. No URLs, executable code or templates.
 If http_checks are supplied, emit one API action per check, in order, without
 request fields. The approved requests are bound automatically. Preserve all UI
-steps. Permission cases require direct API denial even if UI hides a control.
-Keep explicit HTTP methods, routes and statuses. For uncontracted permission
-cases the last API request must demonstrate the denial. Use browser actions
+steps. For browser_grant=true perform the allowed operation in the browser only.
+Never invent an API for it. Other permission cases require direct API denial
+even if UI hides a control. Keep explicit methods, routes and statuses. For
+uncontracted restrictions the last API request must demonstrate denial. Use browser actions
 for UI interactions, even when another engine must also check the same step.
 Never invent permissions or weaken the approved expected result.
 """
@@ -47,6 +48,29 @@ Never invent permissions or weaken the approved expected result.
 def _require(valid, message):
     if not valid:
         raise PlanHeld(message)
+
+
+def _browser_grant(approved, scenario):
+    """Only explicit single-user grants without an authentication or HTTP boundary."""
+    roles = approved.get("roles") or []
+    if (scenario["kind"] != "permission" or scenario.get("http_checks")
+            or len(roles) != 1 or roles[0]["name"] != "단일 사용자" or not roles[0]["permissions"]):
+        return False
+    if not any(re.fullmatch(r"(?:사용자 인증 및 )?로그인(?: 기능)?", item)
+               for item in approved.get("out_of_scope", [])):
+        return False
+    action = " ".join(scenario["steps"])
+    if not action.startswith(("단일 사용자", "로그인 없이")):
+        return False
+    # Require a named approved operation, not just a nonempty role.
+    operations = {permission.split()[-1].split("(")[0] for permission in roles[0]["permissions"]}
+    if not any(len(op) >= 2 and re.search(r"(?<!\w)" + re.escape(op), action) for op in operations):
+        return False
+    text = " ".join([action.removeprefix("로그인 없이"), scenario["expected"], *roles[0]["permissions"]])
+    return not re.search(
+        r"HTTP|API|\b(?:GET|POST|PUT|PATCH|DELETE)\s+/|401|403|404|denied|forbidden|unauthorized|"
+        r"거부|차단|제한|금지|불가|없|않|못|숨|비활성|관리자|다른 사용자|타인|권한 부족|실패|불허|반려", text, re.I
+    )
 
 
 def _cases(approved):
@@ -66,6 +90,7 @@ def _cases(approved):
                 "description": requirement["description"],
                 "title": requirement["title"],
                 **scenario,
+                "browser_grant": _browser_grant(approved, scenario),
             }
     _require(cases and not approved.get("open_questions"), "Incomplete approval")
     return cases
@@ -135,7 +160,7 @@ def _coverage(source, rows):
         actions = [row for row in rows if row["source_step"] == index]
         if re.search(r"\bclick\b|클릭", procedure, re.I):
             _require(any(row["engine"] == "browser" and browser_action(row["action"])[0] == "click"
-                         for row in actions), "Missing click action")
+                         for row in actions), f"Missing click action at source_step {index}. Include Click LABEL on this step")
         for method, path in re.findall(
             r"\b(GET|POST|PATCH|DELETE|PUT)\s+(/[a-zA-Z0-9_./?=&-]*)(?=$|[\s\]\x60,)])",
             procedure,
@@ -161,7 +186,13 @@ def _coverage(source, rows):
     }
     if explicit:
         _require(status in explicit, "Missing approved HTTP status")
-    if source["kind"] == "permission":
+    if source["browser_grant"]:
+        _require(not api, "Exercise the approved grant in the browser only")
+        controls = [browser_action(row["action"]) for row in rows]
+        _require(any(op != "observe" and label in source["steps"][row["source_step"] - 1]
+                     for row, (op, label, _) in zip(rows, controls, strict=True)),
+                 "Interact with a named control copied from the approved browser grant")
+    elif source["kind"] == "permission":
         _require(status in (401, 403, 404), "Direct denial must be the final API check")
         if targets:
             _require(
@@ -179,7 +210,7 @@ def _coverage(source, rows):
 def _compile(cases, proposal):
     _require(isinstance(proposal, list) and proposal, "Expected nonempty JSON array")
     result = []
-    for key, source in cases.items():
+    for case_number, (key, source) in enumerate(cases.items(), 1):
         start = len(result)
         checks = source.get("http_checks") or []
         api_count = step = 0
@@ -239,8 +270,11 @@ def _compile(cases, proposal):
             "Changed expected result",
         )
         _require(not checks or api_count == len(checks), "Missing HTTP checks")
-        _coverage(source, result[start:])
-        if source["kind"] == "permission":
+        try:
+            _coverage(source, result[start:])
+        except PlanHeld as exc:
+            raise PlanHeld(f"Scenario {case_number}: {exc}") from exc
+        if source["kind"] == "permission" and not source["browser_grant"]:
             explicit = {
                 int(v)
                 for v in re.findall(r"(?<!\d)(401|403|404)(?!\d)", source["expected"])
@@ -291,6 +325,7 @@ def generate_plan(approved: dict, model: Callable[[str], str]) -> list[dict]:
     view = {
         key: {
             **case,
+            "steps": [{"source_step": i, "procedure": text} for i, text in enumerate(case["steps"], 1)],
             "http_checks": [c["source"] for c in case.get("http_checks") or []],
         }
         for key, case in cases.items()
@@ -309,4 +344,4 @@ def generate_plan(approved: dict, model: Callable[[str], str]) -> list[dict]:
         except (KeyError, ValueError, TypeError, RecursionError) as exc:
             reason = str(exc) if isinstance(exc, PlanHeld) else "Invalid JSON structure"
             feedback = f"\nRegenerate the complete plan. {reason}."
-    raise PlanHeld("Plan validation failed after two regenerations")
+    raise PlanHeld(f"Plan validation failed after two regenerations: {reason}")

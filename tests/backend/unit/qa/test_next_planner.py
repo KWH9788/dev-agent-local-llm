@@ -60,6 +60,39 @@ class PlannerTests(unittest.TestCase):
                 rows = [dict(self.rows[0], action=action), *self.rows[1:]]
                 generate_plan(self.approved, Mock(return_value=json.dumps(rows)))
 
+    def test_single_user_grant_is_exercised_in_browser_and_rebound(self):
+        self.approved.update(roles=[dict(name="단일 사용자", permissions=["내보내기"])],
+                             out_of_scope=["로그인 기능"])
+        self.cases[-1].update(steps=["단일 사용자가 내보내기 버튼을 클릭한다."], expected="파일이 저장된다.")
+        self.rows[-1] = dict(self.rows[0], case="R1:3", action="Click 내보내기", expected="파일이 저장된다.")
+        model = Mock(return_value=json.dumps(self.rows))
+        plan = generate_plan(self.approved, model)
+        self.assertEqual(validate_plan(self.approved, plan), plan)
+        self.assertIn('"source_step": 2', model.call_args.args[0])
+        for expected in ("접근 거부", "다른 자료는 볼 수 없습니다.", "HTTP 403", "Access denied"):
+            self.cases[-1]["expected"] = self.rows[-1]["expected"] = expected
+            with self.subTest(expected=expected), self.assertRaises(PlanHeld):
+                generate_plan(self.approved, Mock(return_value=json.dumps(self.rows)))
+        self.cases[-1]["expected"] = "파일이 저장된다."
+        for value in (["조회"], []):
+            self.approved["roles"][0]["permissions"] = value
+            with self.assertRaises(PlanHeld):
+                validate_plan(self.approved, plan)
+        self.approved["roles"][0]["permissions"] = ["내보내기"]
+        self.cases[-1]["steps"] = ["로그인 없이 내보내기를 수행한다."]
+        self.assertEqual(validate_plan(self.approved, plan), plan)
+        for changes in (dict(action="Observe"), dict(action="Click 다른기능"), dict(engine="api", method="GET", path="/", status_code=403)):
+            altered = [*plan[:-1], dict(plan[-1], **changes)]
+            with self.assertRaises(PlanHeld):
+                validate_plan(self.approved, altered)
+        self.approved["roles"].append(dict(name="관리자", permissions=["관리"]))
+        with self.assertRaises(PlanHeld):
+            validate_plan(self.approved, plan)
+
+    def test_final_failure_retains_safe_validation_reason(self):
+        with self.assertRaisesRegex(PlanHeld, "Missing approved scenario"):
+            generate_plan(self.approved, Mock(return_value=json.dumps(self.rows[:-1])))
+
     def test_bounded_regeneration_and_replay(self):
         model = Mock(side_effect=["not JSON", json.dumps(self.rows[:-1]), json.dumps(self.rows)])
         plan = generate_plan(self.approved, model)
