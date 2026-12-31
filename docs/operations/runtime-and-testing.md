@@ -43,7 +43,10 @@ docker compose -p dev-agent-preview-dns -f config/compose/preview-dns.yaml up -d
 | 정적 가드레일 · 결정 구조 | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-decisions.ps1` | CORE ID, Python 문법, 도메인 경계, CORE-005/Docker 격리, 문서 예산·링크 |
 | 백엔드 · 프런트엔드 정적 린트 | `ruff check src/backend tests/backend scripts` · `npx --yes oxlint@1.100.0 -c .oxlintrc.json --deny-warnings src/frontend/src tests/frontend` | Python(`ruff.toml`) 및 JS/JSX(`.oxlintrc.json`) 버그·미사용·React 핵심 규칙 차단 |
 | 통합 검증 · 증거 수집 | `python scripts/verify-and-collect.py --mode quick [--probe-url URL]` | 변경 도메인 판별 → 정적·단위·(full 시 Docker) 검증 + 라이브 표면 관측 → `evidence.json`/`pr-evidence.md` 생성 |
-| EVAL-001 로컬 모델 벤치마크 | `python scripts/eval/run-eval.py --base-url URL [--stages 1,2] [--split dev\|eval] [--compare BASE.json]` | 자연어 브리프만으로 인터뷰→승인→생성→독립 QA 실행, 전체 분모 통과율·회귀 리포트 생성 |
+| DGX 실행 전 검사 | `python scripts/eval/run-eval.py --check-host` | 세션 시작 전 Compose 설정, 모델 주소·토큰 형식, QA 이미지와 복사할 소스 권한 확인 |
+| EVAL-001 로컬 모델 벤치마크 | `python scripts/eval/run-eval.py --dgx --base-url URL --stages 1,2 --split dev --timeout 1800 [--compare BASE.json]` | DGX에서 단독 실행한다. 앱·API 리비전과 QA 모드를 확인한 후 모델 준비·추론 HTTP 시간 및 단계별 도달률을 기록한다. 다른 호스트에서는 `--dgx` 없이 호출하며 시간 분리는 미측정이다. |
+| 기존 증거 재집계 | `python scripts/eval/run-eval.py --restore-archive ZIP --out NEW_DIR` | 승인 전 중단된 v1 증거의 문서 ID와 버전을 확인한다. 기존 결과는 덮어쓰지 않는다. |
+| 미리보기 별도 판정 | `python scripts/eval/run-eval.py --preview-evidence FILE.json` | 독립 관측 배열에서 각 `id`의 `action_performed`, `expected`, `observed`를 대조한다. 차단·미확인·실패가 있으면 종료 1이며 자동 기준선에 합산하지 않는다. |
 | 프런트엔드 단위 테스트 | `npm --prefix src/frontend test` | 요청 ID, 임시 편집 격리, 승인 버튼 비활성화 등 Node 내장 러너 |
 | 최소 서비스 · DB 영속성 | `bash tests/runners/test-foundation.sh` | DB 연결·장애 503·복구·재생성 보존·프록시 (전용 `foundation-test*` 프로젝트) |
 | 전체 제품 흐름 · 독립 QA | `bash tests/runners/test-interview.sh` | 인터뷰·편집·승인·코드 생성·격리 실행·독립 QA·3회 수정 한도·미리보기·ZIP |

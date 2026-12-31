@@ -68,7 +68,8 @@ def generate(messages, *, prompt=PROMPT, max_tokens=2048):
                                      headers={"Content-Type": "application/json"})
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
     try:
-        with opener.open(request, timeout=90) as response:
+        from dev_agent.platform.models.timing import measure
+        with measure("inference_http", "document"), opener.open(request, timeout=90) as response:
             raw = response.read(1_000_001)
         if len(raw) > 1_000_000:
             raise ValueError()

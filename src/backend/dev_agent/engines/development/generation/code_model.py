@@ -116,7 +116,8 @@ def request_json(prompt, payload, *, schema=None, verification=False):
                                      headers={"Content-Type": "application/json"})
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), model.NoRedirect())
     try:
-        with opener.open(request, timeout=600) as response:
+        from dev_agent.platform.models.timing import measure
+        with measure("inference_http", "verification" if verification else "code"), opener.open(request, timeout=600) as response:
             raw = response.read(1_000_001)
     except TimeoutError:
         raise model.ModelError("timeout") from None

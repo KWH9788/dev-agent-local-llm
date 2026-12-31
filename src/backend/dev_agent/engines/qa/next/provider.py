@@ -46,7 +46,8 @@ def infer(role, payload):
     req = urllib.request.Request(
         base + "/chat/completions", data, {"Content-Type": "application/json"}
     )
-    with opener.open(req, timeout=300) as reply:
+    from dev_agent.platform.models.timing import measure
+    with measure("inference_http", role), opener.open(req, timeout=300) as reply:
         result = json.loads(reply.read(1_000_001))
     if result["model"] != selected or result["choices"][0]["finish_reason"] != "stop":
         raise ValueError("model or completion mismatch")
