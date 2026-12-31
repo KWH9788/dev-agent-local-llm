@@ -28,6 +28,10 @@ The browser starts at /. For an initial read-only page or visibility check use
 action "Observe", condition "Page ready", and a visible checkpoint such as
 "The LABEL button is visible." Never click to observe. Preserve later actions.
 For a text field use "Fill LABEL = VALUE" and for a native dropdown "Select LABEL = VALUE".
+Use "FillExact LABEL = JSON_STRING" for empty or whitespace-sensitive input.
+For a native checkbox use "Check LABEL" or "Uncheck LABEL" to change its state.
+For an explicit page reload use "Reload" on that source_step, condition "Page ready".
+Do not substitute Observe for Reload or Click. Never invent navigation or run scripts.
 No trailing punctuation on Fill/Select. Preserve original language, including Korean labels.
 Use one action per row. For multiple interactions repeat source_step with intermediate
 observable checkpoints. Never combine actions in one string. Use only non-secret test data.
@@ -158,6 +162,10 @@ def _coverage(source, rows):
     targets = []
     for index, procedure in enumerate(source["steps"], 1):
         actions = [row for row in rows if row["source_step"] == index]
+        reloads = sum(row["engine"] == "browser" and browser_action(row["action"])[0] == "reload"
+                      for row in actions)
+        needs_reload = bool(re.search(r"새로\s*고침|\breload\b|\brefresh (?:the )?page\b", procedure, re.I))
+        _require(reloads == int(needs_reload), f"Reload only on an explicit page reload at source_step {index}")
         if re.search(r"\bclick\b|클릭", procedure, re.I):
             _require(any(row["engine"] == "browser" and browser_action(row["action"])[0] == "click"
                          for row in actions), f"Missing click action at source_step {index}. Include Click LABEL on this step")
@@ -189,7 +197,7 @@ def _coverage(source, rows):
     if source["browser_grant"]:
         _require(not api, "Exercise the approved grant in the browser only")
         controls = [browser_action(row["action"]) for row in rows]
-        _require(any(op != "observe" and label in source["steps"][row["source_step"] - 1]
+        _require(any(label and label in source["steps"][row["source_step"] - 1]
                      for row, (op, label, _) in zip(rows, controls, strict=True)),
                  "Interact with a named control copied from the approved browser grant")
     elif source["kind"] == "permission":
@@ -241,7 +249,7 @@ def _compile(cases, proposal):
                 try:
                     browser_action(action["action"])
                 except ValueError as exc:
-                    raise PlanHeld("Use one Observe, Click, Fill or Select per browser action") from exc
+                    raise PlanHeld("Use one Observe, Click, Fill, FillExact, Select, Check, Uncheck or Reload per browser action") from exc
             allowed = {"case", "source_step", "engine", *text}
             row = {k: v for k, v in action.items() if k != "case"}
             if engine == "api":
