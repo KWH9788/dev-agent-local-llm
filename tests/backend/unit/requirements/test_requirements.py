@@ -9,7 +9,7 @@ from fastapi import HTTPException
 from dev_agent.engines.requirements.conversation import service as interview
 from dev_agent.platform.models import model
 from dev_agent.engines.requirements.specification import service as requirements
-from dev_agent.main import connect
+from dev_agent.main import connect, wiring
 
 
 CONTENT = {
@@ -23,7 +23,7 @@ CONTENT = {
 
 class RequirementsTests(unittest.TestCase):
     def setUp(self):
-        interview.initialize(connect)
+        wiring.initialize(connect)
         with connect() as db:
             db.execute("TRUNCATE requirement_approval, requirement_draft, interview_turn, interview_project RESTART IDENTITY CASCADE")
         self.project = interview.create_project(interview.ProjectInput(request_id=uuid4(), title="초안 검증"))["id"]
@@ -53,7 +53,7 @@ class RequirementsTests(unittest.TestCase):
         self.assertEqual(len(second["source_turns"]), 2)
         self.assertEqual(requirements.get_draft(self.project, request_id), first)
         self.assertEqual([r["version"] for r in requirements.list_drafts(self.project)["drafts"]], [2, 1])
-        interview.initialize(connect)
+        wiring.initialize(connect)
         self.assertEqual(requirements.get_draft(self.project, request_id), first)
 
     def test_missing_malformed_and_extra_fields_fail_without_success_content(self):

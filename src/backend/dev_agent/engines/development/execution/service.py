@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict
 
 from dev_agent.platform.shared import artifacts, lifecycle
 from dev_agent.engines.development.generation import service as generation
-from dev_agent.engines.requirements.conversation import service as interview
+from dev_agent.platform.shared import database
 from dev_agent.engines.requirements.specification import service as requirements
 
 router = APIRouter(prefix="/api/projects/{project_id}/generations/{generation_id}/runs")
@@ -45,8 +45,8 @@ def require_current(db, project_id, generation_id):
 
 @router.post("")
 def reserve(project_id: int, generation_id: UUID, data: RunInput):
-    with interview.connection() as db:
-        interview.acquire(db, allow_execution=True)
+    with database.connection() as db:
+        database.acquire(db, allow_execution=True)
         try:
             generation.get_generation(project_id, generation_id)
             existing = db.execute("SELECT * FROM execution_run WHERE id=%s", (data.request_id,)).fetchone()
@@ -61,7 +61,7 @@ def reserve(project_id: int, generation_id: UUID, data: RunInput):
                 RETURNING *""", (data.request_id, generation_id)).fetchone()
             return public(row)
         finally:
-            db.execute("SELECT pg_advisory_unlock(%s)", (interview.LOCK,))
+            db.execute("SELECT pg_advisory_unlock(%s)", (database.LOCK,))
 
 
 def public(row):
@@ -71,7 +71,7 @@ def public(row):
 @router.get("")
 def list_runs(project_id: int, generation_id: UUID):
     generation.get_generation(project_id, generation_id)
-    with interview.connection() as db:
+    with database.connection() as db:
         recover(db)
         rows = db.execute("""SELECT id, generation_id, status, stage, exit_code, error, created_at, finished_at
             FROM execution_run WHERE generation_id=%s ORDER BY created_at DESC LIMIT 20""", (generation_id,)).fetchall()
@@ -81,7 +81,7 @@ def list_runs(project_id: int, generation_id: UUID):
 @router.get("/{run_id}")
 def get_run(project_id: int, generation_id: UUID, run_id: UUID):
     generation.get_generation(project_id, generation_id)
-    with interview.connection() as db:
+    with database.connection() as db:
         recover(db)
         row = db.execute("SELECT * FROM execution_run WHERE id=%s AND generation_id=%s", (run_id, generation_id)).fetchone()
         if not row:
@@ -92,8 +92,8 @@ def get_run(project_id: int, generation_id: UUID, run_id: UUID):
 @router.post("/{run_id}/cancel")
 def cancel(project_id: int, generation_id: UUID, run_id: UUID):
     generation.get_generation(project_id, generation_id)
-    with interview.connection() as db:
-        interview.acquire(db, allow_execution=True)
+    with database.connection() as db:
+        database.acquire(db, allow_execution=True)
         try:
             row = db.execute("""UPDATE execution_run SET status='failed', error='cancelled', finished_at=now()
                 WHERE id=%s AND generation_id=%s AND status='queued' RETURNING *""", (run_id, generation_id)).fetchone()
@@ -101,12 +101,12 @@ def cancel(project_id: int, generation_id: UUID, run_id: UUID):
                 raise HTTPException(409, "실행기 연결 대기 중인 예약만 취소할 수 있습니다.")
             return public(row)
         finally:
-            db.execute("SELECT pg_advisory_unlock(%s)", (interview.LOCK,))
+            db.execute("SELECT pg_advisory_unlock(%s)", (database.LOCK,))
 
 
 def claim(run_id):
-    with interview.connection() as db:
-        interview.acquire(db, allow_execution=True)
+    with database.connection() as db:
+        database.acquire(db, allow_execution=True)
         try:
             row = db.execute("SELECT * FROM execution_run WHERE id=%s", (run_id,)).fetchone()
             if not row or row["status"] != "queued":
@@ -124,14 +124,14 @@ def claim(run_id):
                 lease_until=clock_timestamp()+interval '5 minutes' WHERE id=%s""", (token, run_id))
             return dict(artifact, execution={"id": str(run_id), "token": str(token)})
         finally:
-            db.execute("SELECT pg_advisory_unlock(%s)", (interview.LOCK,))
+            db.execute("SELECT pg_advisory_unlock(%s)", (database.LOCK,))
 
 
 def update(run_id, token, stage, log, exit_code=None):
     log = log.replace("\x00", "\\0")
     if len(log.encode("utf-8")) > 1048576:
         raise ValueError("Execution log exceeds the evidence limit")
-    with interview.connection() as db, db.transaction():
+    with database.connection() as db, db.transaction():
         recover(db)
         row = db.execute("SELECT * FROM execution_run WHERE id=%s FOR UPDATE", (run_id,)).fetchone()
         if not row or row["token"] != token:
@@ -159,7 +159,7 @@ def main():
     if action == "next":
         from dev_agent.platform.shared.worker_poll import poll
         def find():
-            with interview.connection() as db:
+            with database.connection() as db:
                 recover(db)
                 row = db.execute("SELECT id FROM execution_run WHERE status='queued' ORDER BY created_at LIMIT 1").fetchone()
                 return row["id"] if row else ""
@@ -174,9 +174,6 @@ def main():
         print(json.dumps(result, default=str, ensure_ascii=False))
     else:
         raise ValueError("Unknown execution worker command")
-
-
-lifecycle.register_lock_recovery(recover)
 
 
 if __name__ == "__main__":

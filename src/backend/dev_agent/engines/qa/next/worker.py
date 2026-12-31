@@ -8,7 +8,7 @@ import sys
 from uuid import uuid4
 
 from psycopg.types.json import Jsonb
-from dev_agent.engines.requirements.conversation.service import connection
+from dev_agent.platform.shared.database import connection
 from dev_agent.engines.development.generation.code_model import repair_artifact
 from .routes import approved, digest, expire, origin_hash
 from .planner import generate_plan, validate_plan

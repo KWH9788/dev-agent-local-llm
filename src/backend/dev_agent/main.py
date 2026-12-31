@@ -23,7 +23,7 @@ wiring.wire()
 
 @asynccontextmanager
 async def lifespan(app):
-    interview.initialize(connect)
+    wiring.initialize(connect)
     qa_next.initialize()
     yield
 

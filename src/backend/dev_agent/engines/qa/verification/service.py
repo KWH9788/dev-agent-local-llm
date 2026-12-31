@@ -9,11 +9,15 @@ from fastapi import APIRouter, HTTPException
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field
 
-from dev_agent.platform.shared import artifacts, lifecycle
+from dev_agent.engines.development import storage
+from dev_agent.engines.qa.verification.repair_policy import (
+    repair_budget as repair_budget, can_attempt_repair as can_attempt_repair, repair_issue_ids as repair_issue_ids,
+)
+from dev_agent.platform.shared import artifacts
 from dev_agent.engines.development.generation import code_model
 from dev_agent.engines.development.execution import service as execution
 from dev_agent.engines.development.generation import service as generation
-from dev_agent.engines.requirements.conversation import service as interview
+from dev_agent.platform.shared import database
 from dev_agent.engines.qa.delivery import preview_feedback
 from dev_agent.engines.qa.verification import browser_plan
 from dev_agent.engines.qa.verification import verification_model
@@ -22,38 +26,6 @@ from dev_agent.engines.qa.next.config import active
 
 router = APIRouter(prefix="/api/projects/{project_id}/generations/{generation_id}/verifications")
 ACTIVE = ("queued", "running", "repair_queued", "repairing")
-
-
-def initialize(db):
-    db.execute("ALTER TABLE code_generation ADD COLUMN IF NOT EXISTS parent_generation_id uuid")
-    db.execute("""CREATE TABLE IF NOT EXISTS verification_session (
-        id uuid PRIMARY KEY, root_generation_id uuid NOT NULL REFERENCES code_generation(id) ON DELETE CASCADE,
-        current_generation_id uuid NOT NULL REFERENCES code_generation(id) ON DELETE CASCADE,
-        status text NOT NULL CHECK(status IN ('queued','running','repair_queued','repairing','passed','held')),
-        plan jsonb, plan_sha256 text, token uuid, lease_until timestamptz,
-        error text, help text, created_at timestamptz NOT NULL DEFAULT now(), finished_at timestamptz)""")
-    db.execute("ALTER TABLE verification_session DROP CONSTRAINT IF EXISTS verification_session_root_generation_id_key")
-    db.execute("ALTER TABLE verification_session ADD COLUMN IF NOT EXISTS work_id uuid")
-    db.execute("ALTER TABLE verification_session ADD COLUMN IF NOT EXISTS operator_revision jsonb")
-    db.execute("""CREATE UNIQUE INDEX IF NOT EXISTS verification_active ON verification_session ((1))
-        WHERE status IN ('queued','running','repair_queued','repairing')""")
-    db.execute("""CREATE TABLE IF NOT EXISTS verification_attempt (
-        id uuid PRIMARY KEY, session_id uuid NOT NULL REFERENCES verification_session(id) ON DELETE CASCADE,
-        generation_id uuid NOT NULL REFERENCES code_generation(id) ON DELETE CASCADE,
-        plan_sha256 text, files_sha256 jsonb NOT NULL, status text NOT NULL DEFAULT 'pending',
-        results jsonb, log text, exit_code integer, created_at timestamptz NOT NULL DEFAULT now(), finished_at timestamptz)""")
-    db.execute("""CREATE TABLE IF NOT EXISTS verification_issue (
-        document_id uuid NOT NULL REFERENCES requirement_draft(id) ON DELETE CASCADE,
-        scenario_id text NOT NULL, attempts integer NOT NULL DEFAULT 0 CHECK(attempts BETWEEN 0 AND 3),
-        report jsonb NOT NULL, resolved boolean NOT NULL DEFAULT false,
-        PRIMARY KEY(document_id, scenario_id))""")
-    db.execute("""CREATE TABLE IF NOT EXISTS verification_repair (
-        id uuid PRIMARY KEY, session_id uuid NOT NULL REFERENCES verification_session(id) ON DELETE CASCADE,
-        source_generation_id uuid NOT NULL REFERENCES code_generation(id) ON DELETE CASCADE,
-        generation_id uuid NOT NULL REFERENCES code_generation(id) ON DELETE CASCADE,
-        issue_counts jsonb NOT NULL, status text NOT NULL DEFAULT 'pending', error text,
-        created_at timestamptz NOT NULL DEFAULT now(), finished_at timestamptz)""")
-    db.execute("ALTER TABLE verification_attempt ADD COLUMN IF NOT EXISTS planning_trace jsonb NOT NULL DEFAULT '[]'")
 
 
 def require_legacy_writes():
@@ -67,14 +39,16 @@ def recover(db):
     db.execute("""UPDATE verification_session SET status='held', error='worker_timeout',
         help='실행기가 중단됐습니다. 마지막 실행과 수정 기록을 확인하고 운영자 도움이 필요합니다.', finished_at=clock_timestamp()
         WHERE status IN ('running','repairing') AND lease_until<clock_timestamp()""")
-    db.execute("""UPDATE code_generation g SET status='failed', error='verification_interrupted', finished_at=now()
-        FROM verification_repair r JOIN verification_session s ON s.id=r.session_id
-        WHERE r.generation_id=g.id AND r.status='pending' AND s.status='held' AND g.status='pending'""")
+    pending = db.execute("""SELECT r.generation_id FROM verification_repair r
+        JOIN verification_session s ON s.id=r.session_id
+        WHERE r.status='pending' AND s.status='held'""").fetchall()
+    storage.interrupt_revisions(db, [row["generation_id"] for row in pending])
     db.execute("""UPDATE verification_attempt a SET status='held', log=COALESCE(a.log,''), finished_at=now()
         FROM verification_session s WHERE s.id=a.session_id AND s.status='held' AND a.status='pending'""")
-    db.execute("""UPDATE execution_run e SET status='failed',error='verification_interrupted',finished_at=clock_timestamp()
-        FROM verification_session s WHERE s.status='held' AND e.status='running'
-        AND e.token=s.token AND e.generation_id=s.current_generation_id""")
+    interrupted = db.execute("""SELECT e.id FROM execution_run e JOIN verification_session s
+        ON e.token=s.token AND e.generation_id=s.current_generation_id
+        WHERE s.status='held' AND e.status='running'""").fetchall()
+    storage.interrupt_executions(db, [row["id"] for row in interrupted])
     db.execute("""UPDATE verification_repair r SET status='failed', error='interrupted', finished_at=now()
         FROM verification_session s WHERE s.id=r.session_id AND s.status='held' AND r.status='pending'""")
 
@@ -121,8 +95,8 @@ def previous_plan(db, source):
 @router.post("")
 def reserve(project_id: int, generation_id: UUID, data: ReserveInput):
     require_legacy_writes()
-    with interview.connection() as db:
-        interview.acquire(db, allow_verification=True)
+    with database.connection() as db:
+        database.acquire(db, allow_verification=True)
         try:
             generation.get_generation(project_id, generation_id)
             old = db.execute("SELECT * FROM verification_session WHERE id=%s", (data.request_id,)).fetchone()
@@ -140,7 +114,7 @@ def reserve(project_id: int, generation_id: UUID, data: ReserveInput):
                 (data.request_id, generation_id, generation_id, Jsonb(previous["plan"]) if previous else None,
                  previous["plan_sha256"] if previous else None)).fetchone())
         finally:
-            db.execute("SELECT pg_advisory_unlock(%s)", (interview.LOCK,))
+            db.execute("SELECT pg_advisory_unlock(%s)", (database.LOCK,))
 
 
 def register_operator_revision(session_id, generation_id, data):
@@ -154,8 +128,8 @@ def register_operator_revision(session_id, generation_id, data):
         'note': note, 'changes': data.changes,
     }, sort_keys=True).encode()).hexdigest()
     revision = {'source_session_id': str(session_id), 'note': note, 'request_sha256': request_hash}
-    with interview.connection() as db:
-        interview.acquire(db, allow_verification=True)
+    with database.connection() as db:
+        database.acquire(db, allow_verification=True)
         try:
             with db.transaction():
                 old = db.execute("SELECT * FROM verification_session WHERE id=%s", (data.request_id,)).fetchone()
@@ -187,16 +161,10 @@ def register_operator_revision(session_id, generation_id, data):
                         raise ValueError("공통 정적 호스트는 시스템에서 제공합니다.")
                     files["app.py"] = code_model.static_host_source()
                 artifacts.validate(files, implementation)
-                digests = {name: hashlib.sha256(text.encode()).hexdigest() for name, text in files.items()}
+                digests = generation.file_digests(files)
                 if db.execute("SELECT 1 FROM code_generation WHERE id=%s", (data.request_id,)).fetchone():
                     raise ValueError("이미 사용된 생성 요청 ID입니다.")
-                db.execute("""INSERT INTO code_generation
-                    (id,project_id,document_id,document_version,document,model,status,parent_generation_id,
-                     files,files_sha256,implementation,official_api_context,finished_at)
-                    VALUES (%s,%s,%s,%s,%s,'operator','completed',%s,%s,%s,%s,%s,now())""",
-                    (data.request_id, source["project_id"], source["document_id"], source["document_version"],
-                     Jsonb(source["document"]), generation_id, Jsonb(files), Jsonb(digests), Jsonb(implementation),
-                     Jsonb(source["official_api_context"])))
+                storage.add_operator_revision(db, data.request_id, source, generation_id, files, digests, implementation)
                 row = db.execute("""INSERT INTO verification_session
                     (id,root_generation_id,current_generation_id,status,plan,plan_sha256,operator_revision)
                     VALUES (%s,%s,%s,'queued',%s,%s,%s) RETURNING *""",
@@ -204,13 +172,13 @@ def register_operator_revision(session_id, generation_id, data):
                      held["plan_sha256"], Jsonb(revision))).fetchone()
                 return public(row)
         finally:
-            db.execute("SELECT pg_advisory_unlock(%s)", (interview.LOCK,))
+            db.execute("SELECT pg_advisory_unlock(%s)", (database.LOCK,))
 
 
 @router.get("")
 def history(project_id: int, generation_id: UUID):
     generation.get_generation(project_id, generation_id)
-    with interview.connection() as db:
+    with database.connection() as db:
         recover(db)
         rows = db.execute("""SELECT * FROM verification_session WHERE root_generation_id=%s
             OR current_generation_id=%s ORDER BY created_at DESC""", (generation_id, generation_id)).fetchall()
@@ -220,7 +188,7 @@ def history(project_id: int, generation_id: UUID):
 @router.get("/{session_id}")
 def detail(project_id: int, generation_id: UUID, session_id: UUID):
     generation.get_generation(project_id, generation_id)
-    with interview.connection() as db:
+    with database.connection() as db:
         recover(db)
         row = db.execute("""SELECT * FROM verification_session WHERE id=%s
             AND (root_generation_id=%s OR current_generation_id=%s)""", (session_id, generation_id, generation_id)).fetchone()
@@ -255,8 +223,8 @@ def detail(project_id: int, generation_id: UUID, session_id: UUID):
 def cancel(project_id: int, generation_id: UUID, session_id: UUID):
     require_legacy_writes()
     detail(project_id, generation_id, session_id)
-    with interview.connection() as db:
-        interview.acquire(db, allow_verification=True)
+    with database.connection() as db:
+        database.acquire(db, allow_verification=True)
         try:
             row = db.execute("""UPDATE verification_session SET status='held',error='cancelled',
                 help='운영자가 예약을 취소했습니다. 이전 결함과 수정 횟수는 보존됩니다.',finished_at=now()
@@ -265,7 +233,7 @@ def cancel(project_id: int, generation_id: UUID, session_id: UUID):
                 raise HTTPException(409, "실행기 연결 대기 중인 예약만 취소할 수 있습니다.")
             return public(row)
         finally:
-            db.execute("SELECT pg_advisory_unlock(%s)", (interview.LOCK,))
+            db.execute("SELECT pg_advisory_unlock(%s)", (database.LOCK,))
 
 
 def claimed(db, session_id, token, status):
@@ -279,40 +247,17 @@ def claimed(db, session_id, token, status):
 
 
 def hold(session_id, token, error):
-    with interview.connection() as db:
+    with database.connection() as db:
         db.execute("""UPDATE verification_session SET status='held',error=%s,
             help='승인 기준은 유지됩니다. 마지막 결함·수정·실행 기록을 검토하고 운영자 도움이 필요합니다.',finished_at=now()
             WHERE id=%s AND token=%s AND status IN ('running','repairing')""", (error.replace("\x00", "\\0")[:4000], session_id, token))
         recover(db)
 
 
-def repair_budget(db, source, issue_ids):
-    """Carry unresolved repair targets through regressions in their descendant code."""
-    return db.execute("""WITH RECURSIVE lineage AS (
-        SELECT id,parent_generation_id FROM code_generation WHERE id=%s
-        UNION
-        SELECT g.id,g.parent_generation_id FROM code_generation g JOIN lineage l ON g.id=l.parent_generation_id
-    ), previous_targets AS (
-        SELECT jsonb_object_keys(r.issue_counts) AS scenario_id FROM verification_repair r
-        JOIN lineage l ON r.generation_id=l.id
-    )
-    SELECT scenario_id,attempts,(scenario_id=ANY(%s) AND report->>'generation_id'=%s) AS current_failure
-    FROM verification_issue WHERE document_id=%s AND NOT resolved AND (
-        (scenario_id=ANY(%s) AND report->>'generation_id'=%s)
-        OR scenario_id IN (SELECT scenario_id FROM previous_targets))""",
-        (source["id"], issue_ids, str(source["id"]), source["document_id"], issue_ids, str(source["id"]))).fetchall()
-
-
-def can_attempt_repair(issues):
-    eligible = any(issue["current_failure"] and issue["attempts"] < 3 for issue in issues)
-    masked_exhaustion = any(not issue["current_failure"] and issue["attempts"] >= 3 for issue in issues)
-    return eligible and not masked_exhaustion
-
-
 def claim(session_id):
     require_legacy_writes()
-    with interview.connection() as db:
-        interview.acquire(db, allow_verification=True)
+    with database.connection() as db:
+        database.acquire(db, allow_verification=True)
         try:
             with db.transaction():
                 row = db.execute("SELECT * FROM verification_session WHERE id=%s FOR UPDATE", (session_id,)).fetchone()
@@ -344,11 +289,7 @@ def claim(session_id):
                     counts = {issue["scenario_id"]: issue["attempts"] + 1 for issue in issues if issue["attempts"] < 3}
                     db.execute("""UPDATE verification_issue SET attempts=attempts+1
                         WHERE document_id=%s AND scenario_id=ANY(%s)""", (source["document_id"], list(counts)))
-                    db.execute("""INSERT INTO code_generation
-                        (id,project_id,document_id,document_version,document,model,status,parent_generation_id,official_api_context)
-                        VALUES (%s,%s,%s,%s,%s,%s,'pending',%s,%s)""", (child_id, source["project_id"], source["document_id"],
-                        source["document_version"], Jsonb(source["document"]), code_model.MODEL, source["id"],
-                        Jsonb(source["official_api_context"])))
+                    storage.reserve_revision(db, child_id, source, code_model.MODEL)
                     db.execute("""INSERT INTO verification_repair
                         (id,session_id,source_generation_id,generation_id,issue_counts) VALUES (%s,%s,%s,%s,%s)""",
                         (work_id, session_id, source["id"], child_id, Jsonb(counts)))
@@ -360,11 +301,11 @@ def claim(session_id):
                     ("running" if action == "verify" else "repairing", token, work_id, session_id))
                 return {"action": action, "token": str(token)}
         finally:
-            db.execute("SELECT pg_advisory_unlock(%s)", (interview.LOCK,))
+            db.execute("SELECT pg_advisory_unlock(%s)", (database.LOCK,))
 
 
 def interface_source(session_id,token):
-    with interview.connection() as db,db.transaction():
+    with database.connection() as db,db.transaction():
         _,source=claimed(db,session_id,token,'running')
         return source
 
@@ -381,7 +322,7 @@ def public_data_transport(source):
 
 
 def prepare(session_id, token, ui_snapshot=None):
-    with interview.connection() as db, db.transaction():
+    with database.connection() as db, db.transaction():
         row, source = claimed(db, session_id, token, "running")
         plan = row["plan"]
         feedback = preview_feedback.for_session(db, session_id)
@@ -400,7 +341,7 @@ def prepare(session_id, token, ui_snapshot=None):
                 event={**event,'payload':{'sha256':hashlib.sha256(payload.encode()).hexdigest(),
                     'truncated':True,'preview':payload[:8000]}}
             event=json.loads(json.dumps(event,ensure_ascii=False).replace('\\u0000','\\\\0'))
-            with interview.connection() as db,db.transaction():
+            with database.connection() as db,db.transaction():
                 active,_=claimed(db,session_id,token,'running')
                 trace=db.execute('SELECT planning_trace FROM verification_attempt WHERE id=%s FOR UPDATE',(active['work_id'],)).fetchone()['planning_trace']
                 db.execute('UPDATE verification_attempt SET planning_trace=%s WHERE id=%s',
@@ -417,7 +358,7 @@ def prepare(session_id, token, ui_snapshot=None):
                                       require_public_data=row["plan"] is None)
     assessment = (preview_feedback.assess(feedback, source["document"], plan)
                   if feedback and feedback["assessment"] is None else None)
-    with interview.connection() as db, db.transaction():
+    with database.connection() as db, db.transaction():
         row, source = claimed(db, session_id, token, "running")
         if row["plan"] is not None and row["plan"] != plan:
             raise ValueError("Verification criteria are immutable")
@@ -439,14 +380,8 @@ def prepare(session_id, token, ui_snapshot=None):
 
 
 def finish(session_id, token, evidence):
-    with interview.connection() as db, db.transaction():
+    with database.connection() as db, db.transaction():
         return finish_in_database(db, session_id, token, evidence)
-
-
-def repair_issue_ids(results):
-    incomplete = any(result.get("incomplete_steps") for result in results)
-    return [result["id"] for result in results if result.get("defect")
-            and (not incomplete or result.get("mismatch_steps"))]
 
 
 def finish_in_database(db, session_id, token, evidence, *, execution_defect=None):
@@ -546,7 +481,7 @@ def finish_in_database(db, session_id, token, evidence, *, execution_defect=None
     return {"status": status, "results": results}
 
 def repair(session_id, token):
-    with interview.connection() as db, db.transaction():
+    with database.connection() as db, db.transaction():
         row, source = claimed(db, session_id, token, "repairing")
         attempt = db.execute("SELECT * FROM verification_repair WHERE id=%s", (row["work_id"],)).fetchone()
         defects = db.execute("""SELECT report FROM verification_issue WHERE document_id=%s AND scenario_id=ANY(%s)
@@ -560,17 +495,15 @@ def repair(session_id, token):
         raise ValueError('A repair cannot replace the application interface')
     if files == source["files"]:
         raise ValueError("Repair returned unchanged files; inspect the failure before retrying")
-    digests = {name: hashlib.sha256(text.encode()).hexdigest() for name, text in files.items()}
-    with interview.connection() as db, db.transaction():
+    digests = generation.file_digests(files)
+    with database.connection() as db, db.transaction():
         claimed(db, session_id, token, "repairing")
         repeated = db.execute("""SELECT 1 FROM verification_attempt a JOIN code_generation g ON g.id=a.generation_id
             WHERE g.document_id=%s AND a.plan_sha256 IS NOT DISTINCT FROM %s AND a.status='failed'
             AND a.files_sha256=%s LIMIT 1""", (source["document_id"], row["plan_sha256"], Jsonb(digests))).fetchone()
         if repeated:
             raise ValueError("repair_repeated_failed_files")
-        child = db.execute("""UPDATE code_generation SET files=%s,files_sha256=%s,implementation=%s,status='completed',
-            finished_at=now() WHERE id=%s AND status='pending' RETURNING id""",
-            (Jsonb(files), Jsonb(digests), Jsonb(implementation), attempt["generation_id"])).fetchone()
+        child = storage.complete_revision(db, attempt["generation_id"], files, digests, implementation)
         if not child:
             raise ValueError("Repair was interrupted")
         db.execute("UPDATE verification_repair SET status='completed',finished_at=now() WHERE id=%s", (row["work_id"],))
@@ -582,7 +515,7 @@ def repair(session_id, token):
 
 
 def hold_queued(session_id):
-    with interview.connection() as db:
+    with database.connection() as db:
         db.execute("""UPDATE verification_session SET status='held',error='model_preparation_failed',
             help='모델 준비에 실패했습니다. 준비 상태와 운영 로그를 확인하세요.',finished_at=now()
             WHERE id=%s AND status IN ('queued','repair_queued')""", (session_id,))
@@ -595,7 +528,7 @@ def main():
         def find():
             if active():
                 return ""
-            with interview.connection() as db:
+            with database.connection() as db:
                 recover(db)
                 row = db.execute("""SELECT id FROM verification_session WHERE status IN ('queued','repair_queued')
                     ORDER BY created_at LIMIT 1""").fetchone()
@@ -613,7 +546,7 @@ def main():
         return
     if action in ("prepare-model", "hold-queued"):
         if action == "prepare-model":
-            with interview.connection() as db:
+            with database.connection() as db:
                 row = db.execute("""SELECT status,operator_revision FROM verification_session
                     WHERE id=%s AND status IN ('queued','repair_queued')""", (session_id,)).fetchone()
                 if not row:
@@ -669,10 +602,6 @@ def main():
             hold(session_id, token, str(error))
             raise
     print(json.dumps(result, default=str, ensure_ascii=False))
-
-
-lifecycle.register_initializer(initialize)
-lifecycle.register_lock_recovery(recover)
 
 
 if __name__ == "__main__":

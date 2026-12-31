@@ -4,11 +4,11 @@ from uuid import UUID, uuid4
 from fastapi import HTTPException
 from psycopg.types.json import Jsonb
 
+from dev_agent.engines.development import storage
 from dev_agent.engines.development.execution import service as execution
 from dev_agent.engines.qa.delivery import preview_feedback
 from dev_agent.engines.qa.next.config import active
-from dev_agent.engines.requirements.conversation import service as interview
-from dev_agent.platform.shared import lifecycle
+from dev_agent.platform.shared import database
 
 ISSUE = 'execution'
 
@@ -65,19 +65,17 @@ def on_execution_finished(db, run):
 
 def begin(session_id, token):
     from dev_agent.engines.qa.verification import service as verification
-    with interview.connection() as db, db.transaction():
+    with database.connection() as db, db.transaction():
         row,source=verification.claimed(db,session_id,token,'running')
         # Every verification run checks the actual current files, including repaired generated tests.
         run_id=uuid4()
-        db.execute('''INSERT INTO execution_run(id,generation_id,status,stage,token,lease_until)
-            VALUES (%s,%s,'running','preparing',%s,clock_timestamp()+interval '12 minutes')''',
-            (run_id,source['id'],token))
+        storage.start_execution(db, run_id, source['id'], token)
         return dict(source,execution={'id':str(run_id),'token':str(token)})
 
 
 def finish(session_id, token, data):
     from dev_agent.engines.qa.verification import service as verification
-    with interview.connection() as db, db.transaction():
+    with database.connection() as db, db.transaction():
         row,source=verification.claimed(db,session_id,token,'running')
         run=db.execute('SELECT * FROM execution_run WHERE id=%s FOR UPDATE',(UUID(data['run_id']),)).fetchone()
         code=data['exit_code']; stage=data['stage']; log=data['log']
@@ -85,8 +83,7 @@ def finish(session_id, token, data):
                 or type(code) is not int or not 0<=code<=255 or stage not in execution.STAGES
                 or not isinstance(log,str) or len(log.encode())>1048576 or (code==0 and stage!='tests')):
             raise ValueError('Execution evidence does not match the verification claim')
-        run=db.execute('''UPDATE execution_run SET status=%s,stage=%s,exit_code=%s,log=%s,finished_at=now()
-            WHERE id=%s RETURNING *''',('completed' if code==0 else 'failed',stage,code,log.replace('\x00','\\0'),run['id'])).fetchone()
+        run = storage.finish_execution(db, run['id'], code, stage, log)
         if code==0:
             db.execute('UPDATE verification_issue SET resolved=true WHERE document_id=%s AND scenario_id=%s',
                        (source['document_id'],ISSUE))
@@ -117,6 +114,3 @@ def finish(session_id, token, data):
                 finished_at=CASE WHEN %s THEN now() ELSE NULL END WHERE id=%s""",
                 ('held' if exhausted else 'repair_queued','repair_limit' if exhausted else None,exhausted,exhausted,session_id))
         return {'status':'held' if exhausted else 'repair_queued'}
-
-
-lifecycle.register_execution_listener(on_execution_finished)

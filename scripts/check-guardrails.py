@@ -126,6 +126,21 @@ def check_backend_isolation_and_boundaries(
             )
 
         for node in ast.walk(tree):
+            if (src_area.startswith("engines.") and isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Attribute) and node.func.attr.startswith("register_")
+                    and isinstance(node.func.value, ast.Name) and node.func.value.id == "lifecycle"):
+                failures.append(f"[boundary] {rel}:{node.lineno}: register lifecycle hooks in wiring.py in dependency order.")
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                sql = node.value.lower()
+                if src_area == "engines.qa" and re.search(
+                    r"\b(?:update|insert\s+into|delete\s+from|alter\s+table(?:\s+if\s+exists)?|create\s+table(?:\s+if\s+not\s+exists)?)"
+                    r'\s+(?:public\.)?"?(?:code_generation|execution_run|generated_check)\b', sql
+                ):
+                    failures.append(f"[ownership] {rel}:{node.lineno}: use development storage APIs for writes.")
+                if src_area == "engines.requirements" and re.search(
+                    r"\b(?:code_generation|execution_run|generated_check|verification_session|qa_next_run)\b", sql
+                ):
+                    failures.append(f"[ownership] {rel}:{node.lineno}: coordinate other engines through wiring.")
             targets: list[str] = []
             if isinstance(node, ast.ImportFrom):
                 if node.level > 0:
@@ -165,6 +180,12 @@ def check_backend_isolation_and_boundaries(
                 # Internal architecture boundaries
                 if target.startswith("dev_agent."):
                     dst_area = backend_area(target)
+                    if src_area in {"engines.development", "engines.qa"} and target.startswith(
+                        "dev_agent.engines.requirements.conversation"
+                    ):
+                        failures.append(f"[ownership] {rel}:{node.lineno}: use shared database or requirements.projects.")
+                    if dst_area == "application" and (src_area.startswith("engines.") or src_area == "platform"):
+                        failures.append(f"[boundary] {rel}:{node.lineno}: inject application callbacks through wiring.")
                     if dst_area == src_area:
                         continue
                     if src_area == "platform" and (dst_area.startswith("engines.") or dst_area in {"main", "wiring"}):
@@ -212,6 +233,8 @@ def check_frontend_boundaries(
         src_area = frontend_area(rel)
         text = p.read_text(encoding="utf-8")
 
+        if src_area in {"platform", "engines.requirements"} and re.search(r"/generations\b|\breserveGeneration\b", text):
+            failures.append(f"[ownership] {rel}: keep generation requests in development and inject callbacks.")
         for spec in JS_IMPORT_RE.findall(text):
             if not spec.startswith("."):
                 continue

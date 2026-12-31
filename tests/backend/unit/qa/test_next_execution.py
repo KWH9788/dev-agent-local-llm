@@ -48,7 +48,7 @@ class ExecutionRepairTests(unittest.TestCase):
     def test_attempt_limit_prevents_model_and_revision(self):
         db = MagicMock()
         db.execute.return_value.fetchone.side_effect = [self.second, self.first, None]
-        with patch.object(ex.interview, "acquire"), patch.object(ex, "latest", return_value=self.source), \
+        with patch.object(ex.database, "acquire"), patch.object(ex, "latest", return_value=self.source), \
                 patch.object(ex.code_model, "repair_artifact") as model:
             self.assertTrue(ex.repair(db, self.row, self.source)["execution_repair"])
             model.assert_not_called()
@@ -58,7 +58,7 @@ class ExecutionRepairTests(unittest.TestCase):
         db = MagicMock()
         db.execute.return_value.fetchone.side_effect = [self.second, self.first, {"attempts": 1}, True]
         files = {"x": "new"}
-        with patch.object(ex.interview, "acquire"), patch.object(ex, "latest", return_value=self.source), \
+        with patch.object(ex.database, "acquire"), patch.object(ex, "latest", return_value=self.source), \
                 patch.object(ex.code_model, "repair_artifact", return_value=(files, {})) as model, \
                 patch("dev_agent.engines.qa.next.handoff.create_revision", return_value="new") as revision:
             self.assertTrue(ex.repair(db, self.row, self.source)["execution_repair"])

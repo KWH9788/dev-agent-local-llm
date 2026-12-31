@@ -13,6 +13,9 @@ from uuid import uuid4
 
 from dev_agent.engines.development.generation import code_model
 from dev_agent.engines.requirements.conversation import service as interview
+from dev_agent.wiring import wire
+
+wire()
 
 base = sys.argv[1].rstrip('/') + '/api/projects'
 

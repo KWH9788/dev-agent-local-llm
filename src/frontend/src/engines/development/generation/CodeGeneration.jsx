@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { api, reserveGeneration } from '../../../platform/shared/api.js';
+import { reserveGeneration } from "./requests.js";
+import { api } from '../../../platform/shared/api.js';
 
 export { reserveGeneration };
 

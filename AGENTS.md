@@ -26,7 +26,7 @@ git diff --check
 `scripts/check-guardrails.py`가 아래 규칙을 자동 차단한다:
 - Python 문법 오류 (`src/backend/`, `tests/backend/`, `scripts/`)
 - `src/backend/dev_agent/` 내 클라우드 AI SDK import (`CORE-005`), `tests/`·`config/evals` 참조, API 컨테이너 내 `docker` 호출
-- 도메인 의존성 역류 (`platform` → `engines`/`main`/`wiring` 금지, `requirements → development → qa` 역방향 import 0건 강제)
+- 엔진 import 허용 방향은 `qa → development → requirements`이며, 공통 플랫폼에서 엔진·애플리케이션을 참조할 수 없다.
 - 문서 비대화 (`AGENTS.md` ≤ 100줄, 하위 `AGENTS.md` ≤ 40줄, 전체 `.md` ≤ 20개, `docs/implementation/`·`docs/agent-guidelines/` 재생성 금지, 깨진 상대 링크 0개)
 
 ## 3. 변경 영역별 검증 우선 루프

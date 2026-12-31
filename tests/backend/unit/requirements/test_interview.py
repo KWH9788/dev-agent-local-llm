@@ -14,7 +14,7 @@ from pydantic import ValidationError
 from dev_agent.engines.requirements.conversation import service as interview
 from dev_agent.platform.models import model
 from dev_agent.engines.requirements.specification import service as requirements
-from dev_agent.main import connect
+from dev_agent.main import connect, wiring
 
 
 class ModelHandler(BaseHTTPRequestHandler):
@@ -153,7 +153,7 @@ class ModelTests(unittest.TestCase):
 
 class InterviewTests(unittest.TestCase):
     def setUp(self):
-        interview.initialize(connect)
+        wiring.initialize(connect)
         with connect() as db:
             db.execute("TRUNCATE requirement_approval, requirement_draft, interview_turn, interview_project RESTART IDENTITY CASCADE")
 
@@ -161,6 +161,18 @@ class InterviewTests(unittest.TestCase):
 
     def data(self, content="팀 업무 앱", request_id=None):
         return interview.TurnInput(request_id=request_id or uuid4(), content=content)
+
+    def test_retention_failure_preserves_project_and_releases_writer(self):
+        with patch.object(wiring.projects.retention, "check_project_delete",
+                          side_effect=HTTPException(409, "retained")), \
+                patch.object(wiring.storage, "delete_project_generations") as delete:
+            with self.assertRaises(HTTPException) as failure:
+                interview.delete_project(self.project_id, interview.DeleteInput(title="기존 프로젝트"))
+            self.assertEqual(failure.exception.detail, "retained")
+            delete.assert_not_called()
+        self.assertEqual(interview.history(self.project_id)["turns"], [])
+        with wiring.database.connection() as db:
+            wiring.database.acquire(db)
 
     def test_persist_reopen_idempotency_and_context(self):
         first = self.data()
@@ -295,7 +307,7 @@ class InterviewTests(unittest.TestCase):
                 operation()
             self.assertEqual(error.exception.status_code, 404)
         interview.delete_project(other, interview.DeleteInput(title="보존할 프로젝트"))
-        interview.initialize(connect)
+        wiring.initialize(connect)
         self.assertEqual(interview.projects()["projects"], [])
         new_id = interview.create_project(interview.ProjectInput(request_id=uuid4(), title="다시 시작"))["id"]
         self.assertGreater(new_id, other)
@@ -308,8 +320,8 @@ class InterviewTests(unittest.TestCase):
             db.execute("ALTER TABLE interview_project ALTER COLUMN id DROP DEFAULT")
             db.execute("ALTER TABLE interview_project DROP COLUMN creation_id")
             db.execute("DROP SEQUENCE interview_project_id_seq")
-        interview.initialize(connect)
-        interview.initialize(connect)
+        wiring.initialize(connect)
+        wiring.initialize(connect)
         self.assertEqual(interview.history(self.project_id)["turns"][0]["answer"], "기존 응답")
         new_id = interview.create_project(interview.ProjectInput(request_id=uuid4(), title="업그레이드 후 프로젝트"))["id"]
         self.assertGreater(new_id, self.project_id)

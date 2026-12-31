@@ -13,7 +13,7 @@ from dev_agent.engines.development.execution import service as execution
 from dev_agent.engines.development.generation import service as generation
 from dev_agent.engines.requirements.conversation import service as interview
 from dev_agent.engines.qa.verification import service as verification
-from dev_agent.main import connect
+from dev_agent.main import connect, wiring
 import tests.unit.qa.test_verification as test_verification
 
 
@@ -191,7 +191,7 @@ class DeliveryTests(unittest.TestCase):
         saved = delivery.save_observation(self.project, self.generation, scenario, observation)
         self.assertEqual(saved['generation_id'], self.generation)
         self.assertEqual(saved['note'], '관측 기록')
-        interview.initialize(connect)
+        wiring.initialize(connect)
         state = delivery.review(self.project, self.generation)
         self.assertEqual(state['observations'], [saved])
         self.assertFalse(state['approved'])
@@ -219,7 +219,7 @@ class DeliveryTests(unittest.TestCase):
         delivery.worker('observed', preview['id'], token)
         data = self.feedback(preview, kind='requirements_change', note='제목 길이 제한을 변경하고 싶습니다.')
         delivery.submit_feedback(self.project, self.generation, data)
-        interview.initialize(connect)
+        wiring.initialize(connect)
         row = delivery.review(self.project, self.generation)['feedback'][0]
         self.assertEqual(row['kind'], 'requirements_change')
         self.assertIsNone(row['verification_id'])
@@ -296,7 +296,7 @@ class DeliveryTests(unittest.TestCase):
             self.assertFalse(old["current"])
             self.assertFalse(old["requirements_fulfilled"])
             self.denied(lambda: delivery.bundle(self.project, self.generation))
-        interview.initialize(connect)
+        wiring.initialize(connect)
         self.assertTrue(delivery.review(self.project,self.generation)['approved'])
         self.assertTrue(verification.detail(self.project,self.generation,self.fixture.session_id)['requirements_fulfilled'])
         result=delivery.bundle(self.project,self.generation)

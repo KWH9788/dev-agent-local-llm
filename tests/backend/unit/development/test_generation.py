@@ -18,13 +18,13 @@ from dev_agent.engines.development.generation import official_docs
 from dev_agent.engines.requirements.conversation import service as interview
 from dev_agent.platform.models import model
 from dev_agent.engines.requirements.specification import service as requirements
-from dev_agent.main import connect
+from dev_agent.main import connect, wiring
 from tests.unit.requirements.test_approval import ready_content
 
 
 class CodeGenerationTests(unittest.TestCase):
     def setUp(self):
-        interview.initialize(connect)
+        wiring.initialize(connect)
         with connect() as db:
             db.execute("""TRUNCATE execution_run, generated_check, code_generation, requirement_approval,
                 requirement_draft, interview_turn, interview_project RESTART IDENTITY CASCADE""")
@@ -249,7 +249,7 @@ class CodeGenerationTests(unittest.TestCase):
     def test_restart_marks_unfinished_work_as_failed(self):
         self.approve()
         generation.start(self.project, self.data, BackgroundTasks())
-        interview.initialize(connect)
+        wiring.initialize(connect)
         row = generation.get_generation(self.project, self.request_id)
         self.assertEqual((row["status"], row["error"]), ("failed", "interrupted"))
         with patch.object(code_model, "generate_artifact") as client:

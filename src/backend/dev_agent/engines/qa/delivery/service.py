@@ -15,12 +15,11 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from dev_agent.engines.development.execution import service as execution
 from dev_agent.engines.development.generation import service as generation
-from dev_agent.engines.requirements.conversation import service as interview
+from dev_agent.platform.shared import database
 from dev_agent.engines.qa.delivery import preview_feedback
 from dev_agent.engines.qa.verification import service as verification
 from dev_agent.engines.qa.verification import verification_plan
 from dev_agent.engines.qa.next.config import active
-from dev_agent.platform.shared import lifecycle
 
 router = APIRouter(prefix='/api/projects/{project_id}/generations/{generation_id}/delivery')
 
@@ -127,7 +126,7 @@ def passed_verification(db, source):
 @router.get('')
 def review(project_id: int, generation_id: UUID):
     generation.get_generation(project_id, generation_id)
-    with interview.connection() as db:
+    with database.connection() as db:
         recover(db)
         previews = db.execute('SELECT * FROM app_preview WHERE generation_id=%s ORDER BY created_at DESC', (generation_id,)).fetchall()
         approvals = db.execute(f'SELECT * FROM {approval_table()} WHERE generation_id=%s ORDER BY confirmed_at DESC', (generation_id,)).fetchall()
@@ -166,11 +165,11 @@ def submit_feedback(project_id: int, generation_id: UUID, data: Feedback):
             raise HTTPException(409, '같은 요청 ID의 내용이 다릅니다.')
         return old
 
-    with interview.connection() as db:
+    with database.connection() as db:
         old = existing(db)
         if old:
             return old
-        interview.acquire(db, allow_verification=True)
+        database.acquire(db, allow_verification=True)
         try:
             recover(db)
             with db.transaction():
@@ -207,13 +206,13 @@ def submit_feedback(project_id: int, generation_id: UUID, data: Feedback):
                     reserve(db, source, feedback["id"])
                 return feedback
         finally:
-            db.execute('SELECT pg_advisory_unlock(%s)', (interview.LOCK,))
+            db.execute('SELECT pg_advisory_unlock(%s)', (database.LOCK,))
 
 
 @router.post('/previews')
 def reserve_preview(project_id: int, generation_id: UUID, data: Request):
-    with interview.connection() as db:
-        interview.acquire(db)
+    with database.connection() as db:
+        database.acquire(db)
         try:
             source = verification.current(db, project_id, generation_id)
             recover(db)
@@ -227,13 +226,13 @@ def reserve_preview(project_id: int, generation_id: UUID, data: Request):
             return execution.public(db.execute("INSERT INTO app_preview(id,generation_id,status) VALUES (%s,%s,'queued') RETURNING *",
                                                (data.request_id, source['id'])).fetchone())
         finally:
-            db.execute('SELECT pg_advisory_unlock(%s)', (interview.LOCK,))
+            db.execute('SELECT pg_advisory_unlock(%s)', (database.LOCK,))
 
 
 @router.post('/previews/{preview_id}/stop')
 def stop_preview(project_id: int, generation_id: UUID, preview_id: UUID):
     generation.get_generation(project_id, generation_id)
-    with interview.connection() as db:
+    with database.connection() as db:
         row = db.execute("UPDATE app_preview SET status='stopped' WHERE id=%s AND generation_id=%s RETURNING *",
                          (preview_id, generation_id)).fetchone()
         if not row:
@@ -245,8 +244,8 @@ def stop_preview(project_id: int, generation_id: UUID, preview_id: UUID):
 def save_observation(project_id: int, generation_id: UUID, scenario_id: str, data: PreviewObservation):
     if '\x00' in data.note:
         raise HTTPException(422, '확인 메모에 사용할 수 없는 문자가 있습니다.')
-    with interview.connection() as db:
-        interview.acquire(db)
+    with database.connection() as db:
+        database.acquire(db)
         try:
             source = verification.current(db, project_id, generation_id)
             if scenario_id not in verification_plan.scenarios(source['document']):
@@ -262,13 +261,13 @@ def save_observation(project_id: int, generation_id: UUID, scenario_id: str, dat
                 RETURNING *""", (generation_id, scenario_id, data.preview_id, data.result,
                                  data.note.strip() if data.result != 'unchecked' else '')).fetchone()
         finally:
-            db.execute('SELECT pg_advisory_unlock(%s)', (interview.LOCK,))
+            db.execute('SELECT pg_advisory_unlock(%s)', (database.LOCK,))
 
 
 @router.post('/approval')
 def approve(project_id: int, generation_id: UUID, data: Approval):
-    with interview.connection() as db:
-        interview.acquire(db)
+    with database.connection() as db:
+        database.acquire(db)
         try:
             source = verification.current(db, project_id, generation_id)
             session, _ = passed_verification(db, source)
@@ -296,13 +295,13 @@ def approve(project_id: int, generation_id: UUID, data: Approval):
                 (data.request_id,generation_id,data.preview_id,session['id'],session['plan_sha256'],
                  Jsonb(source['files_sha256']),Jsonb(observations))).fetchone()
         finally:
-            db.execute('SELECT pg_advisory_unlock(%s)', (interview.LOCK,))
+            db.execute('SELECT pg_advisory_unlock(%s)', (database.LOCK,))
 
 
 @router.get('/bundle')
 def bundle(project_id: int, generation_id: UUID):
-    with interview.connection() as db:
-        interview.acquire(db)
+    with database.connection() as db:
+        database.acquire(db)
         try:
             source = verification.current(db, project_id, generation_id)
             state = review(project_id, generation_id)
@@ -336,11 +335,11 @@ def bundle(project_id: int, generation_id: UUID):
             return Response(output.getvalue(),media_type='application/zip',headers={
                 'Content-Disposition':f'attachment; filename="app-{generation_id}.zip"'})
         finally:
-            db.execute('SELECT pg_advisory_unlock(%s)', (interview.LOCK,))
+            db.execute('SELECT pg_advisory_unlock(%s)', (database.LOCK,))
 
 
 def worker(action, preview_id=None, token=None, data=None):
-    with interview.connection() as db:
+    with database.connection() as db:
         recover(db)
         if action == 'next':
             row=db.execute("SELECT id FROM app_preview WHERE status='queued' ORDER BY created_at LIMIT 1").fetchone()
@@ -398,9 +397,6 @@ def main():
         result=worker(sys.argv[1],UUID(sys.argv[2]) if len(sys.argv)>2 else None,
                       UUID(sys.argv[3]) if len(sys.argv)>3 else None,json.load(sys.stdin))
     print(json.dumps(result,default=str,ensure_ascii=False))
-
-
-lifecycle.register_initializer(initialize)
 
 
 if __name__=='__main__':main()

@@ -14,6 +14,9 @@ from dev_agent.engines.development.generation import service as generation
 from dev_agent.engines.requirements.conversation import service as interview
 from dev_agent.platform.models import model
 from dev_agent.engines.requirements.specification import service as requirements
+from dev_agent.wiring import wire
+
+wire()
 
 data=json.load(sys.stdin)
 label=sys.argv[1]

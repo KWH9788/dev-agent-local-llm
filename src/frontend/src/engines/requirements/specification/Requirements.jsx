@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { api, jsonRequest, readSaved, save, removeSaved, reserveGeneration } from '../../../platform/shared/api.js';
+import { api, jsonRequest, readSaved, save, removeSaved } from '../../../platform/shared/api.js';
 import { newRequestId } from '../../../platform/shared/request-id.js';
 import Markdown from '../../../platform/shared/Markdown.jsx';
 import ApprovalAction from './ApprovalAction.jsx';
@@ -24,7 +24,7 @@ function Items({ items, empty = '확인된 내용 없음' }) {
 }
 
 export default function Requirements({
-  projectId, stage, correction, setCorrection, disabled, onBusy, onFollowUp, onNavigate, onAvailability, latestSequence, answering, renderImplementation, children,
+  projectId, stage, correction, setCorrection, disabled, onBusy, onFollowUp, onNavigate, onAvailability, onApproved, onDocumentChange, latestSequence, answering, renderImplementation, children,
 }) {
   const key = `requirements-${projectId}-outbox`;
   const [rows, setRows] = useState([]);
@@ -33,7 +33,6 @@ export default function Requirements({
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
   const [review, setReview] = useState(null);
-  const [previewGeneration, setPreviewGeneration] = useState(null);
   const [returnItem, setReturnItem] = useState(null);
   const reviewItems = useRef(new Map());
   const heading = useRef(null);
@@ -51,7 +50,7 @@ export default function Requirements({
     focusVersion.current = null;
     heading.current?.focus();
   }, [stage, document]);
-  const availableStage = !historical && previewGeneration ? 4 : !historical && review?.approval ? 3 : rows.length ? 2 : 1;
+  const availableStage = !historical && review?.approval ? 3 : rows.length ? 2 : 1;
   useEffect(() => onAvailability(availableStage), [availableStage, onAvailability]);
   useEffect(() => {
     if (stage !== 2 || !returnItem || !document || selected.current !== document.id) return;
@@ -119,8 +118,7 @@ export default function Requirements({
     setActing(true); setError('');
     try {
       await api(`/api/projects/${projectId}/requirements/${document.id}/approval`, jsonRequest('POST', { version: document.version, confirmed: true }));
-      await reserveGeneration(projectId, document);
-      if (active.current) onNavigate(3);
+      await onApproved(document);
     } catch (failure) {
       if (active.current) setError(failure.message);
     } finally {
@@ -132,7 +130,7 @@ export default function Requirements({
   const outdated = document?.source_turns.at(-1)?.sequence < latestSequence;
   function returnToRequirement(saved) {
     if (saved) {
-      setPreviewGeneration(null);
+      onDocumentChange();
       selected.current = saved.id;
       setDocument(saved);
       setReview(null);
@@ -164,8 +162,6 @@ export default function Requirements({
       document,
       available: loaded && !!review?.available_for_implementation,
       disabled: disabled || acting,
-      previewGeneration,
-      onPreview: id => { setPreviewGeneration(id); onNavigate(4); },
     })}
   </>;
   return <>
@@ -231,7 +227,7 @@ export default function Requirements({
               if (row.id === document.id) return;
               focusVersion.current = row.id;
               selected.current = row.id;
-              setPreviewGeneration(null);
+              onDocumentChange();
               load();
             }}>v{row.version}</button>)}
         </nav>

@@ -149,6 +149,7 @@ def build_verification_plan(
                 "-v",
                 str(root / "tests/backend/unit/platform/test_verify_and_collect.py"),
                 str(root / "tests/backend/unit/platform/test_eval_runner.py"),
+                str(root / "tests/backend/unit/platform/test_domain_boundaries.py"),
             ],
             "required": True,
         },
