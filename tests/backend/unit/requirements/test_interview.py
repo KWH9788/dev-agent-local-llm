@@ -90,9 +90,12 @@ class ModelTests(unittest.TestCase):
         self.assertEqual(body["messages"][0]["role"], "system")
         self.assertIn("미정", body["messages"][0]["content"])
         self.assertEqual(body["max_tokens"], 2048)
+        self.assertNotIn("response_format", body)
 
     def test_document_options_keep_fixed_model_and_local_transport(self):
-        model.generate([], prompt="초안 검증", max_tokens=4096)
+        schema = {"type": "object", "additionalProperties": False}
+        model.generate([], prompt="초안 검증", max_tokens=4096, schema=schema)
+        self.assertEqual(ModelHandler.requests[0]["response_format"]["json_schema"]["schema"], schema)
         body = ModelHandler.requests[0]
         self.assertEqual(body["model"], model.MODEL)
         self.assertEqual(body["max_tokens"], 4096)
