@@ -53,6 +53,27 @@ class PlannerTests(unittest.TestCase):
         with self.assertRaises(PlanHeld):
             generate_plan(self.approved, lambda _: json.dumps([dict(self.rows[0], action="Observe"), *self.rows[1:]]))
 
+    def test_reload_is_required_on_the_correct_step_and_cannot_be_invented(self):
+        rows = [dict(self.rows[0], action="Reload"), *self.rows[1:]]
+        with self.assertRaises(PlanHeld):
+            generate_plan(self.approved, lambda _: json.dumps(rows))
+        self.cases[0]["steps"][0] = "페이지를 새로고침합니다."
+        plan = generate_plan(self.approved, lambda _: json.dumps(rows))
+        self.assertEqual(validate_plan(self.approved, plan), plan)
+        for action in ("Observe", "Click Refresh", "Reload /other"):
+            with self.subTest(action=action), self.assertRaises(PlanHeld):
+                validate_plan(self.approved, [dict(plan[0], action=action), *plan[1:]])
+
+    def test_exact_input_and_checkbox_actions(self):
+        self.assertEqual(browser_action('FillExact 이름 = "   "'), ("fill", "이름", "   "))
+        self.assertEqual(browser_action('FillExact 이름 = ""'), ("fill", "이름", ""))
+        self.assertEqual(browser_action("Check 공개"), ("check", "공개", None))
+        self.assertEqual(browser_action("Uncheck 공개"), ("uncheck", "공개", None))
+        for action in ('FillExact 이름 = 3', 'FillExact 이름 = "a" then click Save',
+                       "Check A then reload", "Uncheck A; Click B", "Click A and check B"):
+            with self.subTest(action=action), self.assertRaises(ValueError):
+                browser_action(action)
+
     def test_unsupported_actions_never_fall_back_to_click(self):
         for action in ("Enter amount", "Click Save then click Close", "Select Region",
                        "Fill Name = ", "Upload file", "Click A; Click B"):

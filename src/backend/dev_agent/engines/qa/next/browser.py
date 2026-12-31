@@ -294,7 +294,7 @@ def observations(page):
     )
 
 
-from .policy import bind_requirement, browser_action, change_field, described_control, item_values, selection_context
+from .policy import bind_requirement, browser_action, change_field, described_control, item_values, reload_page, selection_context
 
 
 def decide(spec, e, requirement):
@@ -359,7 +359,7 @@ def guarded_run(session, steps, reports):
         spec = bind_requirement(spec, step.expectation)
         session.trace.append(dict(predicate=spec))
         try:
-            if kind == "observe" and step.condition == "Page ready":
+            if kind in ("observe", "reload") and step.condition == "Page ready":
                 session.page.wait_for_load_state("domcontentloaded")
                 session.trace.append(dict(assertion=step.condition, passed=True, kind="readiness"))
             elif kind == "click" and re.fullmatch(
@@ -372,7 +372,9 @@ def guarded_run(session, steps, reports):
             if kind == "click":
                 guarded_click(session, step.action)
             else:
-                if kind != "observe":
+                if kind == "reload":
+                    reload_page(session.page)
+                elif kind != "observe":
                     change_field(session.page, kind, label, value)
                 session.trace.append(dict(action=kind, label=label))
                 session.capture_state(step.action)
@@ -428,6 +430,7 @@ def execute_step(session, data):
             "unsupported predicate", "empty evidence", "inconclusive or disagreeing checks",
             "ambiguous item collection", "unsupported browser action", "unavailable field",
             "unsupported field or ambiguous option", "unconfirmed input",
+            "unexpected reload origin", "unconfirmed reload", "checkbox already in requested state",
         }:
             reason = str(exc)
         result["actual"] = "Insufficient evidence (" + reason + ")"

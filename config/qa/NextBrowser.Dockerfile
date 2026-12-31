@@ -24,7 +24,7 @@ COPY src/backend/dev_agent/engines/qa/next/ /app/dev_agent/engines/qa/next/
 USER 10001:10001
 RUN python - <<'PY'
 from playwright.sync_api import sync_playwright
-from dev_agent.engines.qa.next.policy import change_field
+from dev_agent.engines.qa.next.policy import browser_action, change_field, reload_page
 with sync_playwright() as driver:
     browser = driver.chromium.launch(executable_path="/usr/bin/chromium")
     page = browser.new_page()
@@ -40,11 +40,30 @@ with sync_playwright() as driver:
     change_field(page, "select", "상태", "공개")
     page.get_by_role("button", name="저장").click()
     assert page.locator("output").inner_text() == "자료공개"
+    change_field(page, *browser_action('FillExact 설명 = "   "'))
+    assert page.get_by_label("설명").input_value() == "   "
     for name in ("암호", "중복", "상태"):
         try:
             change_field(page, "fill", name, "금지")
         except ValueError:
             continue
         raise AssertionError("Unsafe field accepted")
+    page.route("**/*", lambda route: route.fulfill(
+        content_type="text/html; charset=utf-8", body='<label>공개<input type="checkbox"></label>'))
+    page.goto("http://127.0.0.1:8080/")
+    change_field(page, *browser_action("Check 공개"))
+    assert page.get_by_label("공개").is_checked()
+    change_field(page, *browser_action("Uncheck 공개"))
+    assert not page.get_by_label("공개").is_checked()
+    page.evaluate("localStorage.setItem('state','saved'); window.beforeReload = true")
+    reload_page(page)
+    assert page.evaluate("!window.beforeReload && localStorage.getItem('state') === 'saved'")
+    page.goto("http://127.0.0.1:8081/")
+    try:
+        reload_page(page)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Unapproved reload origin accepted")
     browser.close()
 PY

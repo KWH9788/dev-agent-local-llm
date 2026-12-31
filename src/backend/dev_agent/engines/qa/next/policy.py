@@ -6,9 +6,18 @@ def browser_action(action):
     text = action.strip()
     if text.lower() == "observe":
         return "observe", "", None
-    click = re.fullmatch(r"Click +(.+?)\.?", text, re.I)
-    if click and not re.search(r"\b(?:then|and) +(click|fill|select|type)\b|[;\r\n]", text, re.I):
-        return "click", click[1].strip(), None
+    if text.lower() == "reload":
+        return "reload", "", None
+    control = re.fullmatch(r"(Click|Check|Uncheck) +(.+?)\.?", text, re.I)
+    if control and not re.search(
+        r"\b(?:then|and) +(click|fill(?:exact)?|select|type|reload|check|uncheck|observe)\b|[;\r\n]", text, re.I
+    ):
+        return control[1].lower(), control[2].strip(), None
+    exact = re.fullmatch(r"FillExact +([^=\r\n]+?) += +(.+)", text, re.I)
+    if exact and exact[1].strip():
+        value = json.loads(exact[2])
+        if isinstance(value, str) and not re.search(r"[\0\r\n]", value):
+            return "fill", exact[1].strip(), value
     field = re.fullmatch(r"(Fill|Select) +([^=\r\n]+?) += +([^=\r\n]*)", action.lstrip(), re.I)
     if field and field[2].strip() and field[3].strip():
         return field[1].lower(), field[2].strip(), field[3].strip()
@@ -23,6 +32,15 @@ def described_control(text):
     return match[1].strip("'\"“”"), "button" if match[2] == "버튼" else "link"
 
 
+def reload_page(page):
+    original = page.url
+    if not original.startswith("http://127.0.0.1:8080/"):
+        raise ValueError("unexpected reload origin")
+    response = page.reload(wait_until="domcontentloaded", timeout=5000)
+    if not response or not response.ok or page.url != original or response.request.redirected_from:
+        raise ValueError("unconfirmed reload")
+
+
 def change_field(page, kind, label, value):
     # Pin the element throughout the action so a re-render cannot redirect input.
     control = page.get_by_label(label, exact=True)
@@ -35,7 +53,15 @@ def change_field(page, kind, label, value):
     target = control.element_handle()
     if not target.is_visible() or not target.is_editable():
         raise ValueError("unavailable field")
-    if kind == "fill" and target.evaluate(
+    if kind in ("check", "uncheck") and target.evaluate(
+        "e=>e.tagName==='INPUT' && e.type==='checkbox' && !e.indeterminate"
+    ):
+        value = kind == "check"
+        if target.is_checked() == value:
+            raise ValueError("checkbox already in requested state")
+        target.set_checked(value, timeout=4000)
+        actual = target.is_checked()
+    elif kind == "fill" and target.evaluate(
         """e=>e.tagName==='TEXTAREA'||(e.tagName==='INPUT' &&
         ['text','number','search','tel','email','url','date'].includes(e.type))"""
     ):
