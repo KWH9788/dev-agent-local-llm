@@ -57,6 +57,24 @@ class PlannerTests(unittest.TestCase):
             self.assertEqual(plan[0]["action"], "Click Invoices")
             self.assertEqual(plan[1]["expected"], self.cases[0]["expected"])
 
+        with self.subTest("direct denial"):
+            key = schema["properties"]["S4"]["$ref"].split("/")[-1]
+            terminal = schema["$defs"][key]["properties"]["last"]["anyOf"]
+            self.assertEqual(len(terminal), 1)
+            self.assertEqual(terminal[0]["properties"]["engine"]["enum"], ["api"])
+            self.assertEqual(terminal[0]["properties"]["status_code"]["enum"], [403])
+
+        with self.subTest("per-engine final checkpoints"):
+            mixed = dict(groups, S4={"before": [groups["S1"][0]], "last": groups["S4"]["last"]})
+            with patch.object(provider, "infer", return_value=answer(mixed)):
+                plan = generate_plan(self.approved, provider.plan_text)
+            self.assertEqual(plan[0]["expected"], "Export visible")
+            self.assertEqual([row["expected"] for row in plan[-2:]], ["HTTP 403"] * 2)
+            self.assertEqual(validate_plan(self.approved, plan), plan)
+            plan[-2]["expected"] = "Changed"
+            with self.assertRaises(PlanHeld):
+                validate_plan(self.approved, plan)
+
         forged = dict(groups, S2={"before": [], "last": dict(groups["S2"]["last"], expected="Changed")})
         for invalid in (forged, {**groups, "extra": []}, {**groups, "S2": []}, {"S1": groups["S1"]},
                         *({**groups, "S1": [dict(groups["S1"][0], **change)]} for change in (
@@ -67,9 +85,34 @@ class PlannerTests(unittest.TestCase):
                     generate_plan(self.approved, provider.plan_text)
                 self.assertEqual(infer.call_count, 3)
 
+    def test_denial_codes_are_scoped_and_enforced_without_schema_support(self):
+        from dev_agent.engines.qa.next.plan_format import PlanFormatError, Slot, decode_plan, plan_schema
+
+        slots = {"S1": Slot("a", 1, "mixed", "Denied", (401, 403)),
+                 "S2": Slot("b", 1, "mixed", "HTTP 404", (404,))}
+        schema = plan_schema(slots)
+        self.assertNotEqual(schema["properties"]["S1"], schema["properties"]["S2"])
+        denial = dict(engine="api", action="Guest access", method="GET", path="/private", status_code=403)
+        for wrong in (dict(denial, status_code=200), denial,
+                      dict(engine="browser", op="Observe", condition="Ready")):
+            with self.subTest(wrong=wrong), self.assertRaisesRegex(PlanFormatError, "S2.*API denial"):
+                decode_plan(json.dumps({"S1": dict(before=[], last=denial),
+                                        "S2": dict(before=[], last=wrong)}), slots)
+
+    def test_api_checkpoint_bound_across_steps_when_browser_finishes(self):
+        from dev_agent.engines.qa.next.plan_format import Slot, decode_plan
+
+        slots = {"S1": Slot("a", 1, "mixed", None), "S2": Slot("a", 2, "mixed", "Approved")}
+        api = dict(engine="api", action="Submit", method="POST", path="/save", status_code=204)
+        ui = dict(engine="browser", condition="Ready", op="Observe")
+        groups = {"S1": [dict(api, expected="First"), dict(api, expected="Paraphrased")],
+                  "S2": dict(before=[], last=ui)}
+        rows = json.loads(decode_plan(json.dumps(groups), slots))
+        self.assertEqual([r["expected"] for r in rows], ["First", "Approved", "Approved"])
+
     def test_slot_decoder_rejects_duplicates_and_preserves_literals(self):
-        from dev_agent.engines.qa.next.plan_format import PlanFormatError, decode_plan, plan_schema
-        slots = {"S1": ("sample:1", 1, "browser", None), "S2": ("sample:2", 1, "contract", None)}
+        from dev_agent.engines.qa.next.plan_format import PlanFormatError, Slot, decode_plan, plan_schema
+        slots = {"S1": Slot("sample:1", 1, "browser", None), "S2": Slot("sample:2", 1, "contract", None)}
         schema = plan_schema(slots)
         self.assertNotIn("api", json.dumps(schema["$defs"]["browser"]))
         self.assertNotIn("method", json.dumps(schema["$defs"]["contract"]))

@@ -9,6 +9,16 @@ from qa_next_worker import work
 
 
 class HostWorkerTests(unittest.TestCase):
+    @patch("qa_next_worker.subprocess.run")
+    def test_worker_enters_through_lifecycle_wiring(self, run):
+        from qa_next_worker import command
+
+        run.return_value.stdout = b"true"
+        self.assertTrue(command("prepare", ticket="test"))
+        self.assertEqual(run.call_args.args[0][-4:], [
+            "-m", "dev_agent.wiring", "dev_agent.engines.qa.next.worker", "prepare"
+        ])
+
     def setUp(self):
         self.plan = [
             {"id": "R:1:1", "engine": "browser"},

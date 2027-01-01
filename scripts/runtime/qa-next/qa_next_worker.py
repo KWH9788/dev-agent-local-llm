@@ -24,6 +24,7 @@ def command(operation, **data):
             "backend",
             "python",
             "-m",
+            "dev_agent.wiring",
             "dev_agent.engines.qa.next.worker",
             operation,
         ],
