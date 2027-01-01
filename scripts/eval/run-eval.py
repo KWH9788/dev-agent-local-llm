@@ -211,16 +211,8 @@ def validate_cohort(current, previous):
                          f"extra: {sorted(a.keys()-b.keys())}; changed: {sorted(k for k in a.keys() & b.keys() if a[k]!=b[k])}")
 
 
-def run_case(
-    client: Client,
-    case: dict,
-    *,
-    qa_next_active: bool,
-    poll_interval: float,
-    stage_timeout: float,
-) -> dict:
-    started = time.monotonic()
-    record: dict = {
+def case_record(case, qa_next_active):
+    return {
         "id": case["id"],
         "stage": case["stage"],
         "stage_name": case["stage_name"],
@@ -243,7 +235,20 @@ def run_case(
         "approval": None,
         "stage_latencies_ms": {},
         "reason": "",
+        "total_duration_ms": 0,
     }
+
+
+def run_case(
+    client: Client,
+    case: dict,
+    *,
+    qa_next_active: bool,
+    poll_interval: float,
+    stage_timeout: float,
+) -> dict:
+    started = time.monotonic()
+    record = case_record(case, qa_next_active)
 
     try:
         # 1. Create isolated project
@@ -469,6 +474,8 @@ def summarize_results(results: list[dict]) -> dict:
         "failed": failed,
         "stopped": sum(r["outcome"] == "qa_stopped" for r in results),
         "errors": sum(r["outcome"] == "error" for r in results),
+        "settlement_errors": sum("settlement_error" in r for r in results),
+        "skipped": sum(r["outcome"] == "skipped" for r in results),
         "first_pass": sum(r["outcome"] == "qa_passed" and r.get("repair_attempts") == 0 for r in results),
         "after_repair_pass": sum(r["outcome"] == "qa_passed" and (r.get("repair_attempts") or 0) > 0 for r in results),
         "pre_qa_blocked_or_failed": pre_qa_failures,
@@ -559,12 +566,48 @@ def restore_archive(path):
                 source_report_sha256=hashlib.sha256(raw).hexdigest())
 
 
+def wait_for_idle(client, poll_interval, stage_timeout):
+    def activity():
+        state = client.request("GET", "/api/qa-next/runs/activity", timeout=15)
+        if not isinstance(state, dict) or state.get("status") not in ("busy", "idle"):
+            raise ValueError("Cannot verify QA activity. Check the QA Next server version.")
+        return state
+
+    poll_until(activity, lambda state: state["status"] == "idle", poll_interval=poll_interval,
+               timeout_seconds=stage_timeout, label="execution, repair and follow-up QA")
+
+
+def run_batch(client, cases, compose, **options):
+    results = []
+    blocked = False
+    for case in cases:
+        if blocked:
+            row = case_record(case, options["qa_next_active"])
+            row.update(outcome="skipped", reason="Previous case did not reach a verified idle state.")
+        else:
+            row = measured_case(client, case, compose, **options)
+            blocked = "settlement_error" in row
+        results.append(row)
+    return results
+
+
 def measured_case(client, case, compose, **options):
     cmd = [*compose, "exec", "-T", "backend", "python", "-m", "dev_agent.platform.models.timing"]
     if compose:
         subprocess.run([*cmd, "start"], check=True)
     try:
         row = run_case(client, case, **options)
+        if options.get("qa_next_active"):
+            # The original run may already be held while another worker owns its repair.
+            start = time.monotonic()
+            try:
+                wait_for_idle(client, options["poll_interval"], options["stage_timeout"])
+            except (ApiError, OSError, ValueError) as exc:
+                row["settlement_error"] = str(exc)
+                row["reason"] = f"{row.get('reason', '')} QA settlement failed: {exc}".strip()
+            elapsed = int((time.monotonic() - start) * 1000)
+            row["stage_latencies_ms"]["settlement"] = elapsed
+            row["total_duration_ms"] += elapsed
     finally:
         if compose:
             raw = subprocess.check_output([*cmd, "finish"], text=True)
@@ -597,6 +640,8 @@ def render_report_markdown(report: dict) -> str:
         f"- **상태 분포**: passed `{s['passed']}`, held `{s['held']}`, failed `{s['failed']}`, pre-QA 중단/실패 `{s['pre_qa_blocked_or_failed']}` · 기록된 수정본 `{s['total_repair_attempts'] if s['total_repair_attempts'] is not None else '미확인'}`",
         "",
         f"- 최초 통과 {s['first_pass']}건 · 수정 후 통과 {s['after_repair_pass']}건 · 중지 {s['stopped']}건 · 오류 {s['errors']}건",
+        "",
+        f"- 후속 작업 종료 확인 실패 {s['settlement_errors']}건 · 미실행 {s['skipped']}건",
         "",
         "## 작업 흐름별 도달 건수와 비율",
         "",
@@ -732,6 +777,8 @@ def main(argv: list[str] | None = None) -> int:
     client = Client(args.base_url, timeout=args.timeout)
     try:
         env = capture_environment(client)
+        if env["qa_next_active"]:
+            wait_for_idle(client, args.poll_interval, args.timeout)
         if baseline and baseline.get("environment", {}).get("qa_next_active") != env["qa_next_active"]:
             parser.error("Baseline QA mode differs from the current run.")
         if args.dgx:
@@ -742,17 +789,8 @@ def main(argv: list[str] | None = None) -> int:
                 parser.error("Check DGX web/API revisions, automatic model manager and QA Next before evaluation.")
     except (ApiError, OSError, ValueError) as error:
         parser.error(str(error))
-    results = [
-        measured_case(
-            client,
-            case,
-            compose,
-            qa_next_active=env["qa_next_active"],
-            poll_interval=args.poll_interval,
-            stage_timeout=args.timeout,
-        )
-        for case in selected
-    ]
+    results = run_batch(client, selected, compose, qa_next_active=env["qa_next_active"],
+                        poll_interval=args.poll_interval, stage_timeout=args.timeout)
     report: dict = {
         "schema_version": 2,
         "spec": "EVAL-001",
@@ -767,14 +805,13 @@ def main(argv: list[str] | None = None) -> int:
         "results": results,
         "comparison": None,
     }
-    if args.compare:
+    if args.compare and not report["summary"]["settlement_errors"]:
         report["comparison"] = compare_reports(report, baseline)
 
     return save_report(report, args.out)
 
 
 def save_report(report, output):
-    results = report["results"]
     stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d-%H%M%S")
     out_dir = (
         pathlib.Path(output).resolve()
@@ -797,7 +834,7 @@ def save_report(report, output):
         f"({s['pass_rate_over_total'] * 100:.1f}%), held {s['held']}, failed {s['failed']}, "
         f"pre-QA {s['pre_qa_blocked_or_failed']}"
     )
-    if any(r["outcome"] == "error" for r in results):
+    if s["errors"] or s["settlement_errors"]:
         return 2
     if report["comparison"] and report["comparison"]["regressed"]:
         print(f"REGRESSION   : {', '.join(report['comparison']['regressed'])}")

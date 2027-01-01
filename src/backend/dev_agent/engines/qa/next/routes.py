@@ -10,7 +10,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict
 
 from dev_agent.engines.development import storage
-from dev_agent.platform.shared.database import connection
+from dev_agent.platform.shared.database import LOCK, connection
 from dev_agent.engines.requirements.specification.service import require_approved_document
 from .reports import evidence_zip, pdf_report
 from .config import active
@@ -155,6 +155,22 @@ def runs(generation_id: UUID | None = None):
 def configuration(response: Response):
     response.headers["Cache-Control"] = "no-store"
     return {"active": active()}
+
+
+@router.get("/activity")
+def activity(response: Response):
+    """A terminal preflight can hand off to a separate repair and another generation."""
+    response.headers["Cache-Control"] = "no-store"
+    with connection() as db:
+        # One snapshot across atomic queue handoffs. Never take the writer lock to probe it.
+        busy = db.execute("""
+            SELECT EXISTS (SELECT 1 FROM qa_next_run WHERE status IN ('queued','running','paused'))
+                OR EXISTS (SELECT 1 FROM execution_run WHERE status IN ('queued','running'))
+                OR EXISTS (SELECT 1 FROM pg_locks WHERE locktype='advisory' AND granted
+                    AND database=(SELECT oid FROM pg_database WHERE datname=current_database())
+                    AND classid=0 AND objid=%s AND objsubid=1) AS busy
+        """, (LOCK,)).fetchone()["busy"]
+    return {"status": "busy" if busy else "idle"}
 
 
 @router.get("/{rid}")
