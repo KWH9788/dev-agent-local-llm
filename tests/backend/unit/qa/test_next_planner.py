@@ -27,6 +27,68 @@ class PlannerTests(unittest.TestCase):
                  method="GET", path="/export", expected="HTTP 403", status_code=403),
         ]
 
+    def test_structured_transport_binds_steps_and_replays(self):
+        from dev_agent.engines.qa.next import provider
+        from unittest.mock import patch
+
+        groups = {}
+        for i, row in enumerate(self.rows, 1):
+            action = {k: v for k, v in row.items() if k not in ("case", "source_step")}
+            if row["engine"] == "browser":
+                action["op"] = "Click"
+                action["label"] = action.pop("action").split()[1]
+            if i == 1:
+                groups["S1"] = [action]
+            else:
+                action.pop("expected")
+                groups[f"S{i}"] = {"before": [], "last": action}
+
+        def answer(value):
+            return {"choices": [{"message": {"content": json.dumps(value)}}]}
+
+        with patch.object(provider, "infer", return_value=answer(groups)) as infer:
+            plan = generate_plan(self.approved, provider.plan_text)
+            self.assertEqual(validate_plan(self.approved, plan), plan)
+            schema = infer.call_args.args[1]["response_format"]["json_schema"]["schema"]
+            self.assertEqual(schema["required"], list(groups))
+            self.assertFalse(schema["additionalProperties"])
+            self.assertNotIn("Upload", json.dumps(schema))
+            self.assertIn("Uncheck", json.dumps(schema))
+            self.assertEqual(plan[0]["action"], "Click Invoices")
+            self.assertEqual(plan[1]["expected"], self.cases[0]["expected"])
+
+        forged = dict(groups, S2={"before": [], "last": dict(groups["S2"]["last"], expected="Changed")})
+        for invalid in (forged, {**groups, "extra": []}, {**groups, "S2": []}, {"S1": groups["S1"]},
+                        *({**groups, "S1": [dict(groups["S1"][0], **change)]} for change in (
+                            dict(op="Upload"), dict(op="Observe"), dict(label="A then click B"),
+                            dict(source_step=1), dict(action="Click Invoices"), dict(value="hidden")))):
+            with self.subTest(invalid=invalid), patch.object(provider, "infer", return_value=answer(invalid)) as infer:
+                with self.assertRaises(PlanHeld):
+                    generate_plan(self.approved, provider.plan_text)
+                self.assertEqual(infer.call_count, 3)
+
+    def test_slot_decoder_rejects_duplicates_and_preserves_literals(self):
+        from dev_agent.engines.qa.next.plan_format import PlanFormatError, decode_plan, plan_schema
+        slots = {"S1": ("sample:1", 1, "browser", None), "S2": ("sample:2", 1, "contract", None)}
+        schema = plan_schema(slots)
+        self.assertNotIn("api", json.dumps(schema["$defs"]["browser"]))
+        self.assertNotIn("method", json.dumps(schema["$defs"]["contract"]))
+        field = dict(engine="browser", op="FillExact", label="사유", value="  ", condition="ready", expected="blank")
+        check = dict(engine="api", action="Submit", expected="HTTP 400")
+        raw = json.dumps({"S2": [check], "S1": [field]})
+        first, second = json.loads(decode_plan(raw, slots))
+        self.assertEqual(browser_action(first["action"]), ("fill", "사유", "  "))
+        self.assertEqual(second["case"], "sample:2")
+        for literal in ("   ", "a=b", ""):
+            raw_fill = json.dumps({"S1": [dict(field, op="Fill", value=literal)], "S2": [check]})
+            action = json.loads(decode_plan(raw_fill, slots))[0]["action"]
+            self.assertEqual(browser_action(action), ("fill", "사유", literal))
+        with self.assertRaisesRegex(PlanFormatError, "S1.*label"):
+            decode_plan(json.dumps({"S1": [dict(field, label=" ")], "S2": [check]}), slots)
+        for bad in ('{"S1":[],' + raw[1:], json.dumps({"S1": [check], "S2": [check]})):
+            with self.assertRaises(PlanFormatError):
+                decode_plan(bad, slots)
+
     def test_korean_fields_and_click_are_separate_replayable_actions(self):
         self.cases[0]["steps"][0] = "이름에 민수 입력, 지역에서 서울 선택 후 조회"
         actions = ["Fill 이름 = 민수", "Select 지역 = 서울", "Click 조회."]
@@ -51,14 +113,14 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(browser_action("Observe"), ("observe", "", None))
         self.cases[0]["steps"][0] = "내역 버튼 클릭"
         with self.assertRaises(PlanHeld):
-            generate_plan(self.approved, lambda _: json.dumps([dict(self.rows[0], action="Observe"), *self.rows[1:]]))
+            generate_plan(self.approved, lambda *_: json.dumps([dict(self.rows[0], action="Observe"), *self.rows[1:]]))
 
     def test_reload_is_required_on_the_correct_step_and_cannot_be_invented(self):
         rows = [dict(self.rows[0], action="Reload"), *self.rows[1:]]
         with self.assertRaises(PlanHeld):
-            generate_plan(self.approved, lambda _: json.dumps(rows))
+            generate_plan(self.approved, lambda *_: json.dumps(rows))
         self.cases[0]["steps"][0] = "페이지를 새로고침합니다."
-        plan = generate_plan(self.approved, lambda _: json.dumps(rows))
+        plan = generate_plan(self.approved, lambda *_: json.dumps(rows))
         self.assertEqual(validate_plan(self.approved, plan), plan)
         for action in ("Observe", "Click Refresh", "Reload /other"):
             with self.subTest(action=action), self.assertRaises(PlanHeld):
