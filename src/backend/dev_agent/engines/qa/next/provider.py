@@ -54,27 +54,15 @@ def infer(role, payload):
     return result
 
 
-def plan_text(prompt):
-    string = {"type": "string"}
-    def shape(engine, required, optional=None):
-        fields = dict(case=string, source_step={"type":"integer"},
-                      engine={"enum":[engine]}, action=string, expected=string, **required)
-        return dict(type="object",properties={**fields, **(optional or {})},
-                    required=list(fields),additionalProperties=False)
+def plan_text(prompt, slots):
+    from .plan_format import decode_plan, plan_schema
 
-    choices = [
-        shape("browser",dict(condition=string)),
-        shape("api",dict(method={"enum":["GET","POST","PUT","PATCH","DELETE"]},
-                         path=string,status_code={"type":"integer"}),
-              dict(json={"type":["object","array"]},assertions={"type":"object"})),
-    ]
-    if '"http_checks": [{' in prompt:
-        choices.append(shape("api",{}))
-    schema=dict(type="array",items={"anyOf":choices})
-    return infer(
+    raw = infer(
         "planner",
         dict(
             messages=[dict(role="user", content=prompt)], temperature=0, max_tokens=8192,
-            response_format=dict(type="json_schema",json_schema=dict(name="steps",schema=schema))
+            response_format=dict(type="json_schema", json_schema=dict(name="steps", strict=True,
+                                                                      schema=plan_schema(slots))),
         ),
     )["choices"][0]["message"]["content"]
+    return decode_plan(raw, slots)
