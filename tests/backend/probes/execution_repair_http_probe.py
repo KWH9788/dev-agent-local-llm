@@ -29,7 +29,10 @@ if action=='seed':
     requirements.approve_draft(project,document['id'],requirements.ApprovalInput(version=1,confirmed=True))
     files,impl=(dict(FIXED_FILES),IMPLEMENTATION) if runtime=='python-3.12-stdlib' else (dict(NODE_FIXED),NODE_IMPLEMENTATION)
     if runtime=='python-3.12-stdlib':files['app.py']='not valid python syntax !'
-    else:files['test_app.mjs']="import 'unsupported-package-not-installed';"
+    elif sys.argv[4:]==['broken-test']:
+        files['test_app.mjs']="import 'unsupported-package-not-installed';"
+    else:
+        files['app.mjs']=files['app.mjs'].replace('JSON.stringify({notes: []})', 'JSON.stringify({notes: null})')
     identifier=uuid4();generation.start(project,generation.GenerateInput(request_id=identifier,document_id=document['id'],version=1),BackgroundTasks())
     with patch.object(code_model,'generate_artifact',return_value=(files,impl)):generation.generate_in_background(identifier)
     root=f'/api/projects/{project}/generations/{identifier}'
@@ -45,7 +48,15 @@ else:
     assert run['status']=='failed' and run['stage'] in ('build','tests') and run['exit_code']==1,run
     history=request(root+'/verifications')['verifications'];assert history
     record=request(root+'/verifications/'+history[0]['id'])
+    test_file = 'test_app.py' if runtime=='python-3.12-stdlib' else 'test_app.mjs'
+    if sys.argv[4:]==['broken-test']:
+        assert record['status']=='held',record
+        assert record['repairs'] and record['attempts']
+        assert all(a['files_sha256'][test_file]==fixture['original_sha256'][test_file] for a in record['attempts'])
+        print('PASS: broken test remains unchanged and cannot be promoted')
+        sys.exit(0)
     assert record['status']=='passed',record
+    assert record['attempts'][-1]['files_sha256'][test_file]==fixture['original_sha256'][test_file]
     assert record['current'] and not record['requirements_fulfilled']
     assert len(record['repairs'])==1 and record['repairs'][0]['issue_counts']=={'execution':1}
     assert record['repairs'][0]['source_generation_id']!=record['current_generation_id']

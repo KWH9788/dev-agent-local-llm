@@ -31,6 +31,17 @@ class SandboxTests(unittest.TestCase):
         self.assertEqual([item.args for item in docker.call_args_list[-2:]],
                          [("rm", "-f", worker[3]), ("rm", "-f", app[3])])
 
+    @patch("qa_sandbox.threading.Timer")
+    def test_browser_budget_excludes_managed_inference_only(self, timer):
+        process = Mock(stdin=io.BytesIO(), stdout=io.BytesIO(
+            b'{"infer":"vision","payload":{}}\n{"status":"passed","actual":"visible"}\n'))
+        def infer(role, payload):
+            timer.return_value.cancel.assert_called_once()
+            return {}
+        with patch("qa_sandbox.time.monotonic", side_effect=[0, 10, 610]):
+            qa_sandbox._browser(process, {}, infer)
+        self.assertEqual([call.args[0] for call in timer.call_args_list], [360, 350])
+
     @patch("qa_sandbox.subprocess.Popen")
     @patch("qa_sandbox._docker")
     def test_persistent_browser_protocol(self, docker, popen):

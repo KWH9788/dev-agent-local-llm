@@ -26,6 +26,9 @@ done
 compose exec -T backend python tests/probes/execution_repair_http_probe.py http://frontend seed python-3.12-stdlib verify > "$scratch/repair-build.json"
 wait_probe "$scratch" compose exec -T backend python tests/probes/execution_repair_http_probe.py http://frontend read python-3.12-stdlib < "$scratch/repair-build.json"
 
+compose exec -T backend python tests/probes/execution_repair_http_probe.py http://frontend seed node-22-stdlib broken-test > "$scratch/repair-test.json"
+wait_probe "$scratch" compose exec -T backend python tests/probes/execution_repair_http_probe.py http://frontend read node-22-stdlib broken-test < "$scratch/repair-test.json"
+
 phase browser-image
 docker build -t "$BROWSER_IMAGE" -f config/browser/Dockerfile .
 

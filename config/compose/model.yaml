@@ -50,7 +50,6 @@ services:
       - bfloat16
       - --reasoning-parser
       - qwen3
-      - --language-model-only
       - ${MODEL_ROLE_FLAG:---api-server-count=1}
     logging:
       driver: json-file

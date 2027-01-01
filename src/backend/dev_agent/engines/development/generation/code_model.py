@@ -319,7 +319,7 @@ submit 처리에서 승인된 유효성 검사를 수행한다. 잘못된 입력
 수정 응답 형식은 위 생성 형식과 다르게 {"changes":{"수정한 파일 경로":["소스의 줄"]}}다.
 바꿀 필요가 있는 파일만 전체 내용으로 반환한다. 바꾸지 않은 파일은 시스템이 그대로 유지한다.
 필요한 새 정적 자산도 경로를 키로 사용해 changes에 넣는다. static_assets는 생성 응답에만 사용한다.
-파일을 삭제하거나 테스트 의미를 낮추지 않는다.
+파일을 삭제하지 않는다. test_app.py와 test_app.mjs는 읽기 전용이다. 테스트를 유지하고 구현을 수정한다.
 browser-static의 app.py는 시스템 제공 파일이므로 changes에서 제외한다. 검증 통과를 주장하지 않는다.
 """
 
@@ -337,7 +337,8 @@ enabled가 false이면 재현에서 상태를 바꾼 조작과 컨트롤의 disa
 재진입이나 새로고침 뒤에만 실패하면 직전 변경 조작에서 화면과 영속 상태가 각각 어떻게 바뀌는지 확인한다.
 검사 표본을 상수로 넣지 않는다. 표시값과 다음 조작이 승인된 상태에서 읽히도록 실제 처리 경로를 수정한다.
 다른 결함 항목이 실행·빌드 실패를 기록하면 해당 로그와 승인 조건도 확인한다.
-승인 문서, 테스트의 의미, 현재 런타임·인터페이스·저장 방식과 실행 환경 제약을 유지한다.
+승인 문서, 현재 런타임·인터페이스·저장 방식과 실행 환경 제약을 유지한다.
+test_app.py와 test_app.mjs는 읽기 전용이다. 테스트를 유지하고 구현을 수정한다.
 공급된 공개 데이터 이외의 외부 연결이나 패키지를 추가하지 않는다. 파일을 삭제하지 않는다.
 files에 각 원본 소스의 1부터 시작하는 줄 번호가 붙어 있다. 먼저 잘못된 결과를 만드는 코드와 그 이유를 diagnosis에 짧게 적는다.
 국소 수정은 {"diagnosis":"원인","edits":[{"path":"경로","start_line":2,"end_line":2,"lines":["교체할 새 코드 줄"]}]}로 응답한다.
@@ -390,6 +391,9 @@ def apply_source_edits(files, edits):
     return changes
 
 
+_FIXED_TESTS = {"test_app.py", "test_app.mjs"}
+
+
 def repair_artifact(document, files, implementation, defects, *, replace_static_host=False):
     original=files
     if (implementation or {}).get('interface')=='browser-static':
@@ -409,19 +413,17 @@ def repair_artifact(document, files, implementation, defects, *, replace_static_
         # The supplied server cannot implement application-specific routes.
         files = {k: v for k, v in files.items() if k != "app.py"}
         schema["anyOf"][0]["properties"]["changes"].update(
-            properties={"app.py": source, "test_app.py": source},
-            required=["app.py", "test_app.py"])
+            properties={"app.py": source}, required=["app.py"])
         prompt += """
 기존 시스템 제공 정적 서버를 폐기하고 browser-ui용 서버를 직접 구현한다.
-changes에 app.py와 test_app.py 전체 소스를 반드시 포함한다. 기존 화면 파일을 제공하고
-승인된 HTTP 동작을 구현한다. 기존 테스트의 기대값과 검사 의미는 유지하고 static_test_server
-의존성을 실제 서버를 띄우는 방식으로 바꾼다. HTML 속성 표기 방식에 의존하지 않는다.
+changes에 app.py 전체 소스를 포함한다. 기존 화면 파일과 승인된 HTTP 동작을 제공한다.
+기존 테스트가 사용하는 static_test_server는 실제 서버를 띄우는 호환 인터페이스로 유지한다.
 """
     focused = not replace_static_host and any(report.get('confirmed_observations') for report in defects)
     model_files=files
     if focused:
         entry={'type':'object','properties':{
-            'path':{'type':'string','enum':sorted(files)},
+            'path':{'type':'string','enum':sorted(files.keys() - _FIXED_TESTS)},
             'start_line':{'type':'integer','minimum':1},'end_line':{'type':'integer','minimum':1},
             'lines':{**source,'maxItems':250}},
             'required':['path','start_line','end_line','lines'],'additionalProperties':False}
@@ -449,7 +451,12 @@ changes에 app.py와 test_app.py 전체 소스를 반드시 포함한다. 기존
             changes={name:source_text(value) for name,value in answer['changes'].items()}
         if (implementation or {}).get('interface')=='browser-static' and 'app.py' in changes:
             raise ValueError('The static host is fixed by the runtime')
-        if replace_static_host and not {"app.py", "test_app.py"}.issubset(changes):
+        # The model can read the tests, but neither edits nor whole files may replace them.
+        for path in _FIXED_TESTS:
+            changes.pop(path, None)
+        if not changes:
+            raise ValueError("Repair the implementation, not the original tests")
+        if replace_static_host and "app.py" not in changes:
             raise ValueError("Incomplete server transition")
         result={**original,**changes}
         if (implementation or {}).get('interface')=='browser-static' and result != original:

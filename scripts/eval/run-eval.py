@@ -369,6 +369,7 @@ def run_case(
             if (qa.get("id") != qa_id or qa.get("generation_id") != gen_id
                     or qa.get("document_id") != draft["id"] or qa.get("version") != draft["version"]):
                 raise ValueError("QA result is not for the requested run and generation")
+            record["preflight_id"] = qa.get("preflight_id")
             record["repair_attempts"] = repair_count(qa, True)
             if not isinstance(qa.get("steps"), list) or (qa["status"] == "passed" and not qa["steps"]):
                 raise ValueError("Missing QA step evidence. Check the QA Next response contract.")
@@ -591,6 +592,56 @@ def run_batch(client, cases, compose, **options):
     return results
 
 
+def follow_repairs(client, row):
+    """After idle, follow only this preflight's retry and its descendant generations."""
+    gid = row["generation_id"]
+    seen = set()
+    chain = []
+    total = 0
+    while True:
+        if gid in seen:
+            raise ValueError("Cyclic QA revision chain")
+        seen.add(gid)
+        runs = client.request("GET", f"/api/qa-next/runs?generation_id={gid}")
+        if not isinstance(runs, list) or any(not isinstance(r, dict) for r in runs):
+            raise ValueError("Invalid QA history")
+        candidates = [r for r in runs if r.get("generation_id") == gid]
+        if not chain:
+            roots = [r for r in candidates if r.get("id") == row["qa_run_id"]]
+            if len(roots) != 1 or not roots[0].get("preflight_id"):
+                raise ValueError("Missing QA preflight")
+            root = roots[0]
+            candidates = [r for r in candidates if r.get("execution_failure_id")
+                          and r.get("retry_of") == root["preflight_id"]]
+            if not candidates:
+                return
+            total = repair_count(root, True)
+        else:
+            candidates = [r for r in candidates if not r.get("preflight_id")]
+        if len(candidates) != 1:
+            raise ValueError("Missing or ambiguous follow-up QA run")
+        run = candidates[0]
+        if (not run.get("id") or run.get("document_id") != row["document_id"]
+                or run.get("version") != row["document_version"]
+                or run.get("status") not in QA_NEXT_TERMINAL or not isinstance(run.get("steps"), list)
+                or (run["status"] == "passed" and not run["steps"])):
+            raise ValueError("Invalid follow-up QA evidence")
+        count = repair_count(run, True)
+        total += count
+        target = run.get("result_generation_id")
+        chain.append({k: run.get(k) for k in ("id", "generation_id", "result_generation_id",
+                                              "execution_failure_id", "status", "repairs", "reason")})
+        if not run.get("execution_failure_id") or not target:
+            break
+        if count != 1 or run["status"] != "failed":
+            raise ValueError("Invalid execution repair handoff")
+        gid = target
+    row.update(followup_runs=chain, final_qa_run_id=run["id"], final_generation_id=target or gid,
+               repair_attempts=total, outcome="qa_" + run["status"], reason=run.get("reason") or "")
+    if run["steps"] and "qa_steps" not in row["milestones"]:
+        row["milestones"].append("qa_steps")
+
+
 def measured_case(client, case, compose, **options):
     cmd = [*compose, "exec", "-T", "backend", "python", "-m", "dev_agent.platform.models.timing"]
     if compose:
@@ -602,7 +653,10 @@ def measured_case(client, case, compose, **options):
             start = time.monotonic()
             try:
                 wait_for_idle(client, options["poll_interval"], options["stage_timeout"])
+                if row.get("preflight_id") and row["outcome"] == "qa_held" and "qa_steps" not in row["milestones"]:
+                    follow_repairs(client, row)
             except (ApiError, OSError, ValueError) as exc:
+                row["repair_attempts"] = None
                 row["settlement_error"] = str(exc)
                 row["reason"] = f"{row.get('reason', '')} QA settlement failed: {exc}".strip()
             elapsed = int((time.monotonic() - start) * 1000)

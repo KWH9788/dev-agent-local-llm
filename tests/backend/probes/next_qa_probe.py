@@ -29,6 +29,7 @@ def main():
         check.assertFalse(db.execute(
             "SELECT 1 FROM information_schema.tables WHERE table_schema='public' LIMIT 1"
         ).fetchone(), "Refusing to use a non-empty database")
+        db.execute("CREATE TABLE execution_run (id uuid PRIMARY KEY, generation_id uuid, retry_of uuid)")
         db.execute("CREATE TABLE preview_feedback (id uuid PRIMARY KEY)")
         db.execute("CREATE TABLE app_preview (id uuid PRIMARY KEY)")
         db.execute("""CREATE TABLE code_generation (

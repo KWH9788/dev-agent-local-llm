@@ -90,6 +90,8 @@ def approved(db, gid):
 
 SELECT = """SELECT q.id::text, q.generation_id::text, g.project_id AS project,
     q.result_generation_id::text, q.preflight_id::text, q.execution_failure_id::text,
+    (SELECT e.retry_of::text FROM execution_run e WHERE e.id=q.execution_failure_id
+        AND e.generation_id=q.generation_id) AS retry_of,
     g.document_id::text, g.document_version AS version, q.created_at::text,
     q.status, q.reason, q.steps, q.plan_hash, q.build_hash, jsonb_array_length(q.builds) AS repairs
     FROM qa_next_run q JOIN code_generation g ON g.id=q.generation_id """

@@ -81,7 +81,7 @@ class ExecutionRepairTests(unittest.TestCase):
         self.assertEqual(revised["storage"], original["storage"])
         self.assertEqual(original["interface"], "browser-static")
 
-    def test_server_transition_requires_both_application_and_tests(self):
+    def test_server_transition_requires_application_and_preserves_tests(self):
         original = {"app.py": ex.code_model.static_host_source(), "test_app.py": "tests",
                     "README.md": "run", "static/index.html": "<main></main>"}
         server = dict(runtime="python-3.12-stdlib", interface="browser-ui", reason="API")
@@ -89,6 +89,7 @@ class ExecutionRepairTests(unittest.TestCase):
                 "changes": {"app.py": ["server"], "test_app.py": ["updated tests"]}}) as request:
             files, _ = ex.code_model.repair_artifact({}, original, server, [], replace_static_host=True)
             self.assertEqual(files["app.py"], "server\n")
+            self.assertEqual(files["test_app.py"], original["test_app.py"])
             self.assertNotIn("app.py", request.call_args.args[1]["files"])
             request.return_value = {"changes": {"test_app.py": ["tests only"]}}
             with self.assertRaises(ex.code_model.model.ModelError):

@@ -7,6 +7,28 @@ from dev_agent.engines.qa.next.planner import PlanHeld, generate_plan, validate_
 
 
 class PlannerTests(unittest.TestCase):
+    def test_inference_prepares_shared_roles_before_request(self):
+        from unittest.mock import patch
+        from dev_agent.engines.qa.next import provider
+        import os
+        env = {"CODE_MODEL_URL": "http://127.0.0.1:8001/v1", "QA_VISION_MODEL_URL": "",
+               "VERIFICATION_MODEL_URL": "http://127.0.0.1:8001/v1/"}
+        with patch.dict(os.environ, env), patch.object(provider.model, "base_url", return_value="http://127.0.0.1:8001/v1"), \
+                patch("dev_agent.platform.models.model_runtime.prepare") as prepare, \
+                patch("urllib.request.build_opener") as opener:
+            opener.return_value.open.side_effect = OSError("offline")
+            for role, target in (("vision", "document"), ("judge", "code"), ("click", "document"),
+                                 ("planner", "code"), ("gen", "document")):
+                prepare.reset_mock()
+                with self.assertRaises(OSError):
+                    provider.infer(role, {"messages": []})
+                prepare.assert_called_once_with(target)
+            with patch.dict(os.environ, QA_VISION_MODEL_URL="http://127.0.0.1:8002/v1"):
+                prepare.reset_mock()
+                with self.assertRaises(OSError):
+                    provider.infer("vision", {"messages": []})
+                prepare.assert_not_called()
+
     def setUp(self):
         self.cases = [
             dict(kind="normal", steps=["Open", "Export"], expected="Downloaded"),
