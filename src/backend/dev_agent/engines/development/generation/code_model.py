@@ -319,7 +319,7 @@ submit 처리에서 승인된 유효성 검사를 수행한다. 잘못된 입력
 수정 응답 형식은 위 생성 형식과 다르게 {"changes":{"수정한 파일 경로":["소스의 줄"]}}다.
 바꿀 필요가 있는 파일만 전체 내용으로 반환한다. 바꾸지 않은 파일은 시스템이 그대로 유지한다.
 필요한 새 정적 자산도 경로를 키로 사용해 changes에 넣는다. static_assets는 생성 응답에만 사용한다.
-파일을 삭제하거나 테스트 의미를 낮추지 않는다.
+파일을 삭제하지 않는다. test_app.py와 test_app.mjs는 읽기 전용이다. 테스트를 유지하고 구현을 수정한다.
 browser-static의 app.py는 시스템 제공 파일이므로 changes에서 제외한다. 검증 통과를 주장하지 않는다.
 """
 
@@ -337,7 +337,8 @@ enabled가 false이면 재현에서 상태를 바꾼 조작과 컨트롤의 disa
 재진입이나 새로고침 뒤에만 실패하면 직전 변경 조작에서 화면과 영속 상태가 각각 어떻게 바뀌는지 확인한다.
 검사 표본을 상수로 넣지 않는다. 표시값과 다음 조작이 승인된 상태에서 읽히도록 실제 처리 경로를 수정한다.
 다른 결함 항목이 실행·빌드 실패를 기록하면 해당 로그와 승인 조건도 확인한다.
-승인 문서, 테스트의 의미, 현재 런타임·인터페이스·저장 방식과 실행 환경 제약을 유지한다.
+승인 문서, 현재 런타임·인터페이스·저장 방식과 실행 환경 제약을 유지한다.
+test_app.py와 test_app.mjs는 읽기 전용이다. 테스트를 유지하고 구현을 수정한다.
 공급된 공개 데이터 이외의 외부 연결이나 패키지를 추가하지 않는다. 파일을 삭제하지 않는다.
 files에 각 원본 소스의 1부터 시작하는 줄 번호가 붙어 있다. 먼저 잘못된 결과를 만드는 코드와 그 이유를 diagnosis에 짧게 적는다.
 국소 수정은 {"diagnosis":"원인","edits":[{"path":"경로","start_line":2,"end_line":2,"lines":["교체할 새 코드 줄"]}]}로 응답한다.
@@ -432,9 +433,7 @@ changes에 app.py 전체 소스를 포함한다. 기존 화면 파일과 승인�
             'required':['diagnosis','edits'],'additionalProperties':False})
         model_files={path:'\n'.join(f'{number}\t{line}' for number,line in enumerate(content.splitlines(),1))
                      for path,content in files.items()}
-    instruction = BROWSER_REPAIR_PROMPT if focused else prompt
-    instruction += "\ntest_app.py와 test_app.mjs는 읽기 전용이다. 테스트를 수정하지 않고 구현을 수정한다."
-    answer=request_json(instruction, {
+    answer=request_json(BROWSER_REPAIR_PROMPT if focused else prompt, {
         "document": document, "files": model_files, "implementation": implementation,
         "defects": [browser_repair_report(report) for report in defects] if focused else defects},
         schema=schema)
