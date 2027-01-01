@@ -33,6 +33,44 @@ class DeliveryTests(unittest.TestCase):
         self.assertEqual(caught.exception.status_code,409)
 
     @patch.dict(delivery.os.environ, {"QA_NEXT_ACTIVE": "1"})
+    def test_activity_covers_preflight_repair_revision_and_followup(self):
+        from fastapi import Response
+        from dev_agent.platform.shared import database
+        from dev_agent.engines.qa.next import routes, worker
+        from tests.fixtures.verification_fixture import FIXED_FILES, IMPLEMENTATION
+
+        def status():
+            return routes.activity(Response())["status"]
+
+        def finish(gid, exit_code):
+            run = execution.list_runs(self.project, gid)["runs"][0]
+            claim = execution.claim(run["id"])
+            execution.update(run["id"], UUID(claim["execution"]["token"]), "tests", "same evidence", exit_code)
+
+        routes.initialize()
+        original = routes.enqueue(routes.Start(generation_id=self.generation))
+        finish(self.generation, 1)
+        finish(self.generation, 1)
+        self.assertEqual(routes.detail(UUID(original["id"]))["status"], "held")
+        self.assertEqual(status(), "busy")
+        auth = worker.handle("claim", {})
+        self.assertEqual(status(), "busy")
+        with patch.object(code_model, "repair_artifact", return_value=(FIXED_FILES, IMPLEMENTATION)):
+            worker.handle("prepare", auth)
+        revision = UUID(routes.detail(UUID(auth["id"]))["result_generation_id"])
+        self.assertEqual(status(), "busy")
+        finish(revision, 0)
+        self.assertEqual(status(), "busy")
+        followup = worker.handle("claim", {})
+        routes.control(UUID(followup["id"]), "pause")
+        self.assertEqual(status(), "busy")
+        routes.control(UUID(followup["id"]), "stop")
+        with database.connection() as writer:
+            database.acquire(writer)
+            self.assertEqual(status(), "busy")
+        self.assertEqual(status(), "idle")
+
+    @patch.dict(delivery.os.environ, {"QA_NEXT_ACTIVE": "1"})
     def test_next_handoff(self):
         from dev_agent.engines.qa.next import routes, worker
         from tests.fixtures.verification_fixture import FIXED_FILES, IMPLEMENTATION

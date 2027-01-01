@@ -7,6 +7,7 @@ import re
 import tempfile
 import threading
 import unittest
+import unittest.mock
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from uuid import uuid4
 
@@ -50,6 +51,8 @@ class EvalRunnerTests(unittest.TestCase):
     def test_runner_executes_full_flow_honest_denominators_and_regression_diff(self):
         state = {
             "next_project": 0,
+            "activity": [],
+            "overlap": False,
             "projects": {},
             "drafts": {},
             "generations": {},
@@ -77,6 +80,9 @@ class EvalRunnerTests(unittest.TestCase):
                 return json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
 
             def do_GET(self):
+                if self.path == "/api/qa-next/runs/activity":
+                    pending = state["activity"]
+                    return self._json(200, {"status": pending.pop(0) if pending else "idle"})
                 if self.path == "/api/status":
                     return self._json(200, {"database": {"status": "ok"}, "api": {"status": "ok", "revision": "test-sha"}, "document_model": {"name": "mock-doc"}})
                 if self.path == "/api/model-runtime":
@@ -110,6 +116,8 @@ class EvalRunnerTests(unittest.TestCase):
             def do_POST(self):
                 body = self._read_body()
                 if self.path == "/api/projects":
+                    if state["activity"]:
+                        state["overlap"] = True
                     state["next_project"] += 1
                     pid = state["next_project"]
                     case_id = body["title"].split()[1]
@@ -173,6 +181,8 @@ class EvalRunnerTests(unittest.TestCase):
                         "version": state["generations"][gid]["version"],
                         "generation_id": gid, "steps": [{"status": "passed"}] if mode == "qa_passed" else [{"status": "failed"}],
                     }
+                    if mode == "qa_held":
+                        state["activity"] = ["busy", "busy", "idle"]
                     state["qa_runs"][rid] = row
                     return self._json(200, row)
                 return self._json(404, {"detail": f"unknown POST {self.path}"})
@@ -205,6 +215,7 @@ class EvalRunnerTests(unittest.TestCase):
                 report1 = json.loads((out1 / "eval-report.json").read_text(encoding="utf-8"))
                 self.assertTrue((out1 / "eval-report.md").is_file())
                 # Honest denominator: 1 passed out of 4 total (25.0%), 1 out of 2 QA-executed (50.0%)
+                self.assertFalse(state["overlap"], "Next project started during automatic repair")
                 self.assertEqual(report1["summary"]["total_cases"], 4)
                 self.assertEqual(report1["summary"]["qa_executed"], 2)
                 self.assertEqual(report1["summary"]["passed"], 1)
@@ -229,6 +240,19 @@ class EvalRunnerTests(unittest.TestCase):
                 comp = self.runner.compare_reports(regressed_run, baseline)
                 self.assertEqual(comp["regressed"], ["s1-counter"])
                 self.assertEqual(comp["pass_rate_delta"], -0.25)
+
+                # A blocked handoff preserves the original verdict and the entire denominator.
+                out2 = pathlib.Path(td) / "blocked"
+                state["activity"] = []
+                with unittest.mock.patch.object(self.runner, "wait_for_idle",
+                                                side_effect=[None, None, TimeoutError("still busy")]):
+                    rc = self.runner.main(["--base-url", f"http://127.0.0.1:{port}",
+                                           "--stages", "1,2", "--out", str(out2)])
+                self.assertEqual(rc, 2)
+                interrupted = json.loads((out2 / "eval-report.json").read_text(encoding="utf-8"))
+                self.assertEqual([r["outcome"] for r in interrupted["results"]],
+                                 ["qa_passed", "qa_held", "skipped", "skipped"])
+                self.assertEqual(interrupted["summary"]["total_cases"], 4)
         finally:
             server.shutdown()
             server.server_close()
@@ -356,6 +380,23 @@ class EvalRunnerTests(unittest.TestCase):
                 source.chmod(0o600)
                 with self.assertRaisesRegex(ValueError, "unreadable"):
                     self.runner.host_preflight(root)
+
+    def test_settlement_failure_stops_batch_before_next_project(self):
+        from unittest.mock import Mock, patch
+        cases = self.runner.load_cases(CASES_PATH, stages={1}, split="all", case_ids=None)
+        for status in ("busy", "unknown", None):
+            client = Mock()
+            client.request.return_value = {"status": status}
+            with self.subTest(status=status), patch.object(self.runner, "run_case", return_value={
+                "outcome": "qa_held", "stage_latencies_ms": {}, "total_duration_ms": 1,
+                "stage": 1, "stage_name": "test", "milestones": ["qa_requested"],
+            }) as run:
+                rows = self.runner.run_batch(client, cases, [], qa_next_active=True, poll_interval=0, stage_timeout=0)
+                run.assert_called_once()
+                self.assertIn("settlement_error", rows[0])
+                self.assertEqual(rows[1]["outcome"], "skipped")
+                summary = self.runner.summarize_results(rows)
+                self.assertEqual((summary["skipped"], summary["settlement_errors"]), (1, 1))
 
     def test_case_timing_window(self):
         from unittest.mock import patch
