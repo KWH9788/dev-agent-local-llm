@@ -11,7 +11,7 @@ from psycopg.types.json import Jsonb
 from dev_agent.platform.shared.database import connection
 from dev_agent.engines.development.generation.code_model import repair_artifact
 from .routes import approved, digest, expire, origin_hash
-from .planner import generate_plan, validate_plan
+from .planner import PlanHeld, generate_plan, validate_plan
 from .provider import infer, plan_text
 from .config import active
 
@@ -225,6 +225,8 @@ def handle(op, body):
                 return {"limit": True}
             from .handoff import repair_implementation
             implementation = repair_implementation(generation) if row["cutover"] else generation["implementation"]
+            if reserved["attempts"] > 1:
+                failures = [dict(item, repair_feedback="Do not return unchanged or previously rejected code. Address the reproduced failure.") for item in failures]
             fixes, _ = repair_artifact(
                 generation["document"], files, implementation, failures,
                 replace_static_host=implementation != generation["implementation"] and not row["builds"],
@@ -232,7 +234,8 @@ def handle(op, body):
             if digest(fixes) in {
                 digest(v) for v in [generation["files"], *row["builds"]]
             }:
-                raise ValueError("unchanged or reverted")
+                from .execution_repair import duplicate_revision
+                return duplicate_revision(db, args, reserved["attempts"])
             check_origin(row, approved(db, row["generation_id"]))
             if not db.execute(
                 """UPDATE qa_next_run SET builds=builds || %s,build_hash=%s
@@ -273,4 +276,13 @@ def handle(op, body):
 
 
 def main():
-    print(json.dumps(handle(sys.argv[1], json.load(sys.stdin))))
+    body = json.load(sys.stdin)
+    try:
+        result = handle(sys.argv[1], body)
+    except PlanHeld as exc:
+        if sys.argv[1] != "prepare":
+            raise
+        reason = "QA 계획 검증 실패: 승인되지 않은 서버 오류" if "Unapproved server error" in str(exc) else "QA 계획 검증 실패: 승인 절차와 실행 계획 불일치"
+        handle("hold", dict(body, reason=reason))
+        result = {"held": True}
+    print(json.dumps(result))

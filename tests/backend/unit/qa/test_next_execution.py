@@ -54,6 +54,19 @@ class ExecutionRepairTests(unittest.TestCase):
             model.assert_not_called()
             self.assertIn("status='held'", db.execute.call_args.args[0])
 
+    def test_duplicate_execution_revision_consumes_budget_without_promotion(self):
+        for attempt in (1, 3):
+            db = MagicMock()
+            db.execute.return_value.fetchone.side_effect = [self.second, self.first, {"attempts": attempt}]
+            with patch.object(ex.database, "acquire"), patch.object(ex, "latest", return_value=self.source), \
+                    patch.object(ex.code_model, "repair_artifact", return_value=(self.source["files"], {})), \
+                    patch("dev_agent.engines.qa.next.handoff.create_revision") as revision:
+                result = ex.repair(db, self.row, self.source)
+                self.assertEqual(result.get("retry_duplicate", False), attempt < 3)
+                if attempt == 3:
+                    self.assertIn("status='held'", db.execute.call_args.args[0])
+                revision.assert_not_called()
+
     def test_confirmed_failure_creates_revision_and_success_requeues_independent_qa(self):
         db = MagicMock()
         db.execute.return_value.fetchone.side_effect = [self.second, self.first, {"attempts": 1}, True]

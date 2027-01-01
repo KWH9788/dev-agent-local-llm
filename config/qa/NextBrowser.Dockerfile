@@ -30,6 +30,14 @@ with sync_playwright() as driver:
     browser = driver.chromium.launch(executable_path="/usr/bin/chromium")
     page = browser.new_page()
     page.set_content("""
+      <label>City: <input></label><button role=tab>History</button>
+      <button role=tab hidden>Hidden</button><output>Saved</output>""")
+    change_field(page, *browser_action("Fill City = Oslo"))
+    observed = observations(page)
+    assert observed["field"] == [{"key": "City:", "value": "Oslo"}]
+    assert not observed["button"]
+    assert observed["tab"] == ["History"] and observed["message"] == ["Saved"]
+    page.set_content("""
       <h5>Archive</h5><h6 hidden>Hidden</h6>
       <label>Hidden choice<input type=checkbox value="wrong"></label>
       <fieldset><legend>Mode</legend><label>Local<input type=radio checked></label></fieldset>

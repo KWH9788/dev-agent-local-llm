@@ -100,6 +100,16 @@ def fixed_plan(db, generation):
         return validate_plan(generation["document"]["content"], row["plan"])
 
 
+def duplicate_revision(db, args, attempt):
+    # Return normally so the transaction commits the consumed attempt.
+    if attempt < 3:
+        return {"retry_duplicate": True}
+    db.execute("""UPDATE qa_next_run SET status='held',token=NULL,
+        reason='자동 수정 3회 소진: 기존 코드와 동일한 수정안'
+        WHERE id=%s AND token=%s AND status='running'""", args)
+    return {"execution_repair": True, "held": True}
+
+
 def repair(db, row, generation):
     gid = generation["id"]
     failed = db.execute("""SELECT * FROM execution_run WHERE generation_id=%s
@@ -125,13 +135,15 @@ def repair(db, row, generation):
                   reproduction=[str(first["id"]), str(failed["id"])],
                   expected="승인 기준과 테스트 의미를 유지하고 빌드·기동·생성 테스트를 통과해야 합니다.",
                   actual=evidence(failed)[-12000:])
+    if reserved["attempts"] > 1:
+        report["repair_feedback"] = "Previous attempt did not resolve this failure. Change the implementation, preserve tests."
     from .handoff import repair_implementation
     implementation = repair_implementation(generation)
     files, _ = code_model.repair_artifact(
         generation["document"], generation["files"], implementation, [report],
         replace_static_host=implementation != generation["implementation"])
     if files == generation["files"]:
-        raise ValueError("unchanged revision")
+        return duplicate_revision(db, args, reserved["attempts"])
     from .handoff import create_revision
     with db.transaction():
         current = latest(db, gid)

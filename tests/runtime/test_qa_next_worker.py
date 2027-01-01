@@ -115,6 +115,18 @@ class HostWorkerTests(unittest.TestCase):
         self.assertEqual([r["build"] for r in self.calls("finish")], ["3"])
         self.assertEqual(len(self.copies), 16)
 
+    def test_duplicate_repair_retries_without_replaying_unchanged_build(self):
+        self.outcome = lambda build, step: ("failed", "bad")
+        attempts = []
+        def invoke(op, **data):
+            if op == "repair":
+                attempts.append(data["build"])
+                return {"retry_duplicate": True} if len(attempts) == 1 else {"limit": True}
+            return self.invoke(op, **data)
+        work(dict(id="run", token="lease"), invoke, self.isolate)
+        self.assertEqual(attempts, ["0", "0"])
+        self.assertEqual(len(self.copies), 4)
+
     def test_held_step_stops_its_prefix_without_repair(self):
         self.outcome = lambda build, step: ("held", "incomplete")
         self.perform()
@@ -135,6 +147,15 @@ class HostWorkerTests(unittest.TestCase):
         self.assertEqual(len(self.copies), 1)
         self.assertEqual(self.copies[0]["steps"], ["R:1:1"])
         self.assertFalse(self.calls("step") or self.calls("repair") or self.calls("finish"))
+
+    def test_failed_backend_command_names_operation_without_private_arguments(self):
+        import subprocess
+        def invoke(op, **data):
+            if op == "prepare":
+                raise subprocess.CalledProcessError(7, ["private"])
+            return self.invoke(op, **data)
+        work(dict(id="run", token="lease"), invoke, self.isolate)
+        self.assertEqual(self.calls("hold")[0]["reason"], "backend prepare exit=7")
 
     def test_worker_crash_holds_without_leaking_error_details(self):
         def fail(build, step):

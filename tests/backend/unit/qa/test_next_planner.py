@@ -7,6 +7,20 @@ from dev_agent.engines.qa.next.planner import PlanHeld, generate_plan, validate_
 
 
 class PlannerTests(unittest.TestCase):
+    def test_input_checkpoint_requires_matching_label_and_value(self):
+        from dev_agent.engines.qa.next.policy import prepare_predicates
+        judge = Mock(return_value={"choices": [{"message": {"content": '{"scope":"unknown"}'}}]})
+        step = dict(engine="browser", action="Fill City = Oslo", expected="City 입력 완료")
+        other = dict(step, action="Fill Country = Oslo")
+        rows = prepare_predicates([step, other, dict(step, action="Fill City = Lima")], judge)
+        self.assertEqual(rows[0]["predicate"], dict(scope="field", key="City", value="Oslo"))
+        self.assertEqual(rows[1]["predicate"]["scope"], "unknown")
+        self.assertEqual(rows[2]["predicate"]["value"], "Lima")
+
+    def test_tab_is_not_an_entire_line_of_text(self):
+        self.assertEqual(bind_requirement(None, "The History tab is visible."),
+                         dict(scope="tab", key="", value="History"))
+
     def test_prepare_predicates_before_browser_without_mutating_approved_plan(self):
         from dev_agent.engines.qa.next.policy import prepare_predicates
         inferred = {"scope": "field", "key": "Name", "value": "Sky"}
