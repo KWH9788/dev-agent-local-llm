@@ -7,6 +7,30 @@ from dev_agent.engines.qa.next.planner import PlanHeld, generate_plan, validate_
 
 
 class PlannerTests(unittest.TestCase):
+    def test_unicode_predicate_and_message_are_readable_by_local_model(self):
+        from dev_agent.engines.qa.next.policy import predicate_request, request_payload
+        for payload in (predicate_request("이름 필드에 새 값이 표시됨"),
+                        request_payload("judge", "verify", {"messages": ["이름 오류"]})):
+            self.assertIn("이름", payload["messages"][1]["content"])
+
+    def test_nonterminal_input_checkpoint_requires_its_own_fill_action(self):
+        from dev_agent.engines.qa.next.plan_format import PlanFormatError, Slot, decode_plan
+        slots = {"S1": Slot("a", 1, "browser", "이름 입력 완료")}
+        row = dict(engine="browser", op="Observe", condition="Page ready")
+        for action in (row, dict(row, op="Click", label="이름"), dict(row, op="Fill", label="주소", value="x")):
+            group = dict(before=[dict(action, expected="이름 입력 완료")], last=row)
+            with self.assertRaisesRegex(PlanFormatError, "Fill"):
+                decode_plan(json.dumps({"S1": group}), slots)
+        group = dict(before=[dict(row, op="Fill", label="이름", value="x", expected="이름 입력 완료")], last=row)
+        result = json.loads(decode_plan(json.dumps({"S1": group}), slots))
+        self.assertEqual(result[-1]["expected"], "이름 입력 완료")
+
+    def test_literal_korean_control_visibility_is_scoped(self):
+        for role, name in (("버튼", "button"), ("탭", "tab"), ("제목", "heading")):
+            self.assertEqual(bind_requirement(None, f"‘검색’ {role}이 표시된다."),
+                             dict(scope=name, key="", value="검색"))
+        self.assertIsNone(bind_requirement(None, "검색 버튼이 표시되지 않는다."))
+
     def test_input_checkpoint_requires_matching_label_and_value(self):
         from dev_agent.engines.qa.next.policy import prepare_predicates
         judge = Mock(return_value={"choices": [{"message": {"content": '{"scope":"unknown"}'}}]})
