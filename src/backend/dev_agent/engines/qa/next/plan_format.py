@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 import json
 
-from .policy import browser_action
+from .policy import browser_action, input_checkpoint
 
 
 @dataclass(frozen=True)
@@ -112,6 +112,7 @@ def decode_plan(raw, slots):
             raise ValueError()
         rows = []
         last_by_engine = {}
+        terminals = set()
         for slot, spec in slots.items():
             mode, expected = spec.mode, spec.expected
             actions = groups[slot]
@@ -137,11 +138,24 @@ def decode_plan(raw, slots):
                 elif mode == "browser" or row["engine"] != "api":
                     raise ValueError()
                 rows.append(dict(row, case=spec.case, source_step=spec.index))
-                last_by_engine[row["engine"]] = rows[-1]
+                last_by_engine[row["engine"]] = len(rows) - 1
             if expected is not None:
                 for terminal in last_by_engine.values():
-                    terminal["expected"] = expected
+                    rows[terminal]["expected"] = expected
+                    terminals.add(terminal)
                 last_by_engine.clear()
+        for index, row in enumerate(rows):
+            if row["engine"] != "browser" or index in terminals:
+                continue
+            checkpoint = row["expected"]
+            if not isinstance(checkpoint, str):
+                raise ValueError()
+            if (checkpoint.strip().removesuffix(".").endswith(" 입력 완료")
+                    and not input_checkpoint(row["action"], checkpoint)):
+                raise PlanFormatError(
+                    f"source_step {row['source_step']}: input completion requires Fill with the same field label. "
+                    "For other actions use the actual visible outcome, never a fictitious input or alert."
+                )
         return json.dumps(rows, ensure_ascii=False)
     except PlanFormatError:
         raise

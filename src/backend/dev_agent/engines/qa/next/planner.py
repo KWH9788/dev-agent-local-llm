@@ -33,7 +33,8 @@ input, Select for native dropdowns. Never combine interactions. If one procedure
 and clicking, include both actions in its array. Never replace a required click or reload with Observe.
 For intermediate checkpoints copy visible UI labels and literals verbatim in their original language.
 Use "The LABEL button is visible." or "The LABEL tab is visible." only for the matching role.
-For intermediate Fill checkpoints use "LABEL 입력 완료" with the exact field label.
+Only Fill can assert input completion. For Observe, identify a single visible heading, button or literal
+from the procedure. Do not translate labels. Do not invent a notification or assume successful setup.
 Never assume a noninitial value on a fresh page. Perform approved setup actions before checking changes.
 Check means checking a checkbox, never verifying text. Never predict HTTP 5xx unless explicitly approved.
 Use only non-secret test data. Do not invent navigation, scripts or selectors.
