@@ -10,6 +10,7 @@ import time
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "src/backend"))
 from qa_sandbox import sandbox
+from dev_agent.engines.qa.next.policy import prepare_predicates
 
 
 # Allow one managed role transition (600s), then bounded inference and CLI overhead.
@@ -90,7 +91,7 @@ def work(ticket, invoke=command, isolate=sandbox):
         if initial and initial.get("execution_repair"):
             return
         groups = {"browser": {}, "api": {}}
-        for step in initial["plan"]:
+        for step in prepare_predicates(initial["plan"], infer):
             groups[step["engine"]].setdefault(step["id"].rsplit(":", 1)[0], []).append(
                 step
             )

@@ -21,9 +21,9 @@ class HostWorkerTests(unittest.TestCase):
 
     def setUp(self):
         self.plan = [
-            {"id": "R:1:1", "engine": "browser"},
-            {"id": "R:1:2", "engine": "browser"},
-            {"id": "R:1:3", "engine": "browser"},
+            {"id": "R:1:1", "engine": "browser", "expected": "The Save button is visible."},
+            {"id": "R:1:2", "engine": "browser", "expected": "The Save button is visible."},
+            {"id": "R:1:3", "engine": "browser", "expected": "The Save button is visible."},
             {"id": "R:2:1", "engine": "api"},
         ]
         self.status = "running"
@@ -54,6 +54,8 @@ class HostWorkerTests(unittest.TestCase):
         self.copies.append(copy)
 
         def execute(step):
+            if engine == "browser":
+                self.assertEqual(step["predicate"]["scope"], "button")
             copy["steps"].append(step["id"])
             status, actual = self.outcome(copy["build"], step["id"])
             return dict(status=status, actual=actual)
