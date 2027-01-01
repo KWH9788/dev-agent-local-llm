@@ -77,6 +77,55 @@ class AssetTests(unittest.TestCase):
                 with self.assertRaisesRegex(model.ModelError, 'invalid_generated_files'):
                     code_model.generate_artifact(document, official_api_context=context)
 
+    def test_complete_only_missing_local_scripts_once_before_publication(self):
+        response = {
+            "implementation": {"runtime": "python-3.12-stdlib", "interface": "browser-static",
+                               "reason": "Client only", "storage": "none"},
+            "files": {"test_app.py": ["import unittest"], "README.md": ["Guide"],
+                      "static/index.html": ['<script src="lib/form.js?a"></script>',
+                                            '<script src="/static/lib/form.js"></script>']},
+        }
+        path = "static/lib/form.js"
+        context = {"official_documents": []}
+        with patch.object(code_model, "request_json", side_effect=[response, {path: ["init();"]}]) as client:
+            files, impl = code_model.generate_artifact({}, official_api_context=context)
+            self.assertEqual(files[path], "init();\n")
+            self.assertEqual(files["test_app.py"], "import unittest\n")
+            self.assertEqual(client.call_count, 2)
+            self.assertEqual(client.call_args.kwargs["schema"]["required"], [path])
+            self.assertFalse(client.call_args.kwargs["schema"]["additionalProperties"])
+            self.assertNotIn("app.py", client.call_args.args[1]["files"])
+            self.assertIn("official_documents", client.call_args.args[1])
+        for answer in ({}, {path: [" "]}, {path: ["init();"], "test_app.py": ["pass"]}):
+            with self.subTest(answer=answer), patch.object(code_model, "request_json",
+                    side_effect=[response, answer]) as client:
+                with self.assertRaises(model.ModelError):
+                    code_model.generate_artifact({})
+                self.assertEqual(client.call_count, 2)
+        with patch.object(code_model, "request_json", return_value={
+                "changes": {"static/index.html": ['<script src="missing.js"></script>']}}):
+            with self.assertRaises(model.ModelError):
+                code_model.repair_artifact({}, files, impl, [{"actual": "Broken UI"}])
+
+    def test_invalid_script_targets_do_not_trigger_more_model_requests(self):
+        for target in ("invalid path.js", "app.py", "module.txt"):
+            response = {
+                "implementation": {"runtime": "python-3.12-stdlib", "interface": "browser-static",
+                                   "reason": "Local page", "storage": "none"},
+                "files": {"test_app.py": ["import unittest"], "README.md": ["Guide"],
+                          "static/index.html": [f'<script src="{target}"></script>']},
+            }
+            with self.subTest(target=target), patch.object(code_model, "request_json", return_value=response) as client:
+                with self.assertRaisesRegex(model.ModelError, "invalid_generated_files"):
+                    code_model.generate_artifact({})
+                client.assert_called_once()
+
+    def test_static_generation_writes_html_before_tests_and_requires_asset_inventory(self):
+        variant = code_model.artifact_schema(interface="browser-static")["anyOf"][0]
+        order = list(variant["properties"]["files"]["properties"])
+        self.assertLess(order.index("static/index.html"), order.index("test_app.py"))
+        self.assertIn("static_assets", variant["required"])
+
     def test_generation_rejects_assets_that_are_invalid_or_collide_with_files(self):
         response = {
             'implementation': {'runtime': 'python-3.12-stdlib', 'interface': 'browser-static',
