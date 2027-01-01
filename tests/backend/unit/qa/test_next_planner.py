@@ -7,6 +7,24 @@ from dev_agent.engines.qa.next.planner import PlanHeld, generate_plan, validate_
 
 
 class PlannerTests(unittest.TestCase):
+    def test_prepare_predicates_before_browser_without_mutating_approved_plan(self):
+        from dev_agent.engines.qa.next.policy import prepare_predicates
+        inferred = {"scope": "field", "key": "Name", "value": "Sky"}
+        judge = Mock(return_value={"choices": [{"message": {"content": json.dumps(inferred)}}]})
+        step = {"engine": "browser", "expected": "Name field contains Sky."}
+        api = {"engine": "api", "expected": "Success"}
+        plan = [step, api, dict(step), dict(step, expected="The Save button is visible.")]
+        prepared = prepare_predicates(plan, judge)
+        self.assertTrue(all("predicate" not in item for item in plan))
+        self.assertEqual(prepared[1], api)
+        self.assertEqual(prepared[0]["predicate"], inferred)
+        self.assertEqual(prepared[2]["predicate"], inferred)
+        self.assertEqual(prepared[3]["predicate"]["scope"], "button")
+        judge.assert_called_once()
+        role, payload = judge.call_args.args
+        self.assertEqual(role, "judge")
+        self.assertEqual(json.loads(payload["messages"][1]["content"]), step["expected"])
+
     def test_literal_predicates_skip_judge_and_other_forms_call_once(self):
         from dev_agent.engines.qa.next.policy import resolve_predicate
         judge = Mock(return_value={"scope": "unknown"})
