@@ -139,41 +139,28 @@ def norm(x):
 
 def guarded_click(session, action):
     p = session.page
-    plan = ask(
-        "click",
-        'Extract the exact clickable label from the instruction, omitting location qualifiers. Return {"label":string,"context":string} where context is the explicit parent caption or empty.',
-        action,
-    )
-    label = norm(plan["label"]).removesuffix(".")
-    if not label or label not in norm(action):
-        raise ValueError("unverified label")
     nodes = p.locator(
-        "a[href],button,input[type=submit],input[type=button],[role=button],[role=link]"
+        "a[href],button,input[type=submit],input[type=button],[role=button],[role=link],[role=tab]"
     )
     matches = nodes.evaluate_all(
-        """els=>els.map((e,i)=>({i,role:e.getAttribute('role')||(e.tagName==='A'?'link':'button'),name:e.getAttribute('aria-label')||e.innerText||e.value||'',context:e.closest('details,fieldset,section,tr,nav')?.innerText?.slice(0,250)||'',visible:e.checkVisibility({visibilityProperty:true})&&!!e.getClientRects().length})).filter(x=>x.visible)"""
+        """els=>els.map((e,i)=>({i,role:e.getAttribute('role')||(e.tagName==='A'?'link':'button'),name:e.getAttribute('aria-label')||e.innerText||e.value||'',context:e.closest('details,fieldset,section,tr,nav')?.innerText?.slice(0,250)||'',visible:e.checkVisibility({visibilityProperty:true,opacityProperty:true})&&!!e.getClientRects().length})).filter(x=>x.visible)"""
     )
+    label = norm(browser_action(action)[1]).strip("'\"")
     options = [x for x in matches if norm(x["name"]) == label]
-    literal = re.fullmatch(r"click\s+(.+?)\.?", norm(action))
-    if literal:
-        full = literal[1].strip("'\"")
-        exact = [x for x in matches if norm(x["name"]) == full]
-        description = described_control(full)
-        if not exact and description and description[0] == label:
-            exact = [x for x in options if x["role"] == description[1]]
-            full = label
-        if exact:
-            label = full
-            options = exact
-        elif not norm(plan.get("context", "")) or norm(plan["context"]) not in full:
-            raise ValueError("unverified label")
-    if len(options) > 1 or (literal and not exact):
-        ctx = norm(plan.get("context", ""))
-        options = [
-            x
-            for x in options
-            if ctx and ctx in norm(action) and ctx in norm(x["context"])
-        ]
+    plan = dict(label=label, context="")
+    if not options:
+        description = described_control(label)
+        if description:
+            label, role = description
+            options = [x for x in matches if x["role"] == role and norm(x["name"]) == label]
+        else:
+            plan = ask("click", 'Return {"label":string,"context":string} using only explicit substrings of the instruction for the exact control and its parent caption.', action)
+            context = norm(plan.get("context", ""))
+            candidate = norm(plan.get("label", ""))
+            if not context or context not in label or not candidate or candidate not in label or candidate == context:
+                raise ValueError("unverified label")
+            label = candidate
+            options = [x for x in matches if norm(x["name"]) == label and context in norm(x["context"])]
     session.trace.append(dict(plan=plan, options=options))
     if len(options) != 1:
         raise ValueError("ambiguous or missing control")
@@ -222,10 +209,10 @@ engine.execute_action = guarded_click
 
 
 from .observations import observations
-from .policy import browser_action, change_field, described_control, item_values, reload_page, selection_context
+from .policy import browser_action, input_checkpoint, change_field, described_control, item_values, reload_page, selection_context
 
 
-def decide(spec, e, requirement):
+def decide(spec, e, requirement, action):
     scope = spec.get("scope")
     key = norm(spec.get("key") or "").strip(":")
     value = " ".join((spec.get("value") or "").split())
@@ -241,6 +228,13 @@ def decide(spec, e, requirement):
         if type(idx) != int or not 0 <= idx < len(e["message"]):
             raise ValueError("missing evidence reference")
         return dict(ans, quote=e["message"][idx])
+    checkpoint = input_checkpoint(action, requirement)
+    if checkpoint and checkpoint == spec:
+        values = [x["value"] for x in e["field"] if x["key"].strip().rstrip(":：").strip() == spec["key"]]
+        if len(values) != 1:
+            raise ValueError("ambiguous field or selection")
+        return dict(status="pass" if values[0] == spec["value"] else "fail",
+                    scope="field", quote=values[0], reason="exact input value after capture")
     if not value or value not in requirement:
         raise ValueError("ungrounded comparison value")
     if scope in ("field", "selection"):
@@ -259,7 +253,7 @@ def decide(spec, e, requirement):
         if len(e["table"]) != 1:
             raise ValueError("ambiguous table")
         values = [x for row in e["table"][0]["rows"] for x in row]
-    elif scope in ("heading", "lines", "button"):
+    elif scope in ("heading", "lines", "button", "tab"):
         values = e[scope]
     else:
         raise ValueError("unsupported predicate")
@@ -282,6 +276,9 @@ def guarded_run(session, step, reports, spec):
         if kind in ("observe", "reload") and step.condition == "Page ready":
             session.page.wait_for_load_state("domcontentloaded")
             session.trace.append(dict(assertion=step.condition, passed=True, kind="readiness"))
+        elif kind in ("fill", "select", "check", "uncheck") and step.condition == f"The {label} control is visible.":
+            # change_field verifies visibility on the same pinned element before acting.
+            session.simple = step.condition
         elif kind == "click" and re.fullmatch(
             r"The (?!(?:.*\b(?:and|or|not)\b))[^.!?]+ (control|link|filter) is visible(?: in the table)?[.]",
             step.condition,
@@ -296,6 +293,8 @@ def guarded_run(session, step, reports, spec):
                 reload_page(session.page)
             elif kind != "observe":
                 change_field(session.page, kind, label, value)
+                if session.simple:
+                    session.trace.append(dict(assertion=step.condition, passed=True, kind="actionability"))
             session.trace.append(dict(action=kind, label=label))
             session.capture_state(step.action)
     except engine.BugReport as exc:
@@ -308,10 +307,14 @@ def guarded_run(session, step, reports, spec):
             session.history[-1],
             e["selection"] if spec["scope"] == "selection" else [],
         ):
-            engine.verify_postcondition(session, step)
+            check = step
+            if input_checkpoint(step.action, step.expectation):
+                check = Step(condition=step.condition, action=step.action,
+                             expectation=f"Field {label} contains exactly {json.dumps(value, ensure_ascii=False)}.")
+            engine.verify_postcondition(session, check)
     except engine.BugReport as exc:
         reports.append(exc)
-    verdict = decide(spec, e, step.expectation)
+    verdict = decide(spec, e, step.expectation, step.action)
     session.trace.append(dict(independent=verdict))
     if verdict["status"] == "fail":
         reports.append("Independent discrepancy: " + str(verdict))
@@ -329,6 +332,8 @@ def execute_step(session, data):
     result = dict(status="held", actual="Incomplete precondition or evidence")
     try:
         guarded_run(session, step, reports, data["predicate"])
+        if reports and not any("independent" in x for x in session.trace):
+            result["actual"] = "Precondition not confirmed"
         independent = [x["independent"] for x in session.trace if "independent" in x]
         checks = [x["passed"] for x in session.trace if "passed" in x]
         if len(independent) == 1 and len(checks) == 2 and checks[0]:

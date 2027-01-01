@@ -43,9 +43,16 @@ def command(operation, **data):
     return json.loads(response.stdout)
 
 
+class WorkerFailure(RuntimeError):
+    pass
+
+
 def work(ticket, invoke=command, isolate=sandbox):
     def call(operation, **data):
-        return invoke(operation, **ticket, **data)
+        try:
+            return invoke(operation, **ticket, **data)
+        except subprocess.CalledProcessError as exc:
+            raise WorkerFailure(f"backend {operation} exit={exc.returncode}") from exc
 
     def gate():
         while True:
@@ -55,6 +62,14 @@ def work(ticket, invoke=command, isolate=sandbox):
             if status != "paused":
                 raise InterruptedError()
             time.sleep(1)
+
+    def request_build(operation, **data):
+        for _ in range(3):
+            gate()
+            result = call(operation, **data)
+            if not result.get("retry_duplicate"):
+                return result
+        raise ValueError("repair budget mismatch")
 
     def infer(role, payload):
         gate()
@@ -86,9 +101,8 @@ def work(ticket, invoke=command, isolate=sandbox):
         return confirmed
 
     try:
-        gate()
-        initial = call("prepare")
-        if initial and initial.get("execution_repair"):
+        initial = request_build("prepare")
+        if initial.get("execution_repair") or initial.get("held"):
             return
         groups = {"browser": {}, "api": {}}
         for step in prepare_predicates(initial["plan"], infer):
@@ -102,7 +116,9 @@ def work(ticket, invoke=command, isolate=sandbox):
             gate()
             if not any(confirmed):
                 break
-            repair = call("repair", build=build)
+            repair = request_build("repair", build=build)
+            if repair.get("held"):
+                return
             if repair.get("limit"):
                 break
             files, build = repair["files"], repair["build"]
@@ -110,6 +126,10 @@ def work(ticket, invoke=command, isolate=sandbox):
         call("finish", build=build)
     except InterruptedError:
         return
+    except WorkerFailure as exc:
+        call("hold", reason=str(exc))
+    except subprocess.CalledProcessError as exc:
+        call("hold", reason=f"격리 실행 실패 exit={exc.returncode}")
     except Exception as exc:
         call("hold", reason="실행 중단 또는 증거 부족 (" + type(exc).__name__ + ")")
 

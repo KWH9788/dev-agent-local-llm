@@ -43,7 +43,7 @@ def reload_page(page):
 
 def change_field(page, kind, label, value):
     # Pin the element throughout the action so a re-render cannot redirect input.
-    control = page.get_by_label(label, exact=True)
+    control = page.get_by_label(re.compile(r"^\s*" + re.escape(label) + r"\s*[:：]?\s*$"))
     if not control.count() and kind == "select":
         # A wrapping label includes option text in Playwright's text lookup.
         # Use the computed accessible name, which excludes the control itself.
@@ -88,6 +88,9 @@ def bind_requirement(spec, requirement):
     visible = re.fullmatch(r"(.+) is visible", text)
     if visible:
         value = visible[1]
+        tab = re.fullmatch(r"(?:The )?(.+) tab", value)
+        if tab and not re.search(r"\b(and|or|not)\b", tab[1], re.I):
+            return dict(scope="tab", key="", value=tab[1])
         button = re.fullmatch(r"(?:The )?(.+) button", value)
         if button and not re.search(r"\b(and|or|not)\b", button[1], re.I):
             return dict(scope="button", key="", value=button[1])
@@ -206,6 +209,17 @@ def predicate_request(requirement):
     )
 
 
+def input_checkpoint(action, expected):
+    if not action:
+        return None
+    kind, label, value = browser_action(action)
+    if kind == "fill" and expected.strip().removesuffix(".") in (
+        f"{label} 입력 완료", f"{label} filled", f"{label} is filled"
+    ):
+        return dict(scope="field", key=label, value=value)
+    return None
+
+
 def prepare_predicates(plan, infer):
     # Resolve text while the planning model is resident. Keep the approved plan unchanged.
     predicates = {}
@@ -220,6 +234,10 @@ def prepare_predicates(plan, infer):
             prepared.append(step)
             continue
         text = step["expected"]
+        checkpoint = input_checkpoint(step.get("action"), text)
+        if checkpoint:
+            prepared.append(dict(step, predicate=checkpoint))
+            continue
         if text not in predicates:
             predicates[text] = resolve_predicate(text, translate)
         prepared.append(dict(step, predicate=predicates[text]))

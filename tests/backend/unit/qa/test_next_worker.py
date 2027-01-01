@@ -4,6 +4,16 @@ from dev_agent.engines.qa.next import provider, worker
 
 
 class NextWorkerTest(unittest.TestCase):
+    def test_invalid_plan_is_a_structured_hold(self):
+        import io
+        with patch.object(worker, "handle", side_effect=[worker.PlanHeld("Unapproved server error"), True]) as handle, \
+                patch("sys.argv", ["worker", "prepare"]), patch("sys.stdin", io.StringIO("{}")), \
+                patch("sys.stdout", new_callable=io.StringIO) as out:
+            worker.main()
+            self.assertEqual(handle.call_args.args[0], "hold")
+            self.assertIn("서버 오류", handle.call_args.args[1]["reason"])
+            self.assertIn('"held": true', out.getvalue())
+
     def test_mode_is_explicit_and_defaults_to_independent(self):
         import os
         from dev_agent.engines.qa.next.config import active

@@ -31,6 +31,11 @@ For simple clicks use condition "The LABEL control is visible." Use Check and Un
 Fill, FillExact and Select take label and value, both strings. Use FillExact for empty or whitespace-sensitive
 input, Select for native dropdowns. Never combine interactions. If one procedure requires entering data
 and clicking, include both actions in its array. Never replace a required click or reload with Observe.
+For intermediate checkpoints copy visible UI labels and literals verbatim in their original language.
+Use "The LABEL button is visible." or "The LABEL tab is visible." only for the matching role.
+For intermediate Fill checkpoints use "LABEL 입력 완료" with the exact field label.
+Never assume a noninitial value on a fresh page. Perform approved setup actions before checking changes.
+Check means checking a checkbox, never verifying text. Never predict HTTP 5xx unless explicitly approved.
 Use only non-secret test data. Do not invent navigation, scripts or selectors.
 API: engine "api", action (description), method, path (relative /path), status_code (integer), optional json
 (request object/array), assertions (JSONPath to scalar expected value). Check
