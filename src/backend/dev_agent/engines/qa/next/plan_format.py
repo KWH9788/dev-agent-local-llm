@@ -1,8 +1,18 @@
 """Constrain model output per approved procedure. Persist only the existing executable rows."""
 
+from dataclasses import dataclass
 import json
 
 from .policy import browser_action
+
+
+@dataclass(frozen=True)
+class Slot:
+    case: str
+    index: int
+    mode: str
+    expected: str | None
+    denial_codes: tuple[int, ...] = ()
 
 
 class PlanFormatError(ValueError):
@@ -35,16 +45,21 @@ def plan_schema(slots):
                "mixed": browser + [api]}
     definitions = {}
     properties = {}
-    for slot, (_, _, mode, expected) in slots.items():
+    for slot, spec in slots.items():
+        mode, expected = spec.mode, spec.expected
         key = mode if expected is None else f"{mode}_final"
+        if spec.denial_codes:
+            key += "_" + "_".join(map(str, spec.denial_codes))
         if key not in definitions:
             actions = {"type": "array", "items": {"anyOf": choices[mode]}}
             if expected is None:
                 definitions[key] = dict(actions, minItems=1)
             else:
                 terminal = []
-                for shape in choices[mode]:
+                for shape in ([api] if spec.denial_codes else choices[mode]):
                     fields = {k: v for k, v in shape["properties"].items() if k != "expected"}
+                    if spec.denial_codes:
+                        fields["status_code"] = {"type": "integer", "enum": list(spec.denial_codes)}
                     required = [k for k in shape["required"] if k != "expected"]
                     terminal.append(dict(shape, properties=fields, required=required))
                 definitions[key] = {"type": "object", "required": ["before", "last"],
@@ -96,13 +111,18 @@ def decode_plan(raw, slots):
         if not isinstance(groups, dict) or groups.keys() != slots.keys():
             raise ValueError()
         rows = []
-        for slot, (case, index, mode, expected) in slots.items():
+        last_by_engine = {}
+        for slot, spec in slots.items():
+            mode, expected = spec.mode, spec.expected
             actions = groups[slot]
             if expected is not None:
                 if (not isinstance(actions, dict) or set(actions) != {"before", "last"}
                         or not isinstance(actions["before"], list) or not isinstance(actions["last"], dict)
                         or "expected" in actions["last"]):
                     raise PlanFormatError(f"{slot}: use before and last without overriding the approved result")
+                if spec.denial_codes and (actions["last"].get("engine") != "api"
+                                          or actions["last"].get("status_code") not in spec.denial_codes):
+                    raise PlanFormatError(f"{slot}: end with a direct API denial using {spec.denial_codes}")
                 actions = [*actions["before"], dict(actions["last"], expected=expected)]
             if not isinstance(actions, list) or not actions:
                 raise ValueError()
@@ -116,7 +136,12 @@ def decode_plan(raw, slots):
                     row["action"] = command
                 elif mode == "browser" or row["engine"] != "api":
                     raise ValueError()
-                rows.append(dict(row, case=case, source_step=index))
+                rows.append(dict(row, case=spec.case, source_step=spec.index))
+                last_by_engine[row["engine"]] = rows[-1]
+            if expected is not None:
+                for terminal in last_by_engine.values():
+                    terminal["expected"] = expected
+                last_by_engine.clear()
         return json.dumps(rows, ensure_ascii=False)
     except PlanFormatError:
         raise

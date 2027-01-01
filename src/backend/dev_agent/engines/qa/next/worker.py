@@ -272,5 +272,5 @@ def handle(op, body):
             return bool(changed)
 
 
-if __name__ == "__main__":
+def main():
     print(json.dumps(handle(sys.argv[1], json.load(sys.stdin))))
