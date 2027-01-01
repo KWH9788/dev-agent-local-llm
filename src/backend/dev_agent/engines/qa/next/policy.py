@@ -88,6 +88,9 @@ def bind_requirement(spec, requirement):
     visible = re.fullmatch(r"(.+) is visible", text)
     if visible:
         value = visible[1]
+        button = re.fullmatch(r"(?:The )?(.+) button", value)
+        if button and not re.search(r"\b(and|or|not)\b", button[1], re.I):
+            return dict(scope="button", key="", value=button[1])
         heading = re.fullmatch(r"(?:The )?(.+) heading", value)
         if heading:
             return dict(scope="heading", key="", value=heading[1])
@@ -103,13 +106,15 @@ def bind_requirement(spec, requirement):
     return spec
 
 
+def resolve_predicate(requirement, infer):
+    literal = bind_requirement(None, requirement)
+    return literal if literal is not None else infer(requirement)
+
+
 def item_values(e):
-    sources = [[v for row in t["rows"] for v in row] for t in e["table"] if t["rows"]]
-    if not sources:
-        sources = [v for v in e["lists"] if v]
-    if len(sources) != 1:
+    if len(e["lists"]) != 1:
         raise ValueError("ambiguous item collection")
-    return sources[0]
+    return e["lists"][0]
 
 
 @contextmanager

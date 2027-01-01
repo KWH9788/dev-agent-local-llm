@@ -7,6 +7,25 @@ from dev_agent.engines.qa.next.planner import PlanHeld, generate_plan, validate_
 
 
 class PlannerTests(unittest.TestCase):
+    def test_literal_predicates_skip_judge_and_other_forms_call_once(self):
+        from dev_agent.engines.qa.next.policy import resolve_predicate
+        judge = Mock(return_value={"scope": "unknown"})
+        for text, scope in [("The Archive heading is visible.", "heading"),
+                            ("The list contains Birch.", "items"),
+                            ("The Save button is visible.", "button")]:
+            self.assertEqual(resolve_predicate(text, judge)["scope"], scope)
+        judge.assert_not_called()
+        self.assertEqual(resolve_predicate("A warning appears.", judge), judge.return_value)
+        judge.assert_called_once_with("A warning appears.")
+
+    def test_list_evidence_cannot_come_from_a_table(self):
+        from dev_agent.engines.qa.next.policy import item_values
+        evidence = {"table": [{"rows": [["wrong"]]}], "lists": [["right"]]}
+        self.assertEqual(item_values(evidence), ["right"])
+        for lists in ([], [[], ["right"]]):
+            with self.assertRaises(ValueError):
+                item_values(dict(evidence, lists=lists))
+
     def test_inference_prepares_shared_roles_before_request(self):
         from unittest.mock import patch
         from dev_agent.engines.qa.next import provider

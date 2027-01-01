@@ -24,10 +24,21 @@ COPY src/backend/dev_agent/engines/qa/next/ /app/dev_agent/engines/qa/next/
 USER 10001:10001
 RUN python - <<'PY'
 from playwright.sync_api import sync_playwright
+from dev_agent.engines.qa.next.observations import observations
 from dev_agent.engines.qa.next.policy import browser_action, change_field, reload_page
 with sync_playwright() as driver:
     browser = driver.chromium.launch(executable_path="/usr/bin/chromium")
     page = browser.new_page()
+    page.set_content("""
+      <h5>Archive</h5><h6 hidden>Hidden</h6>
+      <label>Hidden choice<input type=checkbox value="wrong"></label>
+      <fieldset><legend>Mode</legend><label>Local<input type=radio checked></label></fieldset>
+      <div role=grid><div role=row><span role=gridcell>Birch</span>
+        <span role=gridcell hidden>Hidden</span></div></div>""")
+    facts = observations(page)
+    assert facts["heading"] == ["Archive"] and facts["field"] == []
+    assert facts["selection"] == [{"key": "Mode", "value": "Local"}]
+    assert facts["table"][0]["rows"] == [["Birch"]]
     page.set_content("""
       <label>설명<input></label>
       <label>상태<select><option>초안</option><option>공개</option></select></label>
