@@ -12,6 +12,11 @@ sys.path.insert(0, str(ROOT / "src/backend"))
 from qa_sandbox import sandbox
 
 
+# Allow one managed role transition (600s), then bounded inference and CLI overhead.
+# Preparation can generate a plan up to three times or perform an execution repair.
+COMMAND_TIMEOUT = {"infer": 940, "prepare": 1540, "repair": 1240}
+
+
 def command(operation, **data):
     response = subprocess.run(
         [
@@ -32,7 +37,7 @@ def command(operation, **data):
         input=json.dumps(data).encode(),
         stdout=subprocess.PIPE,
         check=True,
-        timeout=720,
+        timeout=COMMAND_TIMEOUT.get(operation, 720),
     )
     return json.loads(response.stdout)
 

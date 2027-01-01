@@ -381,6 +381,29 @@ class EvalRunnerTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "unreadable"):
                     self.runner.host_preflight(root)
 
+    def test_followup_counts_revision_once_and_uses_final_evidence(self):
+        from unittest.mock import Mock
+        client = Mock()
+        row = dict(generation_id="a", qa_run_id="first", document_id="doc", document_version=1,
+                   outcome="qa_held", milestones=["qa_requested"], repair_attempts=0)
+        root = dict(id="first", generation_id="a", document_id="doc", version=1, preflight_id="check",
+                    repairs=0, status="held", steps=[])
+        fix = dict(root, id="fix", preflight_id=None, retry_of="check", execution_failure_id="fail",
+                   result_generation_id="b", status="failed", repairs=1)
+        final = dict(root, id="end", generation_id="b", preflight_id=None, status="passed",
+                     result_generation_id="b", steps=[{"status": "passed"}])
+        client.request.side_effect = [[fix, root], [final, fix]]
+        self.runner.follow_repairs(client, row)
+        self.assertEqual((row["repair_attempts"], row["outcome"]), (1, "qa_passed"))
+        self.assertIn("qa_steps", row["milestones"])
+        self.assertEqual(row["qa_run_id"], "first")
+        self.assertEqual(row["final_qa_run_id"], "end")
+        for invalid in ([dict(final, version=2)], [dict(final, steps=[])], [final, final],
+                        [dict(fix, generation_id="b", result_generation_id="a")]):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                client.request.side_effect = [[root, fix], invalid]
+                self.runner.follow_repairs(client, dict(row))
+
     def test_settlement_failure_stops_batch_before_next_project(self):
         from unittest.mock import Mock, patch
         cases = self.runner.load_cases(CASES_PATH, stages={1}, split="all", case_ids=None)

@@ -390,6 +390,9 @@ def apply_source_edits(files, edits):
     return changes
 
 
+_FIXED_TESTS = {"test_app.py", "test_app.mjs"}
+
+
 def repair_artifact(document, files, implementation, defects, *, replace_static_host=False):
     original=files
     if (implementation or {}).get('interface')=='browser-static':
@@ -409,19 +412,17 @@ def repair_artifact(document, files, implementation, defects, *, replace_static_
         # The supplied server cannot implement application-specific routes.
         files = {k: v for k, v in files.items() if k != "app.py"}
         schema["anyOf"][0]["properties"]["changes"].update(
-            properties={"app.py": source, "test_app.py": source},
-            required=["app.py", "test_app.py"])
+            properties={"app.py": source}, required=["app.py"])
         prompt += """
 기존 시스템 제공 정적 서버를 폐기하고 browser-ui용 서버를 직접 구현한다.
-changes에 app.py와 test_app.py 전체 소스를 반드시 포함한다. 기존 화면 파일을 제공하고
-승인된 HTTP 동작을 구현한다. 기존 테스트의 기대값과 검사 의미는 유지하고 static_test_server
-의존성을 실제 서버를 띄우는 방식으로 바꾼다. HTML 속성 표기 방식에 의존하지 않는다.
+changes에 app.py 전체 소스를 포함한다. 기존 화면 파일과 승인된 HTTP 동작을 제공한다.
+기존 테스트가 사용하는 static_test_server는 실제 서버를 띄우는 호환 인터페이스로 유지한다.
 """
     focused = not replace_static_host and any(report.get('confirmed_observations') for report in defects)
     model_files=files
     if focused:
         entry={'type':'object','properties':{
-            'path':{'type':'string','enum':sorted(files)},
+            'path':{'type':'string','enum':sorted(files.keys() - _FIXED_TESTS)},
             'start_line':{'type':'integer','minimum':1},'end_line':{'type':'integer','minimum':1},
             'lines':{**source,'maxItems':250}},
             'required':['path','start_line','end_line','lines'],'additionalProperties':False}
@@ -431,7 +432,9 @@ changes에 app.py와 test_app.py 전체 소스를 반드시 포함한다. 기존
             'required':['diagnosis','edits'],'additionalProperties':False})
         model_files={path:'\n'.join(f'{number}\t{line}' for number,line in enumerate(content.splitlines(),1))
                      for path,content in files.items()}
-    answer=request_json(BROWSER_REPAIR_PROMPT if focused else prompt, {
+    instruction = BROWSER_REPAIR_PROMPT if focused else prompt
+    instruction += "\ntest_app.py와 test_app.mjs는 읽기 전용이다. 테스트를 수정하지 않고 구현을 수정한다."
+    answer=request_json(instruction, {
         "document": document, "files": model_files, "implementation": implementation,
         "defects": [browser_repair_report(report) for report in defects] if focused else defects},
         schema=schema)
@@ -449,7 +452,12 @@ changes에 app.py와 test_app.py 전체 소스를 반드시 포함한다. 기존
             changes={name:source_text(value) for name,value in answer['changes'].items()}
         if (implementation or {}).get('interface')=='browser-static' and 'app.py' in changes:
             raise ValueError('The static host is fixed by the runtime')
-        if replace_static_host and not {"app.py", "test_app.py"}.issubset(changes):
+        # The model can read the tests, but neither edits nor whole files may replace them.
+        for path in _FIXED_TESTS:
+            changes.pop(path, None)
+        if not changes:
+            raise ValueError("Repair the implementation, not the original tests")
+        if replace_static_host and "app.py" not in changes:
             raise ValueError("Incomplete server transition")
         result={**original,**changes}
         if (implementation or {}).get('interface')=='browser-static' and result != original:

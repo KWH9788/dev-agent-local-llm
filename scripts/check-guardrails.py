@@ -361,6 +361,10 @@ def main() -> int:
         frontend_ratchet = set(data.get("frontend_backward_imports", []))
 
     failures: list[str] = []
+    document_model = root / "config/compose/model.yaml"
+    if document_model.exists() and "--language-model-only" in document_model.read_text(encoding="utf-8"):
+        failures.append("[QA vision] Remove --language-model-only from config/compose/model.yaml "
+                        "so the managed document model accepts browser screenshots.")
     check_python_syntax(root, failures)
     check_backend_isolation_and_boundaries(root, backend_ratchet, failures)
     check_frontend_boundaries(root, frontend_ratchet, failures)

@@ -299,6 +299,25 @@ class AssetTests(unittest.TestCase):
         del files['static/index.html']
         with self.assertRaises(ValueError):artifacts.validate(files,impl)
         with self.assertRaises(ValueError):artifacts.validate(self.files(),{**impl,'interface':'unknown'})
+    def test_repairs_preserve_original_test_bytes(self):
+        impl = dict(runtime="python-3.12-stdlib", reason="Existing choice")
+        files = dict(self.files(), **{"test_app.py": "assert status == 404\n"})
+        with patch.object(code_model, "request_json", return_value={"changes": {
+                "test_app.py": ["assert status == 200"], "app.py": ["status = 404"]}}):
+            fixed, _ = code_model.repair_artifact({}, files, impl, [])
+        self.assertEqual(fixed["test_app.py"], "assert status == 404\n")
+        self.assertEqual(fixed["app.py"], "status = 404\n")
+
+    def test_test_only_edits_and_node_test_replacements_cannot_be_saved(self):
+        edit = dict(path="test_app.py", start_line=1, end_line=1, lines=["assert True"])
+        with patch.object(code_model, "request_json", return_value={"diagnosis": "test", "edits": [edit]}):
+            with self.assertRaises(model.ModelError):
+                code_model.repair_artifact({}, self.files(), {}, [{"confirmed_observations": [1], "reproduction_actions": []}])
+        node = {"app.mjs": "export {};", "README.md": "run", "test_app.mjs": "assert.ok(false);"}
+        with patch.object(code_model, "request_json", return_value={"changes": {"test_app.mjs": ["pass"]}}):
+            with self.assertRaises(model.ModelError):
+                code_model.repair_artifact({}, node, dict(runtime="node-22-stdlib", reason="API"), [])
+
     def files(self):
         return {'app.py':'pass','test_app.py':'pass','README.md':'guide',
                 'static/index.html':'<h1>Screen</h1>','static/js/module.js':'export const value=1;',

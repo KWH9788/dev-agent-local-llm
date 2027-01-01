@@ -177,7 +177,7 @@ def ask(role, instruction, data):
         json.dumps(payload).encode(),
         {"Content-Type": "application/json"},
     )
-    with urllib.request.urlopen(req, timeout=80) as res:
+    with urllib.request.urlopen(req, timeout=960) as res:
         return json.loads(json.load(res)["choices"][0]["message"]["content"])
 
 

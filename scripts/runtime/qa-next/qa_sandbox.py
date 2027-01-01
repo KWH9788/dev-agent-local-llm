@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import threading
+import time
 import uuid
 
 from dev_agent.platform.shared.artifacts import RUNTIMES, application_files
@@ -55,7 +56,10 @@ def _send(process, value):
 
 def _browser(process, step, infer):
     # Limit a single browser turn, preserving the page and cookies across turns.
-    deadline = threading.Timer(360, process.kill)
+    # Charge browser time separately from bounded backend inference and role switches.
+    remaining = 360
+    started = time.monotonic()
+    deadline = threading.Timer(remaining, process.kill)
     deadline.start()
     try:
         _send(process, step)
@@ -69,7 +73,15 @@ def _browser(process, step, infer):
             if (reply["infer"] not in ("vision", "judge", "gen", "click")
                     or not isinstance(reply.get("payload"), dict)):
                 raise ValueError("Unexpected inference request")
-            _send(process, infer(reply["infer"], reply["payload"]))
+            deadline.cancel()
+            remaining -= time.monotonic() - started
+            if remaining <= 0:
+                raise TimeoutError("Browser turn expired")
+            result = infer(reply["infer"], reply["payload"])
+            started = time.monotonic()
+            deadline = threading.Timer(remaining, process.kill)
+            deadline.start()
+            _send(process, result)
         raise ValueError("Too many inference requests")
     finally:
         deadline.cancel()

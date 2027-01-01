@@ -3,7 +3,7 @@
 import json
 import os
 import urllib.request
-from dev_agent.platform.models import model
+from dev_agent.platform.models import model, model_runtime
 
 
 def infer(role, payload):
@@ -47,6 +47,10 @@ def infer(role, payload):
         base + "/chat/completions", data, {"Content-Type": "application/json"}
     )
     from dev_agent.platform.models.timing import measure
+    # Dedicated endpoints stay independent. Explicit aliases share the managed DGX.
+    managed = "DOCUMENT" if vision else "CODE"
+    if key == managed or base.rstrip("/") == os.getenv(managed + "_MODEL_URL", "").rstrip("/"):
+        model_runtime.prepare(managed.lower())
     with measure("inference_http", role), opener.open(req, timeout=300) as reply:
         result = json.loads(reply.read(1_000_001))
     if result["model"] != selected or result["choices"][0]["finish_reason"] != "stop":
