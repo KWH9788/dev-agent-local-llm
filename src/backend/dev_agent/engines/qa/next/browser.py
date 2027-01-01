@@ -141,7 +141,8 @@ def ask(role, instruction, data):
                     "enum": [
                         "field",
                         "selection",
-                        "table",
+                        "items",
+                    "table",
                         "heading",
                         "button",
                         "lines",
@@ -269,32 +270,8 @@ def guarded_click(session, action):
 engine.execute_action = guarded_click
 
 
-def observations(page):
-    return page.evaluate(
-        """()=> {
- const root=document.querySelector('main')||document.body
- const all=(selector,node=root)=>[...node.querySelectorAll(selector)].filter(e=>e.checkVisibility({visibilityProperty:true,opacityProperty:true}) && e.getClientRects().length)
- const text=e=>e.innerText.trim()
- const fieldName=e=>{
-   const label=e.labels?.[0]?.cloneNode(true)
-   label?.querySelectorAll('input,select,textarea').forEach(n=>n.remove())
-   return e.getAttribute('aria-label')||label?.textContent.trim()||e.name
- }
- return {
-  heading:all('h1,h2,h3,[role=heading]').map(text),
-  button:all('button,[role=button],input[type=button],input[type=submit]').map(e=>e.getAttribute('aria-label')||text(e)||e.value),
-  field:all('input:not([type=password]):not([type=hidden]),textarea,select').map(e=>({key:fieldName(e),value:e.value})),
-  selection:all('select:not([multiple])').filter(e=>e.selectedIndex>=0).map(e=>({key:fieldName(e),value:e.selectedOptions[0].label})).concat(all('[aria-selected=true],[aria-current=true],.selected,input:checked').map(e=>({key:e.closest('details,fieldset,section')?.querySelector('summary,legend,h2,h3')?.innerText||'',value:text(e)||e.value||''}))),
-  lists:all('ul,ol,[role=list]').map(t=>all(':scope > li,:scope > [role=listitem]',t).map(text)),
-  table:all('table,[role=table],[role=grid]').map(t=>({headers:all('thead th',t).map(text),rows:all('tbody tr,[role=row]',t).map(r=>all('th,td,[role=cell]',r).map(text))})),
-  message:all('[role=alert],[role=status],.messages li,[class*="message" i] > li,[class*="notice" i],[aria-live="polite"],[aria-live="assertive"],.errorlist li,.alert,.notification',document).map(text).filter(Boolean),
-  lines:text(root).split(/\\n/).map(x=>x.trim()).filter(Boolean)
- }
-}"""
-    )
-
-
-from .policy import bind_requirement, browser_action, change_field, described_control, item_values, reload_page, selection_context
+from .observations import observations
+from .policy import resolve_predicate, browser_action, change_field, described_control, item_values, reload_page, selection_context
 
 
 def decide(spec, e, requirement):
@@ -346,17 +323,19 @@ def decide(spec, e, requirement):
     )
 
 
+def infer_predicate(requirement):
+    return ask(
+        "judge",
+        'Translate this requirement to a JSON predicate before observing the page. Return {"scope":"field" or "selection" or "items" or "table" or "heading" or "button" or "lines" or "message" or "unknown","key":"field or filter label only, otherwise empty","value":"exact case-sensitive literal from requirement without final punctuation"}. Use message only for explicit notifications, banners and errors. For plain visibility of a text literal use lines. For selected options and active filters use selection and put the option group label in key. Use items for list entries and table for table or grid cells. Use lines for standalone visible text. Use heading for explicit headings only. No guesses.',
+        requirement,
+    )
+
+
 def guarded_run(session, steps, reports):
     for step in steps:
         kind, label, value = browser_action(step.action)
         session.simple = None
-        spec = ask(
-            "judge",
-            'Translate this requirement to a JSON predicate before observing the page. Return {"scope":"field" or "selection" or "table" or "heading" or "button" or "lines" or "message" or "unknown","key":"field or filter label only, otherwise empty","value":"exact case-sensitive literal from requirement without final punctuation"}. Use message only for explicit notifications, banners and errors. For plain visibility of a text literal use lines. For selected options and active filters use selection and put the option group label in key. Use table for named items in lists or grids. Use lines for standalone visible text. Use heading for explicit headings only. No guesses.',
-            step.expectation,
-        )
-        session.trace.append(dict(raw_spec=spec))
-        spec = bind_requirement(spec, step.expectation)
+        spec = resolve_predicate(step.expectation, infer_predicate)
         session.trace.append(dict(predicate=spec))
         try:
             if kind in ("observe", "reload") and step.condition == "Page ready":
