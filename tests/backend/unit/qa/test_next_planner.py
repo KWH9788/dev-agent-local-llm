@@ -559,3 +559,28 @@ class PlannerTests(unittest.TestCase):
         plan[-1]["response_body"] = ""
         with self.assertRaises(PlanHeld):
             validate_plan(self.approved, plan)
+
+
+class StabilityTests(unittest.TestCase):
+    def test_select_and_field_contract(self):
+        from dev_agent.engines.development.generation.ui_contract import required_actions
+        assert list(required_actions("‘지역’ 드롭다운에서 서울을 선택한다")) == [("select", "지역")]
+        assert list(required_actions("‘지역’ 필드에 서울을 입력한다")) == [("fill", "지역")]
+
+
+    def test_numeric_target_needs_actual_change_and_unique_evidence(self):
+        from dev_agent.engines.qa.next.policy import prepare_predicates, compare_change
+        step = dict(engine="browser", action="Observe", expected="화면 중앙의 숫자가 12로 변경된다.")
+        spec = prepare_predicates([step], lambda *_: 1 / 0)[0]["predicate"]
+        def snap(*values):
+            return {"center_numbers": list(values)}
+        assert compare_change(spec, snap("8"), snap("12"))["status"] == "pass"
+        assert compare_change(spec, snap("12"), snap("12"))["status"] == "fail"
+        with unittest.TestCase().assertRaises(ValueError):
+            compare_change(spec, snap("8"), snap("12", "11"))
+
+    def test_selection_checkpoint_never_infers_or_substitutes_label(self):
+        from dev_agent.engines.qa.next.policy import prepare_predicates, input_checkpoint
+        step = dict(engine="browser", action="Select 분류 드롭다운 = 과일", expected="분류 드롭다운에서 '과일' 선택")
+        assert prepare_predicates([step], lambda *_: 1 / 0)[0]["predicate"]["scope"] == "selection"
+        assert input_checkpoint(step["action"], "분류 드롭다운에서 '채소' 선택") is None

@@ -193,8 +193,42 @@ def complete_single_user_grant(content, turns):
                 break
 
 
-def model_draft(answer, *, turns=()):
-    content = validate_content(answer)
+def merge_gap(content, index, scenario, turns):
+    item = content["requirements"][index]
+    if scenario["kind"] not in missing_kinds(item) or scenario.get("http_checks"):
+        return
+    quotes = [*scenario["steps"], scenario["expected"]]
+    if all(len(text.strip()) >= 2 and any(text in turn["content"] for turn in turns) for text in quotes):
+        item["scenarios"].append(scenario)
+
+
+def review_gaps(answer, turns):
+    original = validate_content(answer)
+    complete_single_user_grant(original, turns)
+    gaps = {item["id"]: missing_kinds(item) for item in original["requirements"] if missing_kinds(item)}
+    if not gaps or original["open_questions"] or len(turns) < 2:
+        return original
+    payload = {"draft": original, "missing": gaps, "customer": [t["content"] for t in turns]}
+    try:
+        reviewed = validate_content(model.generate(
+            [{"role": "user", "content": json.dumps(payload, ensure_ascii=False)}],
+            prompt=PROMPT + "\n초안의 순서·제목·설명을 유지하고 missing 시나리오만 보완한다. "
+            "같은 요구사항에 대한 고객 원문에 명시된 절차와 결과만 각각 그대로 인용한다. "
+            "구현 세부 선택은 묻지 않는다. 근거가 없으면 비워 둔다.",
+            max_tokens=4096, schema=draft_schema()))
+    except model.ModelError:
+        return original
+    if reviewed["open_questions"]:
+        return original
+    for i, (before, after) in enumerate(zip(original["requirements"], reviewed["requirements"])):
+        if all(before[k] == after[k] for k in ("title", "description")):
+            for scenario in after["scenarios"]:
+                merge_gap(original, i, scenario, turns)
+    return original
+
+
+def model_draft(answer, *, turns=(), review=False):
+    content = review_gaps(answer, turns) if review else validate_content(answer)
     complete_single_user_grant(content, turns)
     questions = list(dict.fromkeys(content["open_questions"]))
     # If the model left a gap without a question, make the missing decision actionable in chat.
@@ -279,7 +313,7 @@ def generate_draft(project_id: int, data: GenerateInput):
             try:
                 answer = model.generate([{"role": "user", "content": json.dumps(analysis_request(project["title"], turns), ensure_ascii=False)}],
                                         prompt=PROMPT, max_tokens=4096, schema=draft_schema())
-                content = model_draft(answer, turns=turns)
+                content = model_draft(answer, turns=turns, review=True)
                 db.execute("""UPDATE requirement_draft SET content=%s, status='completed', finished_at=now()
                     WHERE id=%s""", (Jsonb(content), data.request_id))
             except model.ModelError as error:

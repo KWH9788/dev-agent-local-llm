@@ -37,10 +37,20 @@ def command(operation, **data):
         cwd=ROOT,
         input=json.dumps(data).encode(),
         stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         check=True,
         timeout=COMMAND_TIMEOUT.get(operation, 720),
     )
     return json.loads(response.stdout)
+
+
+def failure_summary(stage, exc):
+    stderr = str(exc.stderr or "").lower()
+    category = next((item for item in (
+        "permission denied", "no such file", "no space left", "connection refused",
+        "out of memory", "not running", "timed out",
+    ) if item in stderr), None)
+    return f"{stage} exit={exc.returncode}" + (f" ({category})" if category else "")
 
 
 class WorkerFailure(RuntimeError):
@@ -52,7 +62,7 @@ def work(ticket, invoke=command, isolate=sandbox):
         try:
             return invoke(operation, **ticket, **data)
         except subprocess.CalledProcessError as exc:
-            raise WorkerFailure(f"backend {operation} exit={exc.returncode}") from exc
+            raise WorkerFailure(failure_summary(f"backend {operation}", exc)) from exc
 
     def gate():
         while True:
@@ -132,7 +142,7 @@ def work(ticket, invoke=command, isolate=sandbox):
     except WorkerFailure as exc:
         call("hold", reason=str(exc))
     except subprocess.CalledProcessError as exc:
-        call("hold", reason=f"격리 실행 실패 exit={exc.returncode}")
+        call("hold", reason=failure_summary("격리 실행 실패", exc))
     except Exception as exc:
         call("hold", reason="실행 중단 또는 증거 부족 (" + type(exc).__name__ + ")")
 

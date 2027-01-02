@@ -12,6 +12,7 @@ docker build -f config/qa/NextHurl.Dockerfile -t "$COMPOSE_PROJECT_NAME-next-hur
 docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
   --memory 256m --pids-limit 64 --tmpfs /tmp:rw,noexec,nosuid,size=16m \
   --user "$(id -u):$(id -g)" -e PYTHONPATH=/app/src:/scripts/runtime/qa-next:/tests/runtime \
+  -v "$PWD/scripts/runtime/preview:/scripts/runtime/preview:ro" \
   -v "$PWD/scripts/runtime/qa-next:/scripts/runtime/qa-next:ro" -v "$PWD/tests/runtime:/tests/runtime:ro" "$(compose images -q backend)" \
   python -m unittest -v test_qa_sandbox test_qa_next_worker
 # Refuse an existing database. Only this disposable test volume owns the probe.

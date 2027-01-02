@@ -243,9 +243,10 @@ def decide(spec, e, requirement, action):
         return dict(ans, quote=e["message"][idx])
     checkpoint = input_checkpoint(action, requirement)
     if checkpoint and checkpoint == spec:
-        actual = field_observation(spec["key"], e["field"])["value"]
+        kind = "select" if scope == "selection" else "fill"
+        actual = field_observation(spec["key"], e[scope], kind)["value"]
         return dict(status="pass" if actual == spec["value"] else "fail",
-                    scope="field", quote=actual, reason="exact input value after capture")
+                    scope=scope, quote=actual, reason="exact input value after capture")
     if not value or value not in requirement:
         raise ValueError("ungrounded comparison value")
     if scope in ("field", "selection"):
@@ -256,6 +257,8 @@ def decide(spec, e, requirement, action):
             for x in e[scope]
             if norm(x["key"]).strip(":").removeprefix("by ") == key
         ]
+        if not values and scope == "field":
+            values = [field_observation(spec["key"], e["field"])["value"]]
         if len(values) != 1:
             raise ValueError("ambiguous field or selection")
     elif scope == "items":
@@ -302,8 +305,14 @@ def guarded_run(session, step, reports, spec):
         before = None
         if spec["scope"] == "change":
             if kind == "observe":
-                raise ValueError("missing change action")
-            before = observations(session.page)
+                before = getattr(session, "prior_action_snapshot", None)
+                if before is None:
+                    raise ValueError("missing change action")
+            else:
+                before = observations(session.page)
+        session.prior_action_snapshot = (
+            (before or observations(session.page)) if kind not in ("observe", "reload") else None
+        )
         if kind == "click":
             guarded_click(session, step.action)
         else:
@@ -329,7 +338,7 @@ def guarded_run(session, step, reports, spec):
             if field_label(step.expectation):
                 check = Step(condition=step.condition, action=step.action,
                              expectation=f"A visible field is labelled {json.dumps(spec['key'], ensure_ascii=False)}. Its value may be empty.")
-            elif input_checkpoint(step.action, step.expectation):
+            elif kind == "fill" and input_checkpoint(step.action, step.expectation):
                 check = Step(condition=step.condition, action=step.action,
                              expectation=f"Field {label} contains exactly {json.dumps(value, ensure_ascii=False)}.")
             engine.verify_postcondition(session, check)

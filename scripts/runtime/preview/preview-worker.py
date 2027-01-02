@@ -258,7 +258,12 @@ def main():
 
 def work(output,bind,port,world_bank_generation,frame_ancestor,tailnet_clients=frozenset()):
     while not stop.is_set():
-        identifier=cli('next')
+        try:
+            identifier=cli('next')
+        except subprocess.CalledProcessError as exc:
+            if stop.is_set() and exc.returncode in (130, 143, -signal.SIGINT, -signal.SIGTERM):
+                return
+            raise
         if identifier:
             UUID(identifier)
             serve(identifier,output/identifier,bind,port,world_bank_generation,frame_ancestor,tailnet_clients)

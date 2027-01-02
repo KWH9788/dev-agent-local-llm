@@ -183,6 +183,30 @@ def repair_count(qa, next_active):
 MILESTONES = ("interviewed", "drafted", "approved", "generated", "qa_requested", "qa_steps", "passed")
 
 
+def blocker(row, steps):
+    """Keep the earliest observed blocker separate from the final repair outcome."""
+    for step in steps:
+        if step["status"] in ("held", "failed"):
+            actual = str(step.get("actual"))
+            if "unsupported predicate" in actual:
+                return "predicate"
+            if "ambiguous" in actual:
+                return "control"
+            return "browser_" + step["status"]
+    reason = row.get("reason") or ""
+    for marker, category in (("수정", "repair"), ("QA 계획", "plan"), ("승인하세요", "draft")):
+        if marker in reason:
+            return category
+    return row.get("outcome", "unknown")
+
+
+def replay_blockers(report, traces):
+    by_id = {trace["id"]: trace["steps"] for trace in traces}
+    return [{"id": row["id"], "first_observed": blocker(row, by_id.get(row["id"], [])),
+             "terminal": row.get("reason"), "milestones": sorted(reached(row))}
+            for row in report["results"]]
+
+
 def reached(row):
     # v1 reports have no intermediate event log. Infer only what the terminal outcome proves.
     outcome = row["outcome"]

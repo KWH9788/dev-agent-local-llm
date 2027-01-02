@@ -7,10 +7,15 @@ def observations(page):
  const fieldName=e=>{
    const label=e.labels?.[0]?.cloneNode(true)
    label?.querySelectorAll('input,select,textarea').forEach(n=>n.remove())
-   return e.getAttribute('aria-label')||label?.textContent.trim()||e.name
+   return e.getAttribute('aria-label')||label?.textContent.trim()||e.getAttribute('placeholder')||e.name
  }
+ const outputs=all('output,[role=status],p,span,div,strong').filter(e=>!e.children.length&&!e.closest('button,a,input,select,[role=button],[role=tab],[role=link]')&&/^-?[0-9]{1,18}$/.test(text(e)))
  return {
-  numeric_outputs:all('output,[role=status],p,span,div,strong').filter(e=>!e.children.length&&!e.closest('button,a,input,select,[role=button],[role=tab],[role=link]')).map(text).filter(t=>/^-?[0-9]{1,18}$/.test(t)),
+  center_numbers:outputs.filter(e=>{
+    const r=e.getBoundingClientRect()
+    return Math.abs(r.x+r.width/2-innerWidth/2)<innerWidth/6 && Math.abs(r.y+r.height/2-innerHeight/2)<innerHeight/6
+  }).map(text),
+  numeric_outputs:outputs.map(text),
   heading:all('h1,h2,h3,h4,h5,h6,[role=heading]').map(text),
   tab:all('[role=tab]').map(e=>e.getAttribute('aria-label')||text(e)),
   button:all('button:not([role]),[role=button],input[type=button]:not([role]),input[type=submit]:not([role])').map(e=>e.getAttribute('aria-label')||text(e)||e.value),

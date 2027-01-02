@@ -428,3 +428,11 @@ class EvalRunnerTests(unittest.TestCase):
                 patch("subprocess.check_output", return_value=event):
             result = self.runner.measured_case(None, {}, ["docker", "compose"])
             self.assertEqual(result["model_timing"]["inference_http_ms"], 25)
+
+class StabilityTests(unittest.TestCase):
+    def test_replay_keeps_first_blocker_separate_from_repair(self):
+        runner = load_runner()
+        row = {"reason": "동일한 수정안", "milestones": ["qa_steps"]}
+        steps = [{"status": "held", "actual": "unsupported predicate"}]
+        assert runner.blocker(row, steps) == "predicate"
+        assert runner.blocker(row, []) == "repair"

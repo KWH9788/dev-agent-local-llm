@@ -166,3 +166,31 @@ class HostWorkerTests(unittest.TestCase):
         self.assertFalse(self.calls("finish") or self.calls("repair"))
         self.assertEqual(len(self.calls("hold")), 1)
         self.assertNotIn("private text", self.calls("hold")[0]["reason"])
+
+
+class StabilityTests(unittest.TestCase):
+    def test_failure_category_excludes_private_stderr(self):
+        import subprocess
+        from qa_next_worker import failure_summary
+        error = subprocess.CalledProcessError(7, ["private"], stderr=b"Permission denied: private")
+        assert failure_summary("prepare", error) == "prepare exit=7 (permission denied)"
+
+
+    def test_preview_interrupt_requires_shutdown(self):
+        import runpy
+        import subprocess
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[2] / "scripts/runtime/preview"
+        import sys
+        with patch.object(sys, "path", [str(root), *sys.path]):
+            preview = runpy.run_path(str(root / "preview-worker.py"))
+        def interrupt(*args):
+            preview["stop"].set()
+            raise subprocess.CalledProcessError(130, ["next"])
+        with patch.dict(preview["work"].__globals__, cli=interrupt):
+            preview["work"](None, None, None, None, None)
+        preview["stop"].clear()
+        with patch.dict(preview["work"].__globals__, cli=unittest.mock.Mock(
+                side_effect=subprocess.CalledProcessError(130, ["next"]))):
+            with unittest.TestCase().assertRaises(subprocess.CalledProcessError):
+                preview["work"](None, None, None, None, None)

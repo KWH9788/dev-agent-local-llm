@@ -232,3 +232,15 @@ class RequirementsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StabilityTests(unittest.TestCase):
+    def test_gap_requires_customer_quotes_and_preserves_open_questions(self):
+        draft = copy.deepcopy(CONTENT)
+        extra = dict(kind="exception", steps=["권한 없이 조회"], expected="접근 거부")
+        turns = [{"content": "권한 없이 조회 시 접근 거부"}]
+        requirements.merge_gap(draft, 0, extra, turns)
+        requirements.merge_gap(draft, 0, extra, turns)
+        requirements.merge_gap(draft, 0, dict(extra, kind="permission", expected="모두 허용"), turns)
+        assert draft["requirements"][0]["scenarios"] == CONTENT["requirements"][0]["scenarios"] + [extra]
+        assert draft["open_questions"] == CONTENT["open_questions"]
