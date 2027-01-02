@@ -131,7 +131,7 @@ class DeliveryTests(unittest.TestCase):
         with interview.connection() as db:
             attempts = db.execute("SELECT attempts FROM qa_next_budget WHERE generation_id=%s",
                                   (self.generation,)).fetchone()
-            self.assertEqual(attempts["attempts"], 1)
+            self.assertEqual(attempts["attempts"], 2)  # Rejected output and accepted revision.
         run = execution.list_runs(self.project, self.generation)["runs"][0]
         claim = execution.claim(run["id"])
         execution.update(run["id"], UUID(claim["execution"]["token"]), "tests", "Synthetic execution", 0)
