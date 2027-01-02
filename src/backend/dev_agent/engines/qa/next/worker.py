@@ -9,7 +9,6 @@ from uuid import uuid4
 
 from psycopg.types.json import Jsonb
 from dev_agent.platform.shared.database import connection
-from dev_agent.engines.development.generation.code_model import repair_artifact
 from .routes import approved, digest, expire, origin_hash
 from .planner import PlanHeld, generate_plan, validate_plan
 from .provider import CompletionRejected, infer, plan_text
@@ -225,17 +224,14 @@ def handle(op, body):
                 return {"limit": True}
             from .handoff import repair_implementation
             implementation = repair_implementation(generation) if row["cutover"] else generation["implementation"]
-            if reserved["attempts"] > 1:
-                failures = [dict(item, repair_feedback="Do not return unchanged or previously rejected code. Address the reproduced failure.") for item in failures]
-            fixes, _ = repair_artifact(
-                generation["document"], files, implementation, failures,
+            from .execution_repair import repair_candidate
+            fixes, rejected = repair_candidate(
+                db, args, reserved["attempts"], generation, files, implementation, failures,
+                previous=[generation["files"], *row["builds"]],
                 replace_static_host=implementation != generation["implementation"] and not row["builds"],
             )
-            if digest(fixes) in {
-                digest(v) for v in [generation["files"], *row["builds"]]
-            }:
-                from .execution_repair import duplicate_revision
-                return duplicate_revision(db, args, reserved["attempts"])
+            if rejected:
+                return rejected
             check_origin(row, approved(db, row["generation_id"]))
             if not db.execute(
                 """UPDATE qa_next_run SET builds=builds || %s,build_hash=%s

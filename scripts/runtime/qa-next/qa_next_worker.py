@@ -67,7 +67,7 @@ def work(ticket, invoke=command, isolate=sandbox):
         for _ in range(3):
             gate()
             result = call(operation, **data)
-            if not result.get("retry_duplicate"):
+            if not result.get("retry_revision"):
                 return result
         raise ValueError("repair budget mismatch")
 
