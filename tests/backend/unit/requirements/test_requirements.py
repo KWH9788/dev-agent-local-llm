@@ -22,6 +22,30 @@ CONTENT = {
 
 
 class DraftBoundaryTests(unittest.TestCase):
+    def test_single_user_grant_requires_customer_scope_and_existing_role_action(self):
+        candidate = copy.deepcopy(CONTENT)
+        candidate["roles"] = [{"name": "단일 사용자", "permissions": ["재고 목록에서 품목 추가, 수정"]}]
+        candidate["open_questions"] = []
+        cases = candidate["requirements"][0]["scenarios"]
+        cases[0].update(steps=["재고 목록에 품목 추가"], expected="변경된 재고 목록이 보인다.")
+        cases.append(dict(kind="exception", steps=["빈 품목명 입력"], expected="저장을 거부한다."))
+        statement = "로그인 없는 단일 사용자용 앱입니다. 재고 목록에 품목 추가 및 수정이 필요합니다."
+        def draft(text, doc=candidate):
+            return requirements.model_draft(json.dumps(doc), turns=[{"content": text}])
+        complete = draft(statement)
+        self.assertFalse(complete["open_questions"])
+        grant = complete["requirements"][0]["scenarios"][-1]
+        self.assertEqual(grant["kind"], "permission")
+        self.assertEqual(grant["expected"], cases[0]["expected"])
+        for text in ("로그인 없는 단일 사용자용 앱입니다.", "재고 목록에 품목 추가",
+                     statement + " 단, 품목 추가는 관리자만 가능합니다.",
+                     "단일 사용자용 앱입니다. 로그인 없이 재고 목록에 품목 추가 금지."):
+            self.assertTrue(draft(text)["open_questions"])
+        self.assertTrue(draft(statement, dict(candidate, roles=[{"name":"단일 사용자", "permissions":["재고 조회"]}]))["open_questions"])
+        explicit = ["어떤 권한을 허용하나요?"]
+        self.assertEqual(draft(statement, dict(candidate, open_questions=explicit))["open_questions"], explicit)
+        self.assertEqual(len(cases), 2)
+
     def test_generated_schema_scopes_scenarios_to_requirements(self):
         schema = requirements.draft_schema()
         self.assertFalse(schema["additionalProperties"])

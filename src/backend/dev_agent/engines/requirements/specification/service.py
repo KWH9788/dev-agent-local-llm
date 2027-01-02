@@ -149,8 +149,53 @@ def missing_kinds(requirement):
     return [kind for kind in SCENARIOS if kind not in present]
 
 
-def model_draft(answer):
+def complete_single_user_grant(content, turns):
+    """Reuse an existing workflow only for a documented single-role grant in a new draft."""
+    roles = content["roles"]
+    if content["open_questions"] or len(roles) != 1 or roles[0]["name"] != "단일 사용자":
+        return
+    statements = [sentence for turn in turns for sentence in re.split(r"[.!?。\n]", turn["content"]) if sentence.strip()]
+    source = "\n".join(statements)
+    if not re.search(r"단일\s*사용자", source) or not re.search(r"로그인(?:은|이)?\s*없", source):
+        return
+    restrictions = r"관리자|권한|인증|금지|제한|불허|불가|허가|차단|못하|않|로그인\s*(?:필수|필요)|사용자별|철회|취소|하지\s*말"
+    if re.search(restrictions, source):
+        return
+    operations = re.compile(r"(?<![가-힣])(추가|등록|수정|삭제|조회|저장|편집)(?=$|[\s,·./]|한다|이|을|를|과|와)")
+    for item in content["requirements"]:
+        cases = item["scenarios"]
+        if missing_kinds(item) != ["permission"] or len(cases) >= 30:
+            continue
+        for case in cases:
+            if case["kind"] != "normal" or re.search(restrictions, " ".join(case["steps"])):
+                continue
+            workflow = " ".join(case["steps"])
+            actions = set(operations.findall(workflow))
+            if not actions:
+                continue
+            supported = set()
+            for permission in roles[0]["permissions"]:
+                if re.search(restrictions + r"|거부|없", permission):
+                    continue
+                for statement in statements:
+                    if re.search(r"거부|제외|안\s*됨|하지\s*말|취소|철회", statement):
+                        continue
+                    common = actions.intersection(operations.findall(permission), operations.findall(statement))
+                    subjects = [word for word in re.findall(r"[가-힣A-Za-z]{2,}", permission)
+                                if not operations.fullmatch(word) and word not in {"사용자", "단일", "가능", "작업"}]
+                    if any(word in workflow and word in statement for word in subjects):
+                        supported.update(common)
+            if supported == actions and len(case["steps"][0]) <= 3990:
+                first, *rest = case["steps"]
+                first = re.sub(r"^(?:단일 )?사용자(?:가|는)?\s+", "", first)
+                cases.append(dict(kind="permission", steps=["단일 사용자가 " + first, *rest],
+                                  expected=case["expected"]))
+                break
+
+
+def model_draft(answer, *, turns=()):
     content = validate_content(answer)
+    complete_single_user_grant(content, turns)
     questions = list(dict.fromkeys(content["open_questions"]))
     # If the model left a gap without a question, make the missing decision actionable in chat.
     if not questions:
@@ -234,7 +279,7 @@ def generate_draft(project_id: int, data: GenerateInput):
             try:
                 answer = model.generate([{"role": "user", "content": json.dumps(analysis_request(project["title"], turns), ensure_ascii=False)}],
                                         prompt=PROMPT, max_tokens=4096, schema=draft_schema())
-                content = model_draft(answer)
+                content = model_draft(answer, turns=turns)
                 db.execute("""UPDATE requirement_draft SET content=%s, status='completed', finished_at=now()
                     WHERE id=%s""", (Jsonb(content), data.request_id))
             except model.ModelError as error:

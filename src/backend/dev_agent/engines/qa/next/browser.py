@@ -150,7 +150,11 @@ def guarded_click(session, action):
     plan = dict(label=label, context="")
     if not options:
         description = described_control(label)
-        if description:
+        caption = caption_target(label, matches)
+        if caption:
+            label = norm(caption["name"])
+            options = [caption]
+        elif description:
             label, role = description
             options = [x for x in matches if x["role"] == role and norm(x["name"]) == label]
         else:
@@ -175,10 +179,14 @@ def guarded_click(session, action):
     )
     if session.simple:
         subject = re.sub(
-            r" (control|link|filter) is visible.*",
+            r" (control|button|link|filter) is visible.*",
             "",
             norm(session.simple).removeprefix("the "),
         )
+        if " button is visible" in norm(session.simple) and options[0]["role"] != "button":
+            raise ValueError("unrelated prerequisite")
+        if " link is visible" in norm(session.simple) and options[0]["role"] != "link":
+            raise ValueError("unrelated prerequisite")
         if subject not in norm(action):
             raise ValueError("unrelated prerequisite")
         if " in the table" in norm(session.simple) and not target.evaluate(
@@ -209,7 +217,7 @@ engine.execute_action = guarded_click
 
 
 from .observations import observations
-from .policy import browser_action, field_label, visible_field, compare_change, grounded_scope, input_checkpoint, change_field, described_control, item_values, reload_page, selection_context
+from .policy import browser_action, caption_target, field_label, visible_field, compare_change, grounded_scope, input_checkpoint, change_field, described_control, item_values, reload_page, selection_context
 
 
 def decide(spec, e, requirement, action):
@@ -286,7 +294,7 @@ def guarded_run(session, step, reports, spec):
             # change_field verifies visibility on the same pinned element before acting.
             session.simple = step.condition
         elif kind == "click" and re.fullmatch(
-            r"The (?!(?:.*\b(?:and|or|not)\b))[^.!?]+ (control|link|filter) is visible(?: in the table)?[.]",
+            r"The (?!(?:.*\b(?:and|or|not)\b))[^.!?]+ (control|button|link|filter) is visible(?: in the table)?[.]",
             step.condition,
         ):
             session.simple = step.condition

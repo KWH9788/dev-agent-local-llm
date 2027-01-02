@@ -194,6 +194,24 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(model.call_count, 2)
         self.assertIn('"button": ["Export"]', model.call_args.args[0])
 
+    def test_control_caption_requires_role_exact_token_and_unique_target(self):
+        from dev_agent.engines.qa.next.policy import caption_target
+        controls = [{"name": "−2", "role": "button"}, {"name": "+2", "role": "button"}]
+        self.assertEqual(caption_target("확대(+2) 버튼", controls), controls[1])
+        self.assertEqual(caption_target("확대 버튼", [{"name": "확대", "role": "button"}])["name"], "확대")
+        for invalid in (controls + controls, [{"name": "+2", "role": "link"}],
+                        [{"name": "+20", "role": "button"}], controls + [{"name": "확대", "role": "button"}]):
+            with self.assertRaises(ValueError):
+                caption_target("확대(+2) 버튼", invalid)
+        self.assertIsNone(caption_target("보고서", controls))
+        self.assertIsNone(caption_target("보기(삭제) 버튼", controls))
+
+    def test_requirement_title_is_not_a_visible_heading_contract(self):
+        wrong = [dict(self.rows[0], action="Observe", expected="The Exports title is visible."), *self.rows[1:]]
+        model = Mock(side_effect=[json.dumps(wrong), json.dumps(self.rows)])
+        self.assertEqual(generate_plan(self.approved, model)[0]["action"], "Click Invoices")
+        self.assertEqual(model.call_count, 2)
+
     def test_structured_transport_binds_steps_and_replays(self):
         from dev_agent.engines.qa.next import provider
         from unittest.mock import patch
@@ -352,6 +370,17 @@ class PlannerTests(unittest.TestCase):
             with self.subTest(action=action), self.assertRaises(PlanHeld):
                 rows = [dict(self.rows[0], action=action), *self.rows[1:]]
                 generate_plan(self.approved, Mock(return_value=json.dumps(rows)))
+
+    def test_separate_optional_lookup_does_not_turn_local_grant_into_denial(self):
+        from dev_agent.engines.qa.next.planner import _browser_grant
+        role = dict(name="단일 사용자", permissions=["로그인 없이 앱 접근", "문서 생성, 편집, 보관", "API 조회 (선택적)"])
+        approved = dict(roles=[role], out_of_scope=["로그인 기능"])
+        case = dict(kind="permission", steps=["단일 사용자가 문서 편집"], expected="본문이 변경된다.")
+        self.assertTrue(_browser_grant(approved, case))
+        for action in ("문서 반출", "API 조회", "문서 편집 HTTP POST /files"):
+            self.assertFalse(_browser_grant(approved, dict(case, steps=["단일 사용자가 " + action])))
+        role["permissions"].append("문서 편집 금지")
+        self.assertFalse(_browser_grant(approved, case))
 
     def test_single_user_grant_is_exercised_in_browser_and_rebound(self):
         self.approved.update(roles=[dict(name="단일 사용자", permissions=["내보내기"])],
