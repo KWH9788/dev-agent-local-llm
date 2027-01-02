@@ -8,6 +8,7 @@ from psycopg.types.json import Jsonb
 
 from dev_agent.engines.development import storage
 from dev_agent.platform.shared import database
+from dev_agent.platform.models.model import ModelError
 from dev_agent.engines.development.generation import code_model
 from .planner import validate_plan
 from .routes import approved, digest, origin_hash
@@ -100,14 +101,32 @@ def fixed_plan(db, generation):
         return validate_plan(generation["document"]["content"], row["plan"])
 
 
-def duplicate_revision(db, args, attempt):
-    # Return normally so the transaction commits the consumed attempt.
+def repair_candidate(db, args, attempt, generation, files, implementation, defects,
+                     *, previous, replace_static_host):
+    if attempt > 1:
+        defects = [dict(item, repair_feedback=(
+            "Return a different valid implementation. Preserve the original tests, runtime, "
+            "required entry point and all referenced files. Resolve the reproduced failure."
+        )) for item in defects]
+    try:
+        candidate, _ = code_model.repair_artifact(
+            generation["document"], files, implementation, defects, replace_static_host=replace_static_host
+        )
+    except ModelError as exc:
+        if str(exc) != "invalid_generated_files":
+            raise
+        reason = "수정 파일 검증 실패"
+    else:
+        if candidate not in previous:
+            return candidate, None
+        reason = "기존 코드와 동일한 수정안"
+    # Return normally so a rejected candidate consumes the reserved attempt.
     if attempt < 3:
-        return {"retry_duplicate": True}
-    db.execute("""UPDATE qa_next_run SET status='held',token=NULL,
-        reason='자동 수정 3회 소진: 기존 코드와 동일한 수정안'
-        WHERE id=%s AND token=%s AND status='running'""", args)
-    return {"execution_repair": True, "held": True}
+        return None, {"retry_revision": True}
+    db.execute("""UPDATE qa_next_run SET status='held',token=NULL,reason=%s
+        WHERE id=%s AND token=%s AND status='running'""",
+        ("자동 수정 3회 소진: " + reason, *args))
+    return None, {"held": True}
 
 
 def repair(db, row, generation):
@@ -135,15 +154,13 @@ def repair(db, row, generation):
                   reproduction=[str(first["id"]), str(failed["id"])],
                   expected="승인 기준과 테스트 의미를 유지하고 빌드·기동·생성 테스트를 통과해야 합니다.",
                   actual=evidence(failed)[-12000:])
-    if reserved["attempts"] > 1:
-        report["repair_feedback"] = "Previous attempt did not resolve this failure. Change the implementation, preserve tests."
     from .handoff import repair_implementation
     implementation = repair_implementation(generation)
-    files, _ = code_model.repair_artifact(
-        generation["document"], generation["files"], implementation, [report],
-        replace_static_host=implementation != generation["implementation"])
-    if files == generation["files"]:
-        return duplicate_revision(db, args, reserved["attempts"])
+    files, rejected = repair_candidate(
+        db, args, reserved["attempts"], generation, generation["files"], implementation, [report],
+        previous=[generation["files"]], replace_static_host=implementation != generation["implementation"])
+    if rejected:
+        return rejected
     from .handoff import create_revision
     with db.transaction():
         current = latest(db, gid)

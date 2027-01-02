@@ -121,7 +121,7 @@ class HostWorkerTests(unittest.TestCase):
         def invoke(op, **data):
             if op == "repair":
                 attempts.append(data["build"])
-                return {"retry_duplicate": True} if len(attempts) == 1 else {"limit": True}
+                return {"retry_revision": True} if len(attempts) == 1 else {"limit": True}
             return self.invoke(op, **data)
         work(dict(id="run", token="lease"), invoke, self.isolate)
         self.assertEqual(attempts, ["0", "0"])

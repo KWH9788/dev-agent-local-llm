@@ -7,6 +7,20 @@ from dev_agent.engines.qa.next.planner import PlanHeld, generate_plan, validate_
 
 
 class PlannerTests(unittest.TestCase):
+    def test_delta_requires_a_single_named_value_before_and_after(self):
+        from dev_agent.engines.qa.next.policy import numeric_change, compare_change
+        spec = numeric_change("수량 값이 2 증가한다.")
+        self.assertIsNone(numeric_change("수량 값이 2 증가하고 안내가 표시된다."))
+        self.assertIsNone(numeric_change("수량 값이 2 증가하지 않는다."))
+        def page(*lines):
+            return {"lines": list(lines), "field": []}
+        before = page("수량: 3", "비용: 3")
+        self.assertEqual(compare_change(spec, before, page("수량: 5"))["status"], "pass")
+        self.assertEqual(compare_change(spec, before, page("수량: 4"))["status"], "fail")
+        for incomplete in (page("5"), page("비용: 5"), page("수량: 5", "수량: 5")):
+            with self.assertRaises(ValueError):
+                compare_change(spec, before, incomplete)
+
     def test_server_status_schema_isolated_by_approved_scenario(self):
         from dev_agent.engines.qa.next.plan_format import Slot, plan_schema
         slots = {"S1": Slot("a", 1, "mixed", None), "S2": Slot("a", 2, "mixed", "HTTP 503"),

@@ -14,6 +14,7 @@ from dev_agent.engines.development.generation import service as generation
 from dev_agent.engines.requirements.conversation import service as interview
 from dev_agent.engines.qa.verification import service as verification
 from dev_agent.main import connect, wiring
+from dev_agent.platform.models.model import ModelError
 import tests.unit.qa.test_verification as test_verification
 
 
@@ -114,7 +115,9 @@ class DeliveryTests(unittest.TestCase):
         first = prepared["plan"][0]["id"]
         for repeat in [False, True]:
             worker.handle("step", dict(auth, step=first, repeat=repeat, status="failed", actual="HTTP 500"))
-        with patch.object(worker, "repair_artifact", return_value=(FIXED_FILES, IMPLEMENTATION)):
+        with patch.object(code_model, "repair_artifact", side_effect=ModelError("invalid_generated_files")):
+            self.assertTrue(worker.handle("repair", auth)["retry_revision"])
+        with patch.object(code_model, "repair_artifact", return_value=(FIXED_FILES, IMPLEMENTATION)):
             auth["build"] = worker.handle("repair", auth)["build"]
         for spec in prepared["plan"]:
             worker.handle("step", dict(auth, step=spec["id"], repeat=False,
@@ -128,7 +131,7 @@ class DeliveryTests(unittest.TestCase):
         with interview.connection() as db:
             attempts = db.execute("SELECT attempts FROM qa_next_budget WHERE generation_id=%s",
                                   (self.generation,)).fetchone()
-            self.assertEqual(attempts["attempts"], 1)
+            self.assertEqual(attempts["attempts"], 2)  # Rejected output and accepted revision.
         run = execution.list_runs(self.project, self.generation)["runs"][0]
         claim = execution.claim(run["id"])
         execution.update(run["id"], UUID(claim["execution"]["token"]), "tests", "Synthetic execution", 0)
@@ -162,7 +165,7 @@ class DeliveryTests(unittest.TestCase):
             auth["build"] = worker.handle("prepare", auth)["build"]
         for repeat in [False, True]:
             worker.handle("step", dict(auth, step=first, repeat=repeat, status="failed", actual="HTTP 500"))
-        with patch.object(worker, "repair_artifact") as repair:
+        with patch.object(code_model, "repair_artifact") as repair:
             self.assertTrue(worker.handle("repair", auth)["limit"])
             repair.assert_not_called()
         worker.handle("finish", auth)

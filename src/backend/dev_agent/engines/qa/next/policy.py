@@ -79,8 +79,34 @@ def change_field(page, kind, label, value):
         raise ValueError("unconfirmed input")
 
 
+def numeric_change(requirement):
+    match = re.fullmatch(r"([\w ]{1,60}?) 값이 ([1-9][0-9]{0,11}) (증가|감소)한다[.]?", requirement.strip())
+    if not match:
+        return None
+    return dict(scope="change", key=match[1], delta=int(match[2]) * (1 if match[3] == "증가" else -1))
+
+
+def compare_change(spec, before, after):
+    label = spec["key"]
+    pattern = re.compile(re.escape(label) + r"(?: 값)?\s*[:：]\s*(-?[0-9]{1,18})")
+
+    def measured(snapshot):
+        values = [int(m[1]) for line in snapshot["lines"] if (m := pattern.fullmatch(line))]
+        values.extend(int(field["value"]) for field in snapshot["field"]
+                      if field["key"].rstrip(":： ") == label and re.fullmatch(r"-?[0-9]{1,18}", field["value"]))
+        if len(values) != 1:
+            raise ValueError("ambiguous numeric evidence")
+        return values[0]
+
+    first, last = measured(before), measured(after)
+    return dict(status="pass" if last - first == spec["delta"] else "fail",
+                scope="change", quote=f"{label}: {first} → {last}", reason="measured change")
+
+
 def bind_requirement(spec, requirement):
     # Only accept bounded grammatical forms. Do not look at the page to infer a literal.
+    if change := numeric_change(requirement):
+        return change
     text = requirement.strip().removesuffix(".")
     korean = re.fullmatch(r"""['"“‘]([^'"”’]+)['"”’]\s*(제목|문구|버튼|탭)(?:이|가) (?:보인다|표시된다|표시됩니다)""", text)
     if korean:

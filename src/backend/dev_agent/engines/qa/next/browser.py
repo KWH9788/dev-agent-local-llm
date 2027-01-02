@@ -209,7 +209,7 @@ engine.execute_action = guarded_click
 
 
 from .observations import observations
-from .policy import browser_action, grounded_scope, input_checkpoint, change_field, described_control, item_values, reload_page, selection_context
+from .policy import browser_action, compare_change, grounded_scope, input_checkpoint, change_field, described_control, item_values, reload_page, selection_context
 
 
 def decide(spec, e, requirement, action):
@@ -288,6 +288,11 @@ def guarded_run(session, step, reports, spec):
             session.simple = step.condition
         else:
             engine.verify_precondition(session, step)
+        before = None
+        if spec["scope"] == "change":
+            if kind == "observe":
+                raise ValueError("missing change action")
+            before = observations(session.page)
         if kind == "click":
             guarded_click(session, step.action)
         else:
@@ -316,7 +321,8 @@ def guarded_run(session, step, reports, spec):
             engine.verify_postcondition(session, check)
     except engine.BugReport as exc:
         reports.append(exc)
-    verdict = decide(spec, e, step.expectation, step.action)
+    verdict = (compare_change(spec, before, e) if before is not None
+               else decide(spec, e, step.expectation, step.action))
     session.trace.append(dict(independent=verdict))
     if verdict["status"] == "fail":
         reports.append("Independent discrepancy: " + str(verdict))
@@ -350,6 +356,7 @@ def execute_step(session, data):
     except Exception as exc:
         reason = type(exc).__name__
         if isinstance(exc, ValueError) and str(exc) in {
+            "ambiguous numeric evidence", "missing change action",
             "unverified label", "ambiguous or missing control", "unrelated prerequisite",
             "missing table context", "missing filter heading", "unconfirmed event",
             "no observed message", "missing evidence reference", "ungrounded comparison value",
