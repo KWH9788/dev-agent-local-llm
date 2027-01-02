@@ -212,6 +212,70 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(generate_plan(self.approved, model)[0]["action"], "Click Invoices")
         self.assertEqual(model.call_count, 2)
 
+    def test_role_suffix_requires_unique_exact_field_and_preserves_literal(self):
+        from dev_agent.engines.qa.next.policy import visible_field, input_checkpoint
+        fields = [{"key": "항목:", "value": "A"}]
+        self.assertEqual(visible_field("항목 입력란", fields)["quote"], "항목:")
+        self.assertEqual(visible_field("항목 입력란", fields + [{"key": "항목 입력란"}])["quote"], "항목 입력란")
+        with self.assertRaises(ValueError):
+            visible_field("항목 입력란", fields * 2)
+        for other in ("다른 항목 입력란", "항목 입력란을 선택", "항목 드롭다운"):
+            with self.assertRaises(ValueError):
+                visible_field(other, fields)
+        self.assertEqual(input_checkpoint('FillExact 항목 입력란 = ""', "항목 입력란을 비워두고")["value"], "")
+        self.assertIsNone(input_checkpoint("Fill 항목 입력란 = A", "항목 입력란을 비워두고"))
+        self.assertIsNone(input_checkpoint("Fill 항목 입력란 = A", "항목 입력란에 B 입력"))
+
+    def test_initial_readiness_observes_approved_next_button_not_invented_title(self):
+        self.cases[0]["steps"] = ["앱 초기화", "확대(+2) 버튼 클릭"]
+        rows = [dict(self.rows[0], action="Observe", condition="Page ready", expected="The Exports title is visible."),
+                dict(self.rows[1], action="Click 확대(+2) 버튼"), *self.rows[2:]]
+        plan = generate_plan(self.approved, Mock(return_value=json.dumps(rows)))
+        self.assertEqual(plan[0]["expected"], "The +2 button is visible.")
+        self.assertEqual(plan[1]["expected"], self.cases[0]["expected"])
+        self.assertEqual(validate_plan(self.approved, plan), plan)
+
+    def test_readiness_binds_only_the_actual_next_approved_action(self):
+        from dev_agent.engines.qa.next.planner import _initial_control
+        row = dict(id="a:1", action="Observe", condition="Page ready", source_step=1)
+        following = dict(id="a:2", action="Click 보내기", source_step=2, engine="browser")
+        case = {"steps": ["페이지 열기", "‘보내기’ 버튼을 누른다."]}
+        self.assertEqual(_initial_control(row, case, following), "The 보내기 button is visible.")
+        self.assertIsNone(_initial_control(row, case, dict(following, action="Click 취소")))
+        self.assertIsNone(_initial_control(row, case, dict(following, id="b:2")))
+        case["steps"][0] = "페이지 제목 확인"
+        self.assertIsNone(_initial_control(row, case, following))
+
+    def test_approved_tab_role_corrects_only_generated_checkpoints(self):
+        self.cases[0]["steps"] = ["화면 열기", "‘주문 탭’으로 이동한다."]
+        self.cases[0]["expected"] = "The 결제 button is visible."
+        rows = [dict(self.rows[0], action="Observe", condition="Page ready", expected="The 주문 탭 button is visible."),
+                dict(self.rows[1], action="Click 주문 탭", condition="The 주문 탭 button is visible.",
+                     expected=self.cases[0]["expected"]), *self.rows[2:]]
+        plan = generate_plan(self.approved, Mock(return_value=json.dumps(rows)))
+        self.assertEqual(plan[0]["expected"], "The 주문 탭 tab is visible.")
+        self.assertEqual(plan[1]["condition"], plan[0]["expected"])
+        self.assertEqual(plan[1]["expected"], self.cases[0]["expected"])
+        self.assertEqual(validate_plan(self.approved, plan), plan)
+
+    def test_starting_state_is_preserved_not_replaced_by_title_or_next_control(self):
+        self.cases[0]["steps"] = ["현재 수량이 12일 때", "감소(−2) 버튼 클릭"]
+        rows = [dict(self.rows[0], action="Observe", condition="Page ready", expected="The Exports heading is visible."),
+                dict(self.rows[1], action="Click 감소(−2) 버튼", condition="The 감소(−2) 버튼 button is visible."),
+                *self.rows[2:]]
+        plan = generate_plan(self.approved, Mock(return_value=json.dumps(rows)))
+        self.assertEqual(plan[0]["expected"], "현재 수량이 12일 때")
+        self.assertEqual(plan[1]["expected"], "Downloaded")
+        self.assertEqual(validate_plan(self.approved, plan), plan)
+
+    def test_missing_starting_value_never_becomes_a_confirmed_defect(self):
+        from dev_agent.engines.qa.next.policy import initial_number
+        spec = bind_requirement(None, "현재 수량이 12일 때")
+        for lines in [[], ["정원: 12"], ["수량: 10"], ["수량: 12", "수량: 12"]]:
+            with self.assertRaises(ValueError):
+                initial_number(spec, dict(lines=lines, field=[], numeric_outputs=["12"]))
+        self.assertEqual(initial_number(spec, dict(lines=["수량: 12"], field=[]))["status"], "pass")
+
     def test_structured_transport_binds_steps_and_replays(self):
         from dev_agent.engines.qa.next import provider
         from unittest.mock import patch

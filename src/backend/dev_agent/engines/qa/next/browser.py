@@ -140,10 +140,10 @@ def norm(x):
 def guarded_click(session, action):
     p = session.page
     nodes = p.locator(
-        "a[href],button,input[type=submit],input[type=button],[role=button],[role=link],[role=tab]"
+        "a[href],button,input[type=submit],input[type=button],[role=button],[role=link],[role=tab],.tabs .tab[data-tab]:not([role])"
     )
     matches = nodes.evaluate_all(
-        """els=>els.map((e,i)=>({i,role:e.getAttribute('role')||(e.tagName==='A'?'link':'button'),name:e.getAttribute('aria-label')||e.innerText||e.value||'',context:e.closest('details,fieldset,section,tr,nav')?.innerText?.slice(0,250)||'',visible:e.checkVisibility({visibilityProperty:true,opacityProperty:true})&&!!e.getClientRects().length})).filter(x=>x.visible)"""
+        """els=>els.map((e,i)=>({i,role:e.getAttribute('role')||(e.tagName==='A'?'link':e.matches('.tabs .tab[data-tab]')?'control':'button'),name:e.getAttribute('aria-label')||e.innerText||e.value||'',context:e.closest('details,fieldset,section,tr,nav')?.innerText?.slice(0,250)||'',visible:e.checkVisibility({visibilityProperty:true,opacityProperty:true})&&!!e.getClientRects().length})).filter(x=>x.visible)"""
     )
     label = norm(browser_action(action)[1]).strip("'\"")
     options = [x for x in matches if norm(x["name"]) == label]
@@ -179,13 +179,12 @@ def guarded_click(session, action):
     )
     if session.simple:
         subject = re.sub(
-            r" (control|button|link|filter) is visible.*",
+            r" (control|button|link|filter|tab) is visible.*",
             "",
             norm(session.simple).removeprefix("the "),
         )
-        if " button is visible" in norm(session.simple) and options[0]["role"] != "button":
-            raise ValueError("unrelated prerequisite")
-        if " link is visible" in norm(session.simple) and options[0]["role"] != "link":
+        required_role = re.search(r" (button|link|tab) is visible", norm(session.simple))
+        if required_role and options[0]["role"] != required_role[1]:
             raise ValueError("unrelated prerequisite")
         if subject not in norm(action):
             raise ValueError("unrelated prerequisite")
@@ -217,13 +216,15 @@ engine.execute_action = guarded_click
 
 
 from .observations import observations
-from .policy import browser_action, caption_target, field_label, visible_field, compare_change, grounded_scope, input_checkpoint, change_field, described_control, item_values, reload_page, selection_context
+from .policy import browser_action, initial_number, field_observation, caption_target, field_label, visible_field, compare_change, grounded_scope, input_checkpoint, change_field, described_control, item_values, reload_page, selection_context
 
 
 def decide(spec, e, requirement, action):
     scope = spec.get("scope")
     key = norm(spec.get("key") or "").strip(":")
     value = " ".join((spec.get("value") or "").split())
+    if scope == "initial_number":
+        return initial_number(spec, e)
     if scope == "visible_field" and field_label(requirement) == spec.get("key"):
         return visible_field(spec["key"], e["field"])
     if not grounded_scope(scope, requirement):
@@ -242,11 +243,9 @@ def decide(spec, e, requirement, action):
         return dict(ans, quote=e["message"][idx])
     checkpoint = input_checkpoint(action, requirement)
     if checkpoint and checkpoint == spec:
-        values = [x["value"] for x in e["field"] if x["key"].strip().rstrip(":：").strip() == spec["key"]]
-        if len(values) != 1:
-            raise ValueError("ambiguous field or selection")
-        return dict(status="pass" if values[0] == spec["value"] else "fail",
-                    scope="field", quote=values[0], reason="exact input value after capture")
+        actual = field_observation(spec["key"], e["field"])["value"]
+        return dict(status="pass" if actual == spec["value"] else "fail",
+                    scope="field", quote=actual, reason="exact input value after capture")
     if not value or value not in requirement:
         raise ValueError("ungrounded comparison value")
     if scope in ("field", "selection"):
@@ -294,7 +293,7 @@ def guarded_run(session, step, reports, spec):
             # change_field verifies visibility on the same pinned element before acting.
             session.simple = step.condition
         elif kind == "click" and re.fullmatch(
-            r"The (?!(?:.*\b(?:and|or|not)\b))[^.!?]+ (control|button|link|filter) is visible(?: in the table)?[.]",
+            r"The (?!(?:.*\b(?:and|or|not)\b))[^.!?]+ (control|button|link|filter|tab) is visible(?: in the table)?[.]",
             step.condition,
         ):
             session.simple = step.condition
@@ -371,7 +370,7 @@ def execute_step(session, data):
     except Exception as exc:
         reason = type(exc).__name__
         if isinstance(exc, ValueError) and str(exc) in {
-            "ambiguous numeric evidence", "missing change action",
+            "unconfirmed starting state", "ambiguous numeric evidence", "missing change action",
             "unverified label", "ambiguous or missing control", "unrelated prerequisite",
             "missing table context", "missing filter heading", "unconfirmed event",
             "no observed message", "missing evidence reference", "ungrounded comparison value",

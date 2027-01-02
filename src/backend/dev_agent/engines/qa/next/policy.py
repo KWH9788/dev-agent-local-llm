@@ -60,13 +60,36 @@ def reload_page(page):
         raise ValueError("unconfirmed reload")
 
 
+def field_base(label, kind):
+    suffix = {"fill": r"(?:입력란|입력창|필드|field)", "select": r"(?:드롭다운|콤보박스|dropdown)"}.get(kind)
+    if suffix and (match := re.fullmatch(r"(.+?)\s+" + suffix, label, re.I)):
+        return match[1].strip()
+    return None
+
+
+def field_observation(label, fields, kind="fill"):
+    def matching(name):
+        return [f for f in fields if f["key"].strip().rstrip(":：").strip() == name]
+    matches = matching(label)
+    if not matches and (base := field_base(label, kind)):
+        matches = matching(base)
+    if len(matches) != 1:
+        raise ValueError("ambiguous or missing control")
+    return matches[0]
+
+
 def change_field(page, kind, label, value):
     # Pin the element throughout the action so a re-render cannot redirect input.
-    control = page.get_by_label(re.compile(r"^\s*" + re.escape(label) + r"\s*[:：]?\s*$"))
-    if not control.count() and kind == "select":
-        # A wrapping label includes option text in Playwright's text lookup.
-        # Use the computed accessible name, which excludes the control itself.
-        control = page.get_by_role("combobox", name=label, exact=True)
+    def lookup(name):
+        pattern = re.compile(r"^\s*" + re.escape(name) + r"\s*[:：]?\s*$")
+        locator = page.get_by_label(pattern)
+        if kind == "select" and not locator.count():
+            return page.get_by_role("combobox", name=pattern)
+        return locator
+
+    control = lookup(label)
+    if not control.count() and (base := field_base(label, kind)):
+        control = lookup(base)
     if control.count() != 1:
         raise ValueError("ambiguous or missing control")
     target = control.element_handle()
@@ -130,14 +153,27 @@ def field_label(text):
 
 
 def visible_field(label, fields):
-    matches = [f for f in fields if f["key"].strip().rstrip(":：").strip() == label]
-    if len(matches) != 1:
-        raise ValueError("ambiguous or missing control")
-    return dict(status="pass", scope="visible_field", quote=label, reason="single visible labelled field")
+    field = field_observation(label, fields)
+    return dict(status="pass", scope="visible_field", quote=field["key"], reason="single visible labelled field")
+
+
+def initial_number(spec, evidence):
+    label = spec["key"]
+    pattern = re.compile(re.escape(label) + r"\s*[:：]\s*(-?[0-9]{1,18})")
+    values = [m[1] for text in evidence["lines"] if (m := pattern.fullmatch(text))]
+    values += [field["value"] for field in evidence["field"] if field["key"].rstrip(":： ") == label]
+    if not values and label in ("숫자", "값"):
+        values = evidence["numeric_outputs"]
+    if values != [spec["value"]]:
+        raise ValueError("unconfirmed starting state")
+    return dict(status="pass", scope="initial_number", quote=values[0], reason="confirmed starting state")
 
 
 def bind_requirement(spec, requirement):
     # Only accept bounded grammatical forms. Do not look at the page to infer a literal.
+    initial = re.fullmatch(r"(?:현재 )?([\w ]+?)(?:이|가) (-?\d{1,18})일 때[.]?", requirement.strip())
+    if initial:
+        return dict(scope="initial_number", key=initial[1], value=initial[2])
     if label := field_label(requirement):
         return dict(scope="visible_field", key=label, value="")
     if change := numeric_change(requirement):
@@ -286,8 +322,11 @@ def input_checkpoint(action, expected):
     if not action:
         return None
     kind, label, value = browser_action(action)
-    if kind == "fill" and expected.strip().removesuffix(".") in (
-        f"{label} 입력 완료", f"{label} filled", f"{label} is filled"
+    text = expected.strip().removesuffix(".")
+    if kind == "fill" and not value and text in (f"{label}을 비워두고", f"{label}을 비운다"):
+        return dict(scope="field", key=label, value="")
+    if kind == "fill" and text in (
+        f"{label} 입력 완료", f"{label}에 '{value}' 입력", f"{label}에 {value} 입력", f"{label} filled", f"{label} is filled"
     ):
         return dict(scope="field", key=label, value=value)
     return None
