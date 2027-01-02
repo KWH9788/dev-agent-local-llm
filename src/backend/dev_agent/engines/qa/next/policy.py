@@ -24,6 +24,25 @@ def browser_action(action):
     raise ValueError("unsupported browser action")
 
 
+def caption_target(label, controls):
+    """Resolve a typed caption only after exact full-name lookup misses."""
+    match = re.fullmatch(r"([^()\n]+?)(?:\(([+−-]?\d+|[+−×÷=<>])\))?\s+(버튼|링크|탭)", label)
+    if not match:
+        return None
+    role = {"버튼": "button", "링크": "link", "탭": "tab"}[match[3]]
+    caption = match[1].strip().strip("'\"‘’“”")
+    if not caption:
+        raise ValueError("unverified label")
+    names = {caption}
+    if match[2]:
+        names.update((match[2], f"{caption}({match[2]})"))
+    candidates = [item for item in controls if item["role"] == role and
+                  " ".join(item["name"].casefold().split()) in names]
+    if len(candidates) != 1:
+        raise ValueError("ambiguous or missing control")
+    return candidates[0]
+
+
 def described_control(text):
     """Recognize an explicit control noun and verb, never a partial name."""
     match = re.fullmatch(r"(.+?)\s+(버튼|링크)(?:을|를)?\s+클릭(?:한다|합니다)?", text)

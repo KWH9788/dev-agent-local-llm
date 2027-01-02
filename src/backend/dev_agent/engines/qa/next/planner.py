@@ -37,7 +37,8 @@ and clicking, include both actions in its array. Never replace a required click 
 For intermediate checkpoints copy visible UI labels and literals verbatim in their original language.
 Use "The LABEL button is visible." or "The LABEL tab is visible." only for the matching role.
 Only Fill can assert input completion. For Observe, identify a single visible heading, button or literal
-from the procedure. Do not translate labels. Do not invent a notification or assume successful setup.
+from the procedure. A requirement title is metadata, never an expected UI heading by itself.
+For initial page readiness, check visibility of the next approved control. Do not translate labels. Do not invent a notification or assume successful setup.
 Never assume a noninitial value on a fresh page. Perform approved setup actions before checking changes.
 Check means checking a checkbox, never verifying text. Never predict HTTP 5xx unless explicitly approved.
 Use only non-secret test data. Do not invent navigation, scripts or selectors.
@@ -73,10 +74,16 @@ def _browser_grant(approved, scenario):
     if not action.startswith(("단일 사용자", "로그인 없이")):
         return False
     # Require a named approved operation, not just a nonempty role.
-    operations = {permission.split()[-1].split("(")[0] for permission in roles[0]["permissions"]}
+    permissions = [item.removeprefix("로그인 없이 ") for item in roles[0]["permissions"]]
+    # An unrelated optional read is not a grant to call that API.
+    permissions = [item for item in permissions if not re.fullmatch(
+        r"(?:[\w ]+ )?API 조회(?: 시도)?\s*\(선택적\)", item
+    )]
+    operations = {part.split()[-1].split("(")[0] for permission in permissions
+                  for part in re.split(r"[,·]", permission) if part.strip()}
     if not any(len(op) >= 2 and re.search(r"(?<!\w)" + re.escape(op), action) for op in operations):
         return False
-    text = " ".join([action.removeprefix("로그인 없이"), scenario["expected"], *roles[0]["permissions"]])
+    text = " ".join([action.removeprefix("로그인 없이"), scenario["expected"], *permissions])
     return not re.search(
         r"HTTP|API|\b(?:GET|POST|PUT|PATCH|DELETE)\s+/|401|403|404|denied|forbidden|unauthorized|"
         r"거부|차단|제한|금지|불가|없|않|못|숨|비활성|관리자|다른 사용자|타인|권한 부족|실패|불허|반려", text, re.I
@@ -363,6 +370,14 @@ def generate_plan(approved: dict, model: Callable[[str, dict], str]) -> list[dic
             raise PlanHeld("Configured planner unavailable") from exc
         try:
             plan = _compile(cases, json.loads(raw))
+            for row in plan:
+                if row["engine"] != "browser":
+                    continue
+                case = cases[row["id"].rsplit(":", 1)[0]]
+                heading = re.fullmatch(r"(?:The )?(.+) (?:title|heading) is visible[.]?", row["expected"], re.I)
+                if heading and row["expected"] != case["expected"]:
+                    _require(any(heading[1] in text for text in [*case["steps"], case["expected"]]),
+                             "Only check a title named in the approved procedure. Use the next control for readiness.")
             for slot in slots.values():
                 procedure = cases[slot.case]["steps"][slot.index - 1]
                 for op, label in required_actions(procedure):

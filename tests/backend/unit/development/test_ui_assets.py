@@ -24,6 +24,17 @@ class AssetTests(unittest.TestCase):
         for url in ("/", "/main.js?v=2", "/static/main.js"):
             self.assertFalse(static_test_issue(dict(files, **{"test_app.py": f"urlopen(base + {url!r})"})))
 
+    def test_static_test_checks_html_roles_not_attribute_order_or_caption_as_type(self):
+        html = '<button class="primary" type="submit">전송</button>'
+        def issue(test):
+            return code_model.static_test_issue({"static/index.html": html, "test_app.py": test})
+        self.assertTrue(issue("""self.assertIn('<button type="submit">', content)"""))
+        self.assertTrue(issue("""if tag == "button" and any(a[1] == "전송" for a in attrs if a[0] == "type"): pass"""))
+        self.assertTrue(issue("""if tag == "button" and attrs.get("type") == "전송": pass"""))
+        self.assertIsNone(issue("""if tag == "button" and attrs.get("type") == "submit": pass"""))
+        self.assertIsNone(issue("""if tag == "button" and attrs.get("aria-label") == "전송": pass"""))
+        self.assertIsNone(issue("""self.assertIn('전송', content)"""))
+
     def test_static_harness_is_checked_before_freeze_and_cannot_edit_app(self):
         response = {
             "implementation": {"runtime": "python-3.12-stdlib", "interface": "browser-static",

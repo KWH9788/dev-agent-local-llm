@@ -4,6 +4,7 @@ import ast
 import http.client
 import json
 import os
+import re
 from pathlib import Path
 import urllib.error
 import urllib.request
@@ -87,7 +88,8 @@ response.headers.get_content_type()은 매개변수를 제외한 미디어 유�
 이 메서드의 결과는 HTML에 "text/html", CSS에 "text/css", JS에 "text/javascript"로 검사한다.
 문자 인코딩을 검사할 때는 response.headers.get_content_charset()을 "utf-8"과 비교한다.
 별도의 파일 서버를 만들거나 파일 존재 검사만으로 HTTP 응답 검사를 대체하지 않는다.
-HTML 구조를 검사할 때 HTMLParser로 요소와 속성을 확인한다. 따옴표나 속성 순서에 의존하지 않는다.
+HTML 구조를 검사할 때 HTMLParser로 요소와 속성을 확인한다. 태그 문자열 전체를 assertIn으로 비교하지 않는다.
+button의 type은 submit, button, reset 중 하나다. 버튼 이름은 handle_data에서 확인한다. 따옴표나 속성 순서에 의존하지 않는다.
 HTTP 응답의 HTMLParser는 JavaScript를 실행하지 않는다. 초기 DOM 검사는 작성한 HTML에 실제로 존재하는
 요소와 속성을 근거로 한다. 사용자 조작이나 데이터 수신 이후 생성되는 요소는 초기 HTML에 있다고
 가정하지 않는다. 초기 화면의 입력과 결과 영역, 연결된 스크립트의 실제 응답을 확인하고 동적 동작은
@@ -212,12 +214,47 @@ document만 승인된 요구사항이다. official_documents는 출처가 있는
 """
 
 
+def _button_type_issue(tree):
+    def literal(node):
+        return node.value if isinstance(node, ast.Constant) else None
+
+    def indexed(node, index):
+        return isinstance(node, ast.Subscript) and literal(node.slice) == index
+
+    for expr in ast.walk(tree):
+        if not isinstance(expr, ast.BoolOp) or not isinstance(expr.op, ast.And):
+            continue
+        if not any(isinstance(test, ast.Compare) and isinstance(test.ops[0], ast.Eq)
+                   and literal(test.comparators[0]) == "button" for test in expr.values):
+            continue
+        for cmp in ast.walk(expr):
+            if not isinstance(cmp, ast.Compare) or not isinstance(cmp.ops[0], ast.Eq):
+                continue
+            field, expected = cmp.left, literal(cmp.comparators[0])
+            if not isinstance(expected, str) or expected.casefold() in {"submit", "button", "reset"}:
+                continue
+            if indexed(field, "type") or (isinstance(field, ast.Call) and isinstance(field.func, ast.Attribute)
+                    and field.func.attr == "get" and field.args and literal(field.args[0]) == "type"):
+                return True
+            if indexed(field, 1) and any(
+                isinstance(gen, ast.GeneratorExp) and gen.elt is cmp and any(
+                    isinstance(test, ast.Compare) and isinstance(test.ops[0], ast.Eq)
+                    and indexed(test.left, 0) and ast.unparse(test.left.value) == ast.unparse(field.value)
+                    and literal(test.comparators[0]) == "type" for clause in gen.generators for test in clause.ifs
+                ) for gen in ast.walk(expr)
+            ):
+                return True
+    return False
+
+
 def static_test_issue(files):
     """Find incompatible test harness assumptions before the first artifact is frozen."""
     try:
         tree = ast.parse(files["test_app.py"])
     except SyntaxError:
         return "invalid Python syntax"
+    if _button_type_issue(tree):
+        return "Button type is submit, button or reset. Check the visible caption using HTMLParser.handle_data instead."
     handled = {id(call) for block in ast.walk(tree) if isinstance(block, ast.Try)
                and any(h.type and ast.unparse(h.type).split(".")[-1] == "HTTPError" for h in block.handlers)
                for stmt in block.body for call in ast.walk(stmt)}
@@ -225,6 +262,11 @@ def static_test_issue(files):
         if not isinstance(call, ast.Call):
             continue
         name = ast.unparse(call.func).split(".")[-1]
+        if name == "assertIn" and call.args and isinstance(call.args[0], ast.Constant):
+            snippet = call.args[0].value
+            if (isinstance(snippet, str) and re.search(r"<[a-zA-Z]+\s+[^>]*=", snippet)
+                    and snippet not in files["static/index.html"]):
+                return "Use HTMLParser to check elements and attributes individually, independent of quotes, order and extra attributes."
         if name in ("HTTPServer", "ThreadingHTTPServer", "TCPServer"):
             return "use app.static_test_server instead of a substitute server"
         if name != "urlopen" or not call.args or id(call) in handled:
