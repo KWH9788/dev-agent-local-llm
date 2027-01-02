@@ -85,6 +85,8 @@ def change_field(page, kind, label, value):
         locator = page.get_by_label(pattern)
         if kind == "select" and not locator.count():
             return page.get_by_role("combobox", name=pattern)
+        if kind == "fill" and not locator.count():
+            return page.get_by_placeholder(pattern)
         return locator
 
     control = lookup(label)
@@ -122,6 +124,9 @@ def change_field(page, kind, label, value):
 
 
 def numeric_change(requirement):
+    target = re.fullmatch(r"(화면 중앙의 )?숫자가 (-?[0-9]{1,18})(?:으)?로 변경된다[.]?", requirement.strip())
+    if target:
+        return dict(scope="change", key="center_numbers" if target[1] else "numeric_outputs", target=target[2])
     match = re.fullmatch(r"([\w ]{1,60}?) 값이 ([1-9][0-9]{0,11}) (증가|감소)한다[.]?", requirement.strip())
     if not match:
         return None
@@ -129,6 +134,13 @@ def numeric_change(requirement):
 
 
 def compare_change(spec, before, after):
+    if "target" in spec:
+        first, last = before[spec["key"]], after[spec["key"]]
+        if len(first) != 1 or len(last) != 1:
+            raise ValueError("ambiguous numeric evidence")
+        changed = int(first[0]) != int(last[0]) and last[0] == spec["target"]
+        return dict(status="pass" if changed else "fail", scope="change",
+                    quote=f"{first[0]} → {last[0]}", reason="unique visible numeric transition")
     label = spec["key"]
     pattern = re.compile(re.escape(label) + r"(?: 값)?\s*[:：]\s*(-?[0-9]{1,18})")
 
@@ -323,6 +335,8 @@ def input_checkpoint(action, expected):
         return None
     kind, label, value = browser_action(action)
     text = expected.strip().removesuffix(".")
+    if kind == "select" and text == f"{label}에서 '{value}' 선택":
+        return dict(scope="selection", key=label, value=value)
     if kind == "fill" and not value and text in (f"{label}을 비워두고", f"{label}을 비운다"):
         return dict(scope="field", key=label, value="")
     if kind == "fill" and text in (

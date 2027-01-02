@@ -394,3 +394,10 @@ class AssetTests(unittest.TestCase):
 
 
 if __name__=='__main__':unittest.main()
+
+
+class StabilityTests(unittest.TestCase):
+    def test_title_is_data(self):
+        source = "def handle_starttag(self, tag, attrs):\n if tag == 'title' and dict(attrs).get('text'): pass"
+        assert "handle_data" in code_model.static_test_issue({"test_app.py": source})
+        assert not code_model.static_test_issue({"test_app.py": source.replace("'text'", "'lang'")})

@@ -253,6 +253,17 @@ def static_test_issue(files):
         tree = ast.parse(files["test_app.py"])
     except SyntaxError:
         return "invalid Python syntax"
+    for handler in ast.walk(tree):
+        if not isinstance(handler, ast.FunctionDef) or handler.name != "handle_starttag":
+            continue
+        for branch in ast.walk(handler):
+            if isinstance(branch, ast.If):
+                nodes = list(ast.walk(branch.test))
+                if (any(isinstance(n, ast.Constant) and n.value == "title" for n in nodes)
+                        and any(isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+                                and n.func.attr == "get" and n.args and isinstance(n.args[0], ast.Constant)
+                                and n.args[0].value in ("text", "textContent", "innerText") for n in nodes)):
+                    return "Title text is not a start-tag attribute. Capture the title body in HTMLParser.handle_data."
     if _button_type_issue(tree):
         return "Button type is submit, button or reset. Check the visible caption using HTMLParser.handle_data instead."
     handled = {id(call) for block in ast.walk(tree) if isinstance(block, ast.Try)
