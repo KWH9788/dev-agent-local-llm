@@ -209,13 +209,15 @@ engine.execute_action = guarded_click
 
 
 from .observations import observations
-from .policy import browser_action, input_checkpoint, change_field, described_control, item_values, reload_page, selection_context
+from .policy import browser_action, grounded_scope, input_checkpoint, change_field, described_control, item_values, reload_page, selection_context
 
 
 def decide(spec, e, requirement, action):
     scope = spec.get("scope")
     key = norm(spec.get("key") or "").strip(":")
     value = " ".join((spec.get("value") or "").split())
+    if not grounded_scope(scope, requirement):
+        raise ValueError("ungrounded scope")
     if scope == "message":
         if not e["message"]:
             raise ValueError("no observed message")
