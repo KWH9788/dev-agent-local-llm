@@ -10,6 +10,7 @@ import json
 import re
 from collections.abc import Callable
 
+from dev_agent.engines.development.generation.ui_contract import control_names, required_actions
 from .plan_format import PlanFormatError, Slot
 from .policy import browser_action
 
@@ -26,6 +27,8 @@ Each action includes engine and an observable expected checkpoint, except last: 
 approved expected to each engine's final action. Never emit case IDs or step numbers.
 Browser: engine "browser", condition (readiness before acting), op and only the operands for that op.
 Observe and Reload have no operands. Use condition "Page ready" for initial observation or explicit page reload.
+Use control_names from the approved procedures verbatim for their corresponding actions. Never append
+role nouns to labels. For field visibility use "The LABEL field is visible." with its actual label.
 Click, Check and Uncheck take label. Copy the exact visible control name without adding punctuation.
 For simple clicks use condition "The LABEL control is visible." Use Check and Uncheck only on native checkboxes.
 Fill, FillExact and Select take label and value, both strings. Use FillExact for empty or whitespace-sensitive
@@ -346,7 +349,7 @@ def generate_plan(approved: dict, model: Callable[[str, dict], str]) -> list[dic
             steps.append(dict(slot=slot, source_step=index, procedure=text))
         view[key] = dict(case, steps=steps, http_checks=[c["source"] for c in checks])
     prompt = _PROMPT + json.dumps(
-        {"roles": approved.get("roles", []), "cases": view}, ensure_ascii=False
+        {"roles": approved.get("roles", []), "cases": view, "control_names": control_names(approved)}, ensure_ascii=False
     )
     feedback = ""
     for _ in range(3):
@@ -359,7 +362,16 @@ def generate_plan(approved: dict, model: Callable[[str, dict], str]) -> list[dic
         except Exception as exc:
             raise PlanHeld("Configured planner unavailable") from exc
         try:
-            return _compile(cases, json.loads(raw))
+            plan = _compile(cases, json.loads(raw))
+            for slot in slots.values():
+                procedure = cases[slot.case]["steps"][slot.index - 1]
+                for op, label in required_actions(procedure):
+                    _require(any(
+                        row["engine"] == "browser" and row["id"].rsplit(":", 1)[0] == slot.case
+                        and row["source_step"] == slot.index and browser_action(row["action"])[:2] == (op, label)
+                        for row in plan
+                    ), f"Use {op} with the exact approved label {json.dumps(label, ensure_ascii=False)} on {slot.case} step {slot.index}")
+            return plan
         except (KeyError, ValueError, TypeError, RecursionError) as exc:
             reason = str(exc) if isinstance(exc, PlanHeld) else "Invalid JSON structure"
             feedback = f"\nRegenerate the complete plan. {reason}."

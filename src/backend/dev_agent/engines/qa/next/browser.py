@@ -209,13 +209,15 @@ engine.execute_action = guarded_click
 
 
 from .observations import observations
-from .policy import browser_action, compare_change, grounded_scope, input_checkpoint, change_field, described_control, item_values, reload_page, selection_context
+from .policy import browser_action, field_label, visible_field, compare_change, grounded_scope, input_checkpoint, change_field, described_control, item_values, reload_page, selection_context
 
 
 def decide(spec, e, requirement, action):
     scope = spec.get("scope")
     key = norm(spec.get("key") or "").strip(":")
     value = " ".join((spec.get("value") or "").split())
+    if scope == "visible_field" and field_label(requirement) == spec.get("key"):
+        return visible_field(spec["key"], e["field"])
     if not grounded_scope(scope, requirement):
         raise ValueError("ungrounded scope")
     if scope == "message":
@@ -278,7 +280,9 @@ def guarded_run(session, step, reports, spec):
         if kind in ("observe", "reload") and step.condition == "Page ready":
             session.page.wait_for_load_state("domcontentloaded")
             session.trace.append(dict(assertion=step.condition, passed=True, kind="readiness"))
-        elif kind in ("fill", "select", "check", "uncheck") and step.condition == f"The {label} control is visible.":
+        elif kind in ("fill", "select", "check", "uncheck") and (
+            step.condition == f"The {label} control is visible." or field_label(step.condition) == label
+        ):
             # change_field verifies visibility on the same pinned element before acting.
             session.simple = step.condition
         elif kind == "click" and re.fullmatch(
@@ -315,7 +319,10 @@ def guarded_run(session, step, reports, spec):
             e["selection"] if spec["scope"] == "selection" else [],
         ):
             check = step
-            if input_checkpoint(step.action, step.expectation):
+            if field_label(step.expectation):
+                check = Step(condition=step.condition, action=step.action,
+                             expectation=f"A visible field is labelled {json.dumps(spec['key'], ensure_ascii=False)}. Its value may be empty.")
+            elif input_checkpoint(step.action, step.expectation):
                 check = Step(condition=step.condition, action=step.action,
                              expectation=f"Field {label} contains exactly {json.dumps(value, ensure_ascii=False)}.")
             engine.verify_postcondition(session, check)

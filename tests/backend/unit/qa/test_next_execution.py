@@ -16,6 +16,16 @@ class ExecutionRepairTests(unittest.TestCase):
         self.row = dict(id="q", token="claim", status="running", execution_failure_id="two",
                         origin_hash=ex.origin_hash(self.source))
 
+    def test_local_http_log_time_is_not_failure_identity(self):
+        log = 'test_home ... 127.0.0.1 - - [02/Jan/2027 03:21:22] "GET / HTTP/1.1" 200 -\nFAIL missing header'
+        original = dict(self.first, log=log)
+        later = dict(self.second, log=log.replace("21:22", "22:15"))
+        self.assertTrue(ex.reproduced(original, later))
+        for a, b in (("200", "404"), ("GET /", "GET /other"), ("header", "title")):
+            self.assertFalse(ex.reproduced(original, dict(later, log=later["log"].replace(a, b))))
+        self.assertFalse(ex.reproduced(dict(original, log="FAIL [02/Jan/2027 03:21:22]"),
+                                      dict(later, log="FAIL [02/Jan/2027 03:22:15]")))
+
     def test_reproduction_requires_identical_failure_on_same_files_and_stage(self):
         self.assertTrue(ex.reproduced(self.first, self.second))
         for changes in (dict(id="one"), dict(log=""), dict(exit_code=125), dict(stage="startup"),

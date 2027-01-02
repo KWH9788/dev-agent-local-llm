@@ -24,6 +24,12 @@ def evidence(run):
         return ""
     # The host creates a different evidence directory for each run.
     text = re.sub(r"(?m)^Test exit code: 1; evidence: .+\n?\Z", "", run["log"])
+    # Strip only the loopback HTTP server clock, retaining method, target and status.
+    text = re.sub(
+        r'(?m)(^| \.\.\. )(127\.0\.0\.1 - - )\[\d{2}/[A-Za-z]{3}/\d{4} \d\d:\d\d:\d\d\]'
+        r'(?= "[A-Z]+ [^"\r\n]+ HTTP/1\.[01]" \d{3} (?:-|\d+)$)',
+        r'\1\2[time]', text,
+    )
     return re.sub(r"(?m)^Ran (\d+) tests? in [0-9.]+s$", r"Ran \1 tests", text).strip()
 
 
