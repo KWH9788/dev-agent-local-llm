@@ -103,8 +103,24 @@ def compare_change(spec, before, after):
                 scope="change", quote=f"{label}: {first} → {last}", reason="measured change")
 
 
+def field_label(text):
+    match = re.fullmatch(r"""(?:The )?['"‘“]?([^'"’”\r\n]+?)['"’”]?\s+(?:field|입력란|입력창)(?: is visible|이 (?:보인다|표시된다|표시됩니다))""", text.strip().removesuffix("."))
+    if match and not re.search(r"\b(?:and|or|not)\b", match[1], re.I):
+        return match[1].strip()
+    return None
+
+
+def visible_field(label, fields):
+    matches = [f for f in fields if f["key"].strip().rstrip(":：").strip() == label]
+    if len(matches) != 1:
+        raise ValueError("ambiguous or missing control")
+    return dict(status="pass", scope="visible_field", quote=label, reason="single visible labelled field")
+
+
 def bind_requirement(spec, requirement):
     # Only accept bounded grammatical forms. Do not look at the page to infer a literal.
+    if label := field_label(requirement):
+        return dict(scope="visible_field", key=label, value="")
     if change := numeric_change(requirement):
         return change
     text = requirement.strip().removesuffix(".")

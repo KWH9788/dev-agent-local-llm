@@ -15,6 +15,35 @@ from dev_agent.platform.models import model
 
 
 class AssetTests(unittest.TestCase):
+    def test_static_test_contract_catches_wrong_host_and_phantom_requests(self):
+        from dev_agent.engines.development.generation.code_model import static_test_issue
+        files = {"static/index.html": "<h1>Page</h1>", "static/main.js": "init()"}
+        for test in ("server = HTTPServer(addr, SimpleHTTPRequestHandler)",
+                     'urllib.request.urlopen(base_url + "/static/absent.css")'):
+            self.assertTrue(static_test_issue(dict(files, **{"test_app.py": test})))
+        for url in ("/", "/main.js?v=2", "/static/main.js"):
+            self.assertFalse(static_test_issue(dict(files, **{"test_app.py": f"urlopen(base + {url!r})"})))
+
+    def test_static_harness_is_checked_before_freeze_and_cannot_edit_app(self):
+        response = {
+            "implementation": {"runtime": "python-3.12-stdlib", "interface": "browser-static",
+                               "reason": "Local form", "storage": "none"},
+            "files": {"static/index.html": ["<button>Send</button>"], "README.md": ["Local"],
+                      "test_app.py": ["HTTPServer(addr, handler)"]}, "static_assets": []}
+        doc = {"content": {"requirements": [{"scenarios": [{"steps": ["‘Send’ 버튼을 누른다."]}]}]}}
+        fixed = {"test_app.py": ["from app import static_test_server", "from urllib.request import urlopen",
+                                 "import unittest", "class TestSite(unittest.TestCase):",
+                                 "    def test_page(self):", "        with static_test_server() as base:",
+                                 '            self.assertEqual(urlopen(base + "/", timeout=2).status, 200)']}
+        with patch.object(code_model, "request_json", side_effect=[response, fixed]) as request:
+            files, _ = code_model.generate_artifact(doc)
+            self.assertIn('"button": ["Send"]', request.call_args_list[0].args[0])
+            self.assertIn("static_test_server", files["test_app.py"])
+            self.assertEqual(files["static/index.html"].strip(), "<button>Send</button>")
+        with patch.object(code_model, "request_json", side_effect=[response, {"test_app.py": ["pass"]}]):
+            with self.assertRaises(model.ModelError):
+                code_model.generate_artifact(doc)
+
     def test_static_script_references_resolve_from_the_served_urls(self):
         files = {
             'static/index.html': '''<!-- <script src="comment.js"></script> -->

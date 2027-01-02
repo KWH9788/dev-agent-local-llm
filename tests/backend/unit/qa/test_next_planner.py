@@ -7,6 +7,22 @@ from dev_agent.engines.qa.next.planner import PlanHeld, generate_plan, validate_
 
 
 class PlannerTests(unittest.TestCase):
+    def test_approved_names_shared_without_implementation_or_unapproved_examples(self):
+        from dev_agent.engines.development.generation.ui_contract import control_names
+        doc = {"out_of_scope": ["‘비밀’ 버튼"], "requirements": [{"scenarios": [
+            {"steps": ["‘받는 사람’ 입력란에 값을 넣는다.", "‘전송’ 버튼을 누른다.", "‘전송’ 버튼을 누른다."]}]}]}
+        self.assertEqual(control_names(doc), {"field": ["받는 사람"], "button": ["전송"]})
+
+    def test_input_visibility_is_not_a_line_or_an_input_value(self):
+        from dev_agent.engines.qa.next.policy import visible_field
+        for text in ("The 연락처 입력창 is visible.", "‘연락처’ 입력란이 보인다."):
+            self.assertEqual(bind_requirement(None, text), dict(scope="visible_field", key="연락처", value=""))
+        self.assertIsNone(bind_requirement(None, "The 연락처 입력창 is not visible."))
+        self.assertEqual(visible_field("연락처", [{"key": "연락처:", "value": ""}])["status"], "pass")
+        for names in ([], ["연락처", "연락처"], ["추가 연락처"]):
+            with self.assertRaises(ValueError):
+                visible_field("연락처", [{"key": name} for name in names])
+
     def test_delta_requires_a_single_named_value_before_and_after(self):
         from dev_agent.engines.qa.next.policy import numeric_change, compare_change
         spec = numeric_change("수량 값이 2 증가한다.")
@@ -169,6 +185,14 @@ class PlannerTests(unittest.TestCase):
             dict(case="R1:3", source_step=1, engine="api", action="Request as guest",
                  method="GET", path="/export", expected="HTTP 403", status_code=403),
         ]
+
+    def test_explicit_control_mismatch_is_regenerated_before_execution(self):
+        self.cases[0]["steps"][1] = "‘Export’ 버튼을 클릭한다."
+        wrong = [self.rows[0], dict(self.rows[1], action="Click Download"), *self.rows[2:]]
+        model = Mock(side_effect=[json.dumps(wrong), json.dumps(self.rows)])
+        self.assertEqual(generate_plan(self.approved, model)[1]["action"], "Click Export")
+        self.assertEqual(model.call_count, 2)
+        self.assertIn('"button": ["Export"]', model.call_args.args[0])
 
     def test_structured_transport_binds_steps_and_replays(self):
         from dev_agent.engines.qa.next import provider
