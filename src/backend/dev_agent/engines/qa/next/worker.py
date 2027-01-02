@@ -12,7 +12,7 @@ from dev_agent.platform.shared.database import connection
 from dev_agent.engines.development.generation.code_model import repair_artifact
 from .routes import approved, digest, expire, origin_hash
 from .planner import PlanHeld, generate_plan, validate_plan
-from .provider import infer, plan_text
+from .provider import CompletionRejected, infer, plan_text
 from .config import active
 
 
@@ -279,6 +279,10 @@ def main():
     body = json.load(sys.stdin)
     try:
         result = handle(sys.argv[1], body)
+    except CompletionRejected as exc:
+        if sys.argv[1] != "infer":
+            raise
+        result = {"inference_error": str(exc)}
     except PlanHeld as exc:
         if sys.argv[1] != "prepare":
             raise

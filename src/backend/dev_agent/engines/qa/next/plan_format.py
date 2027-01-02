@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 import json
+import re
 
 from .policy import browser_action, input_checkpoint
 
@@ -38,11 +39,11 @@ def plan_schema(slots):
         _shape("browser", dict(op={"enum": list(_FIELDS)}, label=_TEXT,
                                value={"type": "string"}, condition=_TEXT)),
     ]
-    api = _shape("api", dict(action=_TEXT, method={"enum": ["GET", "POST", "PUT", "PATCH", "DELETE"]},
-                             path=_TEXT, status_code={"type": "integer", "minimum": 100, "maximum": 599}),
-                 dict(json={"type": ["object", "array"]}, assertions={"type": "object"}))
-    choices = {"browser": browser, "contract": browser + [_shape("api", dict(action=_TEXT))],
-               "mixed": browser + [api]}
+    server_codes = {
+        spec.case: sorted({int(code) for code in re.findall(
+            r"\bHTTP(?:/\d(?:\.\d)?)?\s+(5\d\d)(?!\d)", spec.expected, re.I
+        )}) for spec in slots.values() if spec.expected
+    }
     definitions = {}
     properties = {}
     for slot, spec in slots.items():
@@ -50,7 +51,15 @@ def plan_schema(slots):
         key = mode if expected is None else f"{mode}_final"
         if spec.denial_codes:
             key += "_" + "_".join(map(str, spec.denial_codes))
+        codes = server_codes.get(spec.case, []) if mode == "mixed" else []
+        if codes:
+            key += "_server_" + "_".join(map(str, codes))
         if key not in definitions:
+            api = _shape("api", dict(action=_TEXT, method={"enum": ["GET", "POST", "PUT", "PATCH", "DELETE"]},
+                                     path=_TEXT, status_code={"type": "integer", "enum": [*range(100, 500), *codes]}),
+                         dict(json={"type": ["object", "array"]}, assertions={"type": "object"}))
+            choices = {"browser": browser, "contract": browser + [_shape("api", dict(action=_TEXT))],
+                       "mixed": browser + [api]}
             actions = {"type": "array", "items": {"anyOf": choices[mode]}}
             if expected is None:
                 definitions[key] = dict(actions, minItems=1)

@@ -37,25 +37,45 @@ def infer(role, payload):
                     and item["image_url"]["url"].startswith("data:image/")
                 ):
                     raise ValueError("external media")
-    data = json.dumps(request).encode()
-    if len(data) > 16_000_000:
-        raise ValueError("request too large")
     opener = urllib.request.build_opener(
         urllib.request.ProxyHandler({}), model.NoRedirect()
-    )
-    req = urllib.request.Request(
-        base + "/chat/completions", data, {"Content-Type": "application/json"}
     )
     from dev_agent.platform.models.timing import measure
     # Dedicated endpoints stay independent. Explicit aliases share the managed DGX.
     managed = "DOCUMENT" if vision else "CODE"
     if key == managed or base.rstrip("/") == os.getenv(managed + "_MODEL_URL", "").rstrip("/"):
         model_runtime.prepare(managed.lower())
-    with measure("inference_http", role), opener.open(req, timeout=300) as reply:
-        result = json.loads(reply.read(1_000_001))
-    if result["model"] != selected or result["choices"][0]["finish_reason"] != "stop":
-        raise ValueError("model or completion mismatch")
-    return result
+    def send(payload):
+        data = json.dumps(payload).encode()
+        if len(data) > 16_000_000:
+            raise ValueError("request too large")
+        req = urllib.request.Request(
+            base + "/chat/completions", data, {"Content-Type": "application/json"}
+        )
+        with measure("inference_http", role), opener.open(req, timeout=300) as reply:
+            return json.loads(reply.read(1_000_001))
+
+    return complete(send, request, selected)
+
+
+class CompletionRejected(ValueError):
+    """Only constant diagnostics may cross the worker boundary."""
+
+
+def complete(send, request, selected):
+    for attempt in range(2):
+        result = send(request)
+        if result.get("model") != selected:
+            raise CompletionRejected("configured model mismatch")
+        choices = result.get("choices")
+        reason = choices[0].get("finish_reason") if choices else None
+        if reason == "stop":
+            return result
+        if reason != "length":
+            raise CompletionRejected("incomplete model response")
+        if attempt or request["max_tokens"] >= 8192:
+            raise CompletionRejected("output token limit")
+        request = dict(request, max_tokens=min(8192, request["max_tokens"] * 2))
 
 
 def plan_text(prompt, slots):

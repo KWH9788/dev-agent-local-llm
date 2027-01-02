@@ -203,6 +203,16 @@ def request_payload(role, instruction, data):
     return payload
 
 
+def grounded_scope(scope, requirement):
+    markers = {
+        "button": r"\bbutton\b|버튼",
+        "tab": r"\btab\b|탭",
+        "heading": r"\b(?:title|heading)\b|제목",
+        "message": r"\b(?:alert|message|error|notification|banner|warning|notice)\b|안내|알림|문구|메시지|오류|경고",
+    }
+    return scope not in markers or bool(re.search(markers[scope], requirement, re.I))
+
+
 def predicate_request(requirement):
     return request_payload(
         "judge",

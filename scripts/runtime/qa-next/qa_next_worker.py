@@ -73,7 +73,10 @@ def work(ticket, invoke=command, isolate=sandbox):
 
     def infer(role, payload):
         gate()
-        return call("infer", role=role, payload=payload)
+        result = call("infer", role=role, payload=payload)
+        if "inference_error" in result:
+            raise WorkerFailure(f"{role}: {result['inference_error']}")
+        return result
 
     def perform(steps, repeat=False):
         gate()

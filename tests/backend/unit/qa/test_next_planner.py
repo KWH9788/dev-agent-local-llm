@@ -7,6 +7,38 @@ from dev_agent.engines.qa.next.planner import PlanHeld, generate_plan, validate_
 
 
 class PlannerTests(unittest.TestCase):
+    def test_server_status_schema_isolated_by_approved_scenario(self):
+        from dev_agent.engines.qa.next.plan_format import Slot, plan_schema
+        slots = {"S1": Slot("a", 1, "mixed", None), "S2": Slot("a", 2, "mixed", "HTTP 503"),
+                 "S3": Slot("b", 1, "mixed", None)}
+        schema = plan_schema(slots)
+        for slot in ("S1", "S2", "S3"):
+            shape = schema["$defs"][schema["properties"][slot]["$ref"].split("/")[-1]]
+            actions = shape["properties"]["before"] if slot == "S2" else shape
+            codes = actions["items"]["anyOf"][-1]["properties"]["status_code"]["enum"]
+            self.assertIn(204, codes)
+            self.assertNotIn(500, codes)
+            self.assertEqual(503 in codes, slot != "S3")
+
+    def test_retry_only_truncated_response_from_configured_model(self):
+        from dev_agent.engines.qa.next.provider import complete, CompletionRejected
+        def reply(model, reason):
+            return {"model": model, "choices": [{"finish_reason": reason}]}
+        send = Mock(side_effect=[reply("local", "length"), reply("local", "stop")])
+        self.assertEqual(complete(send, {"max_tokens": 2048}, "local"), reply("local", "stop"))
+        self.assertEqual([call.args[0]["max_tokens"] for call in send.call_args_list], [2048, 4096])
+        for model, reason in (("other", "length"), ("local", "blocked")):
+            send = Mock(return_value=reply(model, reason))
+            with self.assertRaises(CompletionRejected):
+                complete(send, {"max_tokens": 2048}, "local")
+            send.assert_called_once()
+
+    def test_state_transition_is_not_an_exact_control_name(self):
+        from dev_agent.engines.qa.next.policy import grounded_scope
+        self.assertFalse(grounded_scope("button", "타이머 실행"))
+        self.assertTrue(grounded_scope("button", "시작 버튼이 보인다."))
+        self.assertFalse(grounded_scope("message", "The value increases by one."))
+
     def test_unicode_predicate_and_message_are_readable_by_local_model(self):
         from dev_agent.engines.qa.next.policy import predicate_request, request_payload
         for payload in (predicate_request("이름 필드에 새 값이 표시됨"),
