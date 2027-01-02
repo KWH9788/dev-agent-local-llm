@@ -10,6 +10,7 @@ def observations(page):
    return e.getAttribute('aria-label')||label?.textContent.trim()||e.name
  }
  return {
+  numeric_outputs:all('output,[role=status],p,span,div,strong').filter(e=>!e.children.length&&!e.closest('button,a,input,select,[role=button],[role=tab],[role=link]')).map(text).filter(t=>/^-?[0-9]{1,18}$/.test(t)),
   heading:all('h1,h2,h3,h4,h5,h6,[role=heading]').map(text),
   tab:all('[role=tab]').map(e=>e.getAttribute('aria-label')||text(e)),
   button:all('button:not([role]),[role=button],input[type=button]:not([role]),input[type=submit]:not([role])').map(e=>e.getAttribute('aria-label')||text(e)||e.value),

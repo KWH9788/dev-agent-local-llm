@@ -340,6 +340,51 @@ def validate_plan(approved: dict, plan: list[dict]) -> list[dict]:
         raise PlanHeld("Invalid persisted plan") from exc
 
 
+def _bind_control_role(row, case):
+    for key in ("condition", "expected"):
+        text = row[key]
+        if key == "expected" and text == case["expected"]:
+            continue
+        symbolic = re.fullmatch(r"The ([^()]+)\(([+−-]?\d+|[+−×÷=<>])\) 버튼 button is visible[.]", text)
+        if symbolic and f"{symbolic[1]}({symbolic[2]}) 버튼" in case["steps"][row["source_step"] - 1]:
+            row[key] = f"The {symbolic[2]} button is visible."
+        tab = re.fullmatch(r"The (.+ 탭) button is visible[.]", text)
+        if tab and any(tab[1] in step and f"{tab[1]} 버튼" not in step for step in case["steps"]):
+            row[key] = f"The {tab[1]} tab is visible."
+
+
+def _initial_control(row, case, following):
+    # Never replace a required starting state with generic page readiness.
+    initial = case["steps"][0]
+    if (row["source_step"] == 1 and row["action"] == "Observe" and row["condition"] == "Page ready"
+            and re.fullmatch(r"(?:현재 )?.+(?:일 때|인 상태|되어 있는 경우)[.]?", initial)):
+        return initial
+    # Only a generic app-open step can use the next approved control as readiness evidence.
+    if (row["source_step"] != 1 or row["action"] != "Observe" or row["condition"] != "Page ready"
+            or len(case["steps"]) < 2 or not following or following["engine"] != "browser"
+            or following["id"].rsplit(":", 1)[0] != row["id"].rsplit(":", 1)[0]
+            or following["source_step"] != 2
+            or not re.fullmatch(r"(?:웹\s*)?(?:앱|페이지|화면)(?:을|를)?\s*(?:초기화|실행|열기|접속)[.]?", case["steps"][0])):
+        return None
+    kind, label, _ = browser_action(following["action"])
+    step = case["steps"][1]
+    if kind == "fill" and ("fill", label) in required_actions(step):
+        return f"The {label} field is visible."
+    if kind != "click":
+        return None
+    target = re.fullmatch(r"""['"‘“]?([^'‘“"’”\n]+?)['"’”]?\s+(버튼|탭)(?:을|를)?\s*(?:클릭|누른다|선택)(?:한다)?[.]?""", step)
+    if target:
+        caption, role = target.groups()
+        symbol = re.fullmatch(r"([^()]+)\(([+−-]?\d+|[+−×÷=<>])\)", caption)
+        names = {caption, f"{caption} {role}"}
+        if symbol:
+            names.update(symbol.groups())
+        if label in names:
+            name = symbol[2] if symbol and role == "버튼" else caption
+            return f"The {name} {'button' if role == '버튼' else 'tab'} is visible."
+    return None
+
+
 def generate_plan(approved: dict, model: Callable[[str, dict], str]) -> list[dict]:
     cases = _cases(approved)
     view, slots = {}, {}
@@ -370,12 +415,18 @@ def generate_plan(approved: dict, model: Callable[[str, dict], str]) -> list[dic
             raise PlanHeld("Configured planner unavailable") from exc
         try:
             plan = _compile(cases, json.loads(raw))
-            for row in plan:
+            for index, row in enumerate(plan):
                 if row["engine"] != "browser":
                     continue
                 case = cases[row["id"].rsplit(":", 1)[0]]
+                _bind_control_role(row, case)
                 heading = re.fullmatch(r"(?:The )?(.+) (?:title|heading) is visible[.]?", row["expected"], re.I)
                 if heading and row["expected"] != case["expected"]:
+                    following = plan[index + 1] if index + 1 < len(plan) else None
+                    if (not any(heading[1] in text for text in [*case["steps"], case["expected"]])
+                            and (checkpoint := _initial_control(row, case, following))):
+                        row["expected"] = checkpoint
+                        continue
                     _require(any(heading[1] in text for text in [*case["steps"], case["expected"]]),
                              "Only check a title named in the approved procedure. Use the next control for readiness.")
             for slot in slots.values():
